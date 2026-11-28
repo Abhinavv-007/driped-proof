@@ -97,6 +97,12 @@ describe("tlog witness protocol", () => {
     expect(response.status).toBe(422);
   });
 
+  it("rejects an invalid root for an empty checkpoint with 422", async () => {
+    const invalidCheckpoint = signedCheckpoint(origin, logSeed, 0n, new Uint8Array(32).fill(1));
+    const response = await handleAddCheckpoint(request(invalidCheckpoint), env, new MemoryStore());
+    expect(response.status).toBe(422);
+  });
+
   it("rejects an invalid log signature with 403", async () => {
     const bad = signedCheckpoint(origin, witnessSeed);
     const response = await handleAddCheckpoint(request(bad), env, new MemoryStore());

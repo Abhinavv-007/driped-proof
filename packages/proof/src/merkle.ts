@@ -200,7 +200,8 @@ export function consistencyProof(
 
 /**
  * Verify an RFC 9162 consistency path, including empty-tree and equal-size cases.
- * For an empty old tree, the proof must be empty and `oldRoot` must be SHA-256("").
+ * Empty trees require SHA-256("") for both roots; equal-size trees require equal
+ * roots and an empty proof.
  */
 export function verifyConsistency(
   oldSize: number | bigint,
@@ -216,6 +217,10 @@ export function verifyConsistency(
     checkHash(newRoot);
     invariant(m <= n, "Old tree size cannot exceed new tree size");
     for (const hash of proof) checkHash(hash);
+    if (n === 0n) {
+      const emptyRoot = sha256(new Uint8Array());
+      return proof.length === 0 && equalHash(oldRoot, emptyRoot) && equalHash(newRoot, emptyRoot);
+    }
     if (m === 0n) return proof.length === 0 && equalHash(oldRoot, sha256(new Uint8Array()));
     if (m === n) return proof.length === 0 && equalHash(oldRoot, newRoot);
     invariant(proof.length > 0, "Consistency proof is empty");
