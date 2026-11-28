@@ -181,7 +181,7 @@ export async function runScheduled(_controller: ScheduledController, env: Env): 
   );
   const rootRecord = await store.getOrigin(ROOT_ORIGIN);
   const oldRootSize = rootRecord?.last_cosigned_root_size ?? 0n;
-  const validChanged: RegistryOrigin[] = [];
+  const validChanged: Array<{ origin: string; size: bigint }> = [];
   const entries: Uint8Array[] = [];
   for (const origin of changed) {
     try {
@@ -192,12 +192,13 @@ export async function runScheduled(_controller: ScheduledController, env: Env): 
       const checkpoint = verified.checkpoint;
       if (
         checkpoint.origin !== origin.origin ||
-        checkpoint.size !== origin.size ||
-        !checkpoint.root.every((byte, index) => byte === origin.root[index])
+        checkpoint.size < origin.size ||
+        (checkpoint.size === origin.size &&
+          !checkpoint.root.every((byte, index) => byte === origin.root[index]))
       ) {
         throw new Error("Checkpoint does not match registry metadata");
       }
-      validChanged.push(origin);
+      validChanged.push({ origin: origin.origin, size: checkpoint.size });
       entries.push(
         encodeEntry({
           v: 1,

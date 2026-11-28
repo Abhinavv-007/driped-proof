@@ -190,6 +190,37 @@ describe("proof-core scheduled root and witness flow", () => {
     );
   });
 
+  it("anchors a signed source checkpoint that is newer than the registry snapshot", async () => {
+    const logOrigin = "proof.driped.in/ballot/newer-source-checkpoint";
+    const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
+    await sequencer.enqueue(logOrigin, [makeEntry()]);
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    const snapshot = await registry.getOrigin(logOrigin);
+    expect(snapshot?.size).toBe(1n);
+
+    const newerCheckpoint = signNote(
+      formatCheckpoint({
+        origin: logOrigin,
+        size: 2n,
+        root: new Uint8Array(32).fill(0x42),
+        extensions: []
+      }),
+      logOrigin,
+      signingSeed(logOrigin, env)
+    );
+    await env.TILES.put("ballot/newer-source-checkpoint/checkpoint", newerCheckpoint);
+    const previousRootSize = (await registry.getOrigin(rootOrigin))?.size ?? 0n;
+
+    await runScheduled({} as ScheduledController, {
+      ...env,
+      WITNESSES: "[]",
+      WITNESS_THRESHOLD: "0"
+    });
+
+    expect((await registry.getOrigin(logOrigin))?.last_root_logged_size).toBe(2n);
+    expect((await registry.getOrigin(rootOrigin))?.size).toBeGreaterThan(previousRootSize);
+  });
+
   it("retries an uncosigned root checkpoint until the witness quorum recovers", async () => {
     const logOrigin = "proof.driped.in/ballot/quorum-retry";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
