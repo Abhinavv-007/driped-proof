@@ -159,10 +159,16 @@ async function cosignRootCheckpoint(
     );
     return false;
   }
-  await env.TILES.put(`${originPath(ROOT_ORIGIN)}/checkpoint`, cosigned, {
+  const checkpointKey = `${originPath(ROOT_ORIGIN)}/checkpoint`;
+  const currentObject = await env.TILES.get(checkpointKey);
+  if (currentObject === null || parseCheckpoint(await currentObject.text()).size !== parsed.size) {
+    return false;
+  }
+  const written = await env.TILES.put(checkpointKey, cosigned, {
+    onlyIf: { etagMatches: currentObject.etag },
     httpMetadata: { cacheControl: "public, max-age=2, no-transform" }
   });
-  return true;
+  return written !== null;
 }
 
 export async function runScheduled(_controller: ScheduledController, env: Env): Promise<void> {

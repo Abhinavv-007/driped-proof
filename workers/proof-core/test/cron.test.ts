@@ -128,6 +128,68 @@ describe("proof-core scheduled root and witness flow", () => {
     expect(fetchStub).toHaveBeenCalledTimes(4);
   });
 
+  it("does not overwrite a newer root checkpoint after witness signing", async () => {
+    const logOrigin = "proof.driped.in/ballot/root-rollback";
+    const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
+    await sequencer.enqueue(logOrigin, [makeEntry()]);
+    const configs = [
+      { name: "rollback-1.driped.in", seed: "11".repeat(32), host: "rollback-1.test" },
+      { name: "rollback-2.driped.in", seed: "12".repeat(32), host: "rollback-2.test" }
+    ];
+    const witnessEntries = configs.map(({ name, seed, host }) => ({
+      name,
+      url: `https://${host}`,
+      vkey: witnessVerifierKey(seed, name)
+    }));
+    const rootVkey = verifierKeyForOrigin(rootOrigin, env);
+    const stores = new Map(configs.map(({ name }) => [name, new MemoryStore()]));
+    const rootSequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(rootOrigin));
+    let newerCheckpoint = "";
+    const fetchStub = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        const request = new Request(input, init);
+        const witness = configs.find(
+          (candidate) => candidate.host === new URL(request.url).hostname
+        );
+        if (witness === undefined) return new Response("unknown witness", { status: 500 });
+        const store = stores.get(witness.name);
+        if (store === undefined) throw new Error("Missing witness test store");
+        const witnessEnv: WitnessEnv = {
+          LOGS: JSON.stringify([{ origin: rootOrigin, vkey: rootVkey }]),
+          WITNESS_SEED: witness.seed,
+          WITNESS_NAME: witness.name
+        };
+        const response = await handleAddCheckpoint(request, witnessEnv, store);
+        if (witness.name === "rollback-2.driped.in") {
+          await rootSequencer.enqueue(rootOrigin, [makeEntry()]);
+          const object = await env.TILES.get("root/checkpoint");
+          if (object === null) throw new Error("New root checkpoint was not published");
+          newerCheckpoint = await object.text();
+        }
+        return response;
+      }
+    );
+    vi.stubGlobal("fetch", fetchStub);
+
+    const cronEnv = {
+      ...env,
+      WITNESSES: JSON.stringify(witnessEntries),
+      WITNESS_THRESHOLD: "2"
+    };
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    const previousCosignedSize =
+      (await registry.getOrigin(rootOrigin))?.last_cosigned_root_size ?? 0n;
+    await runScheduled({} as ScheduledController, cronEnv);
+
+    const checkpointObject = await env.TILES.get("root/checkpoint");
+    expect(checkpointObject).not.toBeNull();
+    expect(await checkpointObject!.text()).toBe(newerCheckpoint);
+    expect(parseCheckpoint(newerCheckpoint).size).toBeGreaterThan(previousCosignedSize);
+    expect((await registry.getOrigin(rootOrigin))?.last_cosigned_root_size).toBe(
+      previousCosignedSize
+    );
+  });
+
   it("retries an uncosigned root checkpoint until the witness quorum recovers", async () => {
     const logOrigin = "proof.driped.in/ballot/quorum-retry";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
