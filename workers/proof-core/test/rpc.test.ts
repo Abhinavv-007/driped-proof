@@ -253,6 +253,9 @@ describe("proof-core RPC and durable storage", () => {
     expect(valid.status).toBe(200);
     expect(tile.status).toBe(200);
     expect(bundle.status).toBe(200);
+    expect(valid.headers.get("cache-control")).toBe("private, no-store");
+    expect(tile.headers.get("cache-control")).toBe("private, no-store");
+    expect(bundle.headers.get("cache-control")).toBe("private, no-store");
     const url = new URL(signed);
     const unsigned = await SELF.fetch(`https://proof.driped.in${url.pathname}`);
     const expired = new URL(signed);

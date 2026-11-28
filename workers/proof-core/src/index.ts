@@ -157,7 +157,8 @@ async function serveRead(request: Request, env: Env): Promise<Response> {
   if (object === null) return notFound();
   const headers = new Headers();
   const cacheControl = object.httpMetadata?.cacheControl;
-  if (cacheControl !== undefined) headers.set("cache-control", cacheControl);
+  if (resolved.visibility === "private") headers.set("cache-control", "private, no-store");
+  else if (cacheControl !== undefined) headers.set("cache-control", cacheControl);
   else if (resolved.resourcePath === "checkpoint")
     headers.set("cache-control", "public, max-age=2, no-transform");
   else headers.set("cache-control", "public, max-age=31536000, immutable");
