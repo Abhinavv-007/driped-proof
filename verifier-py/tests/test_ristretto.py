@@ -105,6 +105,7 @@ def test_generic_and_fixed_base_multiplication_agree() -> None:
             scalar_mult(scalar, BASE_POINT),
             scalar_mult_base(scalar),
         )
+    assert equal(scalar_mult_base(L - 1), negate(BASE_POINT))
 
 
 def test_scalar_decode_accepts_canonical_values() -> None:

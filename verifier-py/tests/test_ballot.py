@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from driped_verify import jcs, strict_json_loads, verify_election_bundle
+from driped_verify.ristretto import decode_scalar, encode, scalar_mult_base
+
+ROOT = Path(__file__).resolve().parents[2]
+VECTORS = json.loads((ROOT / "spec/vectors/ballot.json").read_text(encoding="utf-8"))
+OPTIONS = {"now": 1_800_000_000}
+
+
+def test_valid_bundle_matches_typescript_vector() -> None:
+    result = verify_election_bundle(VECTORS["valid"], VECTORS["logKey"], **OPTIONS)
+    assert result["ok"] is True
+    assert result["errors"] == []
+    assert result["totals"] == VECTORS["valid"]["entries"][-1]["body"]["totals"]
+
+
+@pytest.mark.parametrize(
+    ("name", "bundle", "expected"),
+    [
+        (item["name"], item["bundle"], item["expected"])
+        for item in VECTORS["mutations"]
+    ],
+)
+def test_mutated_bundles_match_typescript_first_error(
+    name: str, bundle: dict, expected: str
+) -> None:
+    del name
+    result = verify_election_bundle(bundle, VECTORS["logKey"], **OPTIONS)
+    assert result["ok"] is False
+    assert result["errors"] == [expected]
+    assert result["totals"] is None
+
+
+def test_two_hundred_ristretto_fixed_base_vectors() -> None:
+    vectors = VECTORS["ristrettoMultiplications"]
+    assert len(vectors) == 200
+    for item in vectors:
+        point = scalar_mult_base(decode_scalar(bytes.fromhex(item["scalar"])))
+        assert encode(point).hex() == item["element"]
+
+
+def test_jcs_subset_and_duplicate_rejection() -> None:
+    assert jcs({"é": 1, "a": [True, None, "x"]}) == b'{"a":[true,null,"x"],"\xc3\xa9":1}'
+    with pytest.raises(ValueError):
+        jcs({"float": 1.25})
+    with pytest.raises(ValueError):
+        jcs({"unsafe": 2**53})
+    with pytest.raises(ValueError):
+        strict_json_loads('{"x":1,"x":2}')
+
+def test_body_size_limit_uses_shared_error_code() -> None:
+    bundle = json.loads(json.dumps(VECTORS["valid"]))
+    bundle["entries"][0]["body"] = "x" * 65_536
+    result = verify_election_bundle(bundle, VECTORS["logKey"], **OPTIONS)
+    assert result["ok"] is False
+    assert result["errors"] == ["BODY_COMMITMENT"]
+
+
+def test_ballot_cli_exit_codes(tmp_path: Path) -> None:
+    valid_file = tmp_path / "valid.json"
+    valid_file.write_text(json.dumps(VECTORS["valid"]), encoding="utf-8")
+    command = [
+        sys.executable,
+        "-m",
+        "driped_verify",
+        "ballot",
+        str(valid_file),
+        "--log-key",
+        VECTORS["logKey"],
+    ]
+    valid = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert valid.returncode == 0
+    assert json.loads(valid.stdout)["ok"] is True
+
+    stdin_result = subprocess.run(
+        [*command[:4], "-", *command[5:]],
+        input=json.dumps(VECTORS["valid"]),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert stdin_result.returncode == 0
+    assert json.loads(stdin_result.stdout)["ok"] is True
+
+    failure_file = tmp_path / "failed-verification.json"
+    failure_file.write_text(
+        json.dumps(VECTORS["mutations"][0]["bundle"]),
+        encoding="utf-8",
+    )
+    failed_verification = subprocess.run(
+        [*command[:4], str(failure_file), *command[5:]],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed_verification.returncode == 1
+    assert json.loads(failed_verification.stdout)["ok"] is False
+
+    invalid_file = tmp_path / "invalid.json"
+    invalid_file.write_text("{", encoding="utf-8")
+    invalid = subprocess.run(
+        [*command[:4], str(invalid_file), *command[5:]],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert invalid.returncode == 2

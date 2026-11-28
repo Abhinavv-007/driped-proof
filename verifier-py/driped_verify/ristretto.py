@@ -211,7 +211,7 @@ BASE_TABLE = tuple(BASE_TABLE)
 def scalar_mult_base(scalar: int) -> Point:
     scalar %= L
     result = IDENTITY
-    for shift in range(252 - 4, -1, -4):
+    for shift in range(252, -1, -4):
         for _ in range(4):
             result = add(result, result)
         digit = (scalar >> shift) & 0xF
