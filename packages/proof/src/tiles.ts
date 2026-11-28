@@ -22,7 +22,10 @@ export interface TileResource {
 
 function asSize(size: number | bigint): bigint {
   if (typeof size === "number") {
-    invariant(Number.isSafeInteger(size) && size >= 0, "Tree size must be a non-negative safe integer");
+    invariant(
+      Number.isSafeInteger(size) && size >= 0,
+      "Tree size must be a non-negative safe integer"
+    );
     return BigInt(size);
   }
   invariant(size >= 0n && size <= 0x7fffffffffffffffn, "Tree size is outside the supported range");
@@ -40,26 +43,35 @@ export function encodeTileIndex(index: number | bigint): string {
     text = text.slice(0, -3);
   }
   groups.unshift(text.padStart(3, "0"));
-  return groups.map((group, position) => `${position === groups.length - 1 ? "" : "x"}${group}`).join("/");
+  return groups
+    .map((group, position) => `${position === groups.length - 1 ? "" : "x"}${group}`)
+    .join("/");
 }
 
 /** Return the immutable hash-tile path at a level and tile index. */
 export function tilePath(level: number, index: number | bigint, partialWidth?: number): string {
-  invariant(Number.isInteger(level) && level >= 0 && level <= 63, "Tile level must be between 0 and 63");
-  const suffix =
-    partialWidth === undefined ? "" : `.p/${partialWidth}`;
+  invariant(
+    Number.isInteger(level) && level >= 0 && level <= 63,
+    "Tile level must be between 0 and 63"
+  );
+  const suffix = partialWidth === undefined ? "" : `.p/${partialWidth}`;
   if (partialWidth !== undefined) {
-    invariant(Number.isInteger(partialWidth) && partialWidth >= 1 && partialWidth <= 255, "Invalid partial tile width");
+    invariant(
+      Number.isInteger(partialWidth) && partialWidth >= 1 && partialWidth <= 255,
+      "Invalid partial tile width"
+    );
   }
   return `tile/${level}/${encodeTileIndex(index)}${suffix}`;
 }
 
 /** Return the immutable entry-bundle path for a tile number and optional partial width. */
 export function entryBundlePath(index: number | bigint, partialWidth?: number): string {
-  const suffix =
-    partialWidth === undefined ? "" : `.p/${partialWidth}`;
+  const suffix = partialWidth === undefined ? "" : `.p/${partialWidth}`;
   if (partialWidth !== undefined) {
-    invariant(Number.isInteger(partialWidth) && partialWidth >= 1 && partialWidth <= 255, "Invalid partial bundle width");
+    invariant(
+      Number.isInteger(partialWidth) && partialWidth >= 1 && partialWidth <= 255,
+      "Invalid partial bundle width"
+    );
   }
   return `tile/entries/${encodeTileIndex(index)}${suffix}`;
 }
@@ -104,7 +116,10 @@ export function entryBundlePathsForSize(size: number | bigint): string[] {
 
 /** Concatenate one to 256 32-byte hashes into a tile body. */
 export function buildTileBytes(hashes: readonly Hash[]): Uint8Array {
-  invariant(hashes.length >= 1 && hashes.length <= TILE_WIDTH, "Tile width must be between 1 and 256");
+  invariant(
+    hashes.length >= 1 && hashes.length <= TILE_WIDTH,
+    "Tile width must be between 1 and 256"
+  );
   const bytes = new Uint8Array(hashes.length * 32);
   hashes.forEach((hash, index) => {
     invariant(hash instanceof Uint8Array && hash.length === 32, "Tile hashes must be 32 bytes");
@@ -115,10 +130,14 @@ export function buildTileBytes(hashes: readonly Hash[]): Uint8Array {
 
 /** Decode tile bytes, requiring the expected width when supplied. */
 export function parseTileBytes(bytes: Uint8Array, expectedWidth?: number): Hash[] {
-  invariant(bytes instanceof Uint8Array && bytes.length > 0 && bytes.length % 32 === 0, "Invalid tile byte length");
+  invariant(
+    bytes instanceof Uint8Array && bytes.length > 0 && bytes.length % 32 === 0,
+    "Invalid tile byte length"
+  );
   const width = bytes.length / 32;
   invariant(width <= TILE_WIDTH, "Tile is wider than 256 hashes");
-  if (expectedWidth !== undefined) invariant(width === expectedWidth, "Tile width does not match its path");
+  if (expectedWidth !== undefined)
+    invariant(width === expectedWidth, "Tile width does not match its path");
   return Array.from({ length: width }, (_, index) => bytes.slice(index * 32, (index + 1) * 32));
 }
 
@@ -140,18 +159,38 @@ export function encodeEntryBundle(entries: readonly Uint8Array[]): Uint8Array {
   return output;
 }
 
-/** Strictly parse a C2SP entry bundle, rejecting a truncated prefix or payload. */
-export function parseEntryBundle(bytes: Uint8Array): Uint8Array[] {
+/**
+ * Strictly parse a C2SP entry bundle, rejecting truncated data, counts over 256,
+ * and an optional expected-count mismatch.
+ */
+export function parseEntryBundle(bytes: Uint8Array, expectedCount?: number): Uint8Array[] {
   invariant(bytes instanceof Uint8Array, "Bundle must be bytes");
+  if (expectedCount !== undefined) {
+    invariant(
+      Number.isInteger(expectedCount) && expectedCount >= 0 && expectedCount <= TILE_WIDTH,
+      "Invalid expected entry count"
+    );
+  }
   const entries: Uint8Array[] = [];
   let offset = 0;
   while (offset < bytes.length) {
-    if (offset + 2 > bytes.length) throw new ProofError("Truncated entry length prefix", "INVALID_BUNDLE");
+    if (
+      entries.length === TILE_WIDTH ||
+      (expectedCount !== undefined && entries.length === expectedCount)
+    ) {
+      throw new ProofError("Entry bundle has trailing data", "INVALID_BUNDLE");
+    }
+    if (offset + 2 > bytes.length)
+      throw new ProofError("Truncated entry length prefix", "INVALID_BUNDLE");
     const length = (bytes[offset] ?? 0) * 256 + (bytes[offset + 1] ?? 0);
     offset += 2;
-    if (offset + length > bytes.length) throw new ProofError("Truncated entry payload", "INVALID_BUNDLE");
+    if (offset + length > bytes.length)
+      throw new ProofError("Truncated entry payload", "INVALID_BUNDLE");
     entries.push(bytes.slice(offset, offset + length));
     offset += length;
+  }
+  if (expectedCount !== undefined && entries.length !== expectedCount) {
+    throw new ProofError("Entry bundle has the wrong number of entries", "INVALID_BUNDLE");
   }
   return entries;
 }
@@ -196,7 +235,10 @@ class TileHashReader {
   }
 
   async range(start: bigint, count: bigint): Promise<Hash> {
-    invariant(count > 0n && start >= 0n && start + count <= this.size, "Hash range is outside the tree");
+    invariant(
+      count > 0n && start >= 0n && start + count <= this.size,
+      "Hash range is outside the tree"
+    );
     if ((count & (count - 1n)) === 0n) {
       const height = count.toString(2).length - 1;
       if (height % TILE_HEIGHT === 0) {

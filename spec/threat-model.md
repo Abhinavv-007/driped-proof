@@ -14,11 +14,11 @@
 
 ## Attacker table
 
-| Attacker capability | Mitigation | Residual risk |
-| --- | --- | --- |
-| Log serves a false root or altered entry | Signed checkpoints and independent inclusion verification | A compromised signing key can sign a fork |
-| Log presents different views | Consistency proofs and independent root witnesses | Witness collusion or simultaneous compromise |
-| Network modifies tiles or receipts | Hash verification against a signed checkpoint | Availability and traffic analysis |
-| Storage operator reads retained log data | Commit-only entries and client-held salts | Metadata such as time, origin, and event kind is visible |
-| Parser receives malformed or oversized inputs | Strict bounded parsers and typed failures | Resource exhaustion still needs deployment limits |
-| Signing key is stolen | Key rotation and witness checks | Already signed fraudulent checkpoints cannot be erased |
+| Attacker capability                           | Mitigation                                                | Residual risk                                            |
+| --------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------- |
+| Log serves a false root or altered entry      | Signed checkpoints and independent inclusion verification | A compromised signing key can sign a fork                |
+| Log presents different views                  | Consistency proofs and independent root witnesses         | Witness collusion or simultaneous compromise             |
+| Network modifies tiles or receipts            | Hash verification against a signed checkpoint             | Availability and traffic analysis                        |
+| Storage operator reads retained log data      | Commit-only entries and client-held salts                 | Metadata such as time, origin, and event kind is visible |
+| Parser receives malformed or oversized inputs | Strict bounded parsers and typed failures                 | Resource exhaustion still needs deployment limits        |
+| Signing key is stolen                         | Key rotation and witness checks                           | Already signed fraudulent checkpoints cannot be erased   |

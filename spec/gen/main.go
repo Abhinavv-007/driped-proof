@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	formatsnote "github.com/transparency-dev/formats/note"
 	"github.com/transparency-dev/merkle/proof"
 	"github.com/transparency-dev/merkle/rfc6962"
 	"golang.org/x/mod/sumdb/note"
@@ -45,14 +46,16 @@ type tileVector struct {
 }
 
 type vectors struct {
-	Seed         int64        `json:"seed"`
-	Trees        []treeVector `json:"trees"`
-	Tiles        []tileVector `json:"tiles"`
-	EntryBundles []tileVector `json:"entryBundles"`
-	Checkpoint   string       `json:"checkpoint"`
-	VerifierKey  string       `json:"verifierKey"`
-	ReceiptEntry string       `json:"receiptEntry"`
-	ReceiptProof []string     `json:"receiptProof"`
+	Seed               int64        `json:"seed"`
+	Trees              []treeVector `json:"trees"`
+	Tiles              []tileVector `json:"tiles"`
+	EntryBundles       []tileVector `json:"entryBundles"`
+	Checkpoint         string       `json:"checkpoint"`
+	VerifierKey        string       `json:"verifierKey"`
+	CosignedCheckpoint string       `json:"cosignedCheckpoint"`
+	CosignerKey        string       `json:"cosignerKey"`
+	ReceiptEntry       string       `json:"receiptEntry"`
+	ReceiptProof       []string     `json:"receiptProof"`
 }
 
 type storedReader []tlog.Hash
@@ -310,15 +313,28 @@ func selectedTileVectors(size int) ([]tileVector, []tileVector) {
 	return tiles, bundles
 }
 
-func signedCheckpoint() (string, string, string, []string, error) {
+func signedCheckpoint() (string, string, string, []string, string, string, error) {
 	seed := bytes.Repeat([]byte{0x42}, ed25519.SeedSize)
 	skey, vkey, err := note.GenerateKey(bytes.NewReader(seed), "proof.driped.in/root")
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", nil, "", "", err
 	}
 	signer, err := note.NewSigner(skey)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", nil, "", "", err
+	}
+	cosignerSeed := bytes.Repeat([]byte{0x63}, ed25519.SeedSize)
+	cosignerSKey, cosignerVKey, err := note.GenerateKey(bytes.NewReader(cosignerSeed), "proof.driped.in/witness")
+	if err != nil {
+		return "", "", "", nil, "", "", err
+	}
+	cosignerSigner, err := formatsnote.NewSignerForCosignatureV1(cosignerSKey)
+	if err != nil {
+		return "", "", "", nil, "", "", err
+	}
+	cosignerVKey, err = formatsnote.VKeyToCosignatureV1(cosignerVKey)
+	if err != nil {
+		return "", "", "", nil, "", "", err
 	}
 	entries := make([][]byte, 5)
 	for i := range entries {
@@ -326,26 +342,69 @@ func signedCheckpoint() (string, string, string, []string, error) {
 	}
 	stored, treeRootHash, err := storeTree(entries)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", nil, "", "", err
 	}
 	if !bytes.Equal(treeRootHash[:], treeRoot(entries)) {
-		return "", "", "", nil, fmt.Errorf("checkpoint root implementations disagree")
+		return "", "", "", nil, "", "", fmt.Errorf("checkpoint root implementations disagree")
 	}
 	body := fmt.Sprintf("proof.driped.in/root\n5\n%s\n", b64(treeRootHash[:]))
 	encoded, err := note.Sign(&note.Note{Text: body}, signer)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", nil, "", "", err
+	}
+	cosigned, err := note.Sign(&note.Note{Text: body}, signer, cosignerSigner)
+	if err != nil {
+		return "", "", "", nil, "", "", err
+	}
+	logVerifier, err := note.NewVerifier(vkey)
+	if err != nil {
+		return "", "", "", nil, "", "", err
+	}
+	cosignerVerifier, err := formatsnote.NewVerifierForCosignatureV1(cosignerVKey)
+	if err != nil {
+		return "", "", "", nil, "", "", err
+	}
+	if _, err := note.Open(cosigned, note.VerifierList(logVerifier, cosignerVerifier)); err != nil {
+		return "", "", "", nil, "", "", fmt.Errorf("Go cosignature failed to verify: %w", err)
 	}
 	proof, err := tlog.ProveRecord(5, 2, storedReader(stored))
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", "", nil, "", "", err
 	}
-	return string(encoded), vkey, b64(entries[2]), hashStrings(proof), nil
+	return string(encoded), vkey, b64(entries[2]), hashStrings(proof), string(cosigned), cosignerVKey, nil
+}
+
+func verifyTypeScriptCheckpoint(path string) error {
+	var vector struct {
+		SignedNote          string `json:"signedNote"`
+		LogVerifierKey      string `json:"logVerifierKey"`
+		CosignerVerifierKey string `json:"cosignerVerifierKey"`
+	}
+	encoded, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(encoded, &vector); err != nil {
+		return err
+	}
+	logVerifier, err := note.NewVerifier(vector.LogVerifierKey)
+	if err != nil {
+		return err
+	}
+	cosignerVerifier, err := formatsnote.NewVerifierForCosignatureV1(vector.CosignerVerifierKey)
+	if err != nil {
+		return err
+	}
+	if _, err := note.Open([]byte(vector.SignedNote), note.VerifierList(logVerifier, cosignerVerifier)); err != nil {
+		return fmt.Errorf("TypeScript cosigned checkpoint failed to verify: %w", err)
+	}
+	return nil
 }
 
 func main() {
 	count := flag.Int("count", 32, "number of deterministic random trees")
 	outPath := flag.String("out", "", "output JSON path; stdout when empty")
+	verifyTSPath := flag.String("verify-ts", "", "verify a TypeScript-signed checkpoint and cosignature JSON")
 	flag.Parse()
 	if *count < 1 {
 		fmt.Fprintln(os.Stderr, "count must be positive")
@@ -366,18 +425,29 @@ func main() {
 		}
 		output.Trees = append(output.Trees, vector)
 	}
-	for _, size := range []int{1, 255, 256, 257, 513} {
+	sizes := []int{1, 255, 256, 257, 513}
+	if *count >= 1000 {
+		sizes = append(sizes, 65535, 65536, 65537)
+	}
+	for _, size := range sizes {
 		tiles, bundles := selectedTileVectors(size)
 		output.Tiles = append(output.Tiles, tiles...)
 		output.EntryBundles = append(output.EntryBundles, bundles...)
 	}
-	checkpoint, vkey, receiptEntry, receiptProof, err := signedCheckpoint()
+	checkpoint, vkey, receiptEntry, receiptProof, cosignedCheckpoint, cosignerKey, err := signedCheckpoint()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	output.Checkpoint, output.VerifierKey = checkpoint, vkey
+	output.CosignedCheckpoint, output.CosignerKey = cosignedCheckpoint, cosignerKey
 	output.ReceiptEntry, output.ReceiptProof = receiptEntry, receiptProof
+	if *verifyTSPath != "" {
+		if err := verifyTypeScriptCheckpoint(*verifyTSPath); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
 	encoded, err := json.Marshal(output)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

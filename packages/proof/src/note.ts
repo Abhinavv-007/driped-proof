@@ -1,5 +1,4 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { invariant, ProofError } from "./errors.js";
 import { decodeBase64, encodeBase64, encodeHex, equalBytes, fromUtf8, utf8 } from "./encoding.js";
@@ -7,8 +6,7 @@ import { decodeBase64, encodeBase64, encodeHex, equalBytes, fromUtf8, utf8 } fro
 /** C2SP signed-note signature type identifiers used by Proof Core. */
 export const NOTE_SIGNATURE_TYPE = {
   ed25519: 0x01,
-  ed25519Cosignature: 0x04,
-  mlDsa44Cosignature: 0x06
+  ed25519Cosignature: 0x04
 } as const;
 
 /** Parsed signed-note signature line, including its raw payload. */
@@ -51,7 +49,8 @@ function concat(...parts: Uint8Array[]): Uint8Array {
 }
 
 function validName(name: string): boolean {
-  if (name.length === 0 || /\p{Z}/u.test(name) || new TextEncoder().encode(name).length > 255) return false;
+  if (name.length === 0 || /\p{Z}/u.test(name) || new TextEncoder().encode(name).length > 255)
+    return false;
   for (const character of name) {
     const code = character.codePointAt(0) ?? 0;
     if (character === "+" || code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return false;
@@ -67,7 +66,11 @@ function keyIdentifier(name: string, signatureType: number, publicKey: Uint8Arra
 export function parseVerifierKey(value: string): VerifierKey {
   const nameEnd = value.indexOf("+");
   const keyIdEnd = value.indexOf("+", nameEnd + 1);
-  invariant(nameEnd > 0 && keyIdEnd > nameEnd + 1 && keyIdEnd < value.length - 1, "Verifier key must have three plus-separated fields", "INVALID_KEY");
+  invariant(
+    nameEnd > 0 && keyIdEnd > nameEnd + 1 && keyIdEnd < value.length - 1,
+    "Verifier key must have three plus-separated fields",
+    "INVALID_KEY"
+  );
   const name = value.slice(0, nameEnd);
   const keyIdText = value.slice(nameEnd + 1, keyIdEnd);
   const encodedKey = value.slice(keyIdEnd + 1);
@@ -77,42 +80,67 @@ export function parseVerifierKey(value: string): VerifierKey {
   invariant(material.length >= 2, "Verifier key material is truncated", "INVALID_KEY");
   const signatureType = material[0] ?? 0;
   const publicKey = material.slice(1);
-  if (signatureType === NOTE_SIGNATURE_TYPE.ed25519 || signatureType === NOTE_SIGNATURE_TYPE.ed25519Cosignature) {
+  if (
+    signatureType === NOTE_SIGNATURE_TYPE.ed25519 ||
+    signatureType === NOTE_SIGNATURE_TYPE.ed25519Cosignature
+  ) {
     invariant(publicKey.length === 32, "Ed25519 public key must be 32 bytes", "INVALID_KEY");
-  } else if (signatureType === NOTE_SIGNATURE_TYPE.mlDsa44Cosignature) {
-    invariant(publicKey.length === 1312, "ML-DSA-44 public key must be 1312 bytes", "INVALID_KEY");
   } else {
     throw new ProofError("Unsupported verifier-key signature type", "INVALID_KEY");
   }
   const keyId = Uint8Array.from(keyIdText.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16));
-  invariant(equalBytes(keyIdentifier(name, signatureType, publicKey), keyId), "Verifier key ID does not match its key", "INVALID_KEY");
+  invariant(
+    equalBytes(keyIdentifier(name, signatureType, publicKey), keyId),
+    "Verifier key ID does not match its key",
+    "INVALID_KEY"
+  );
   return { name, keyId, signatureType, publicKey };
 }
 
 /** Format a C2SP verifier-key string for a supported public key. */
-export function formatVerifierKey(name: string, signatureType: number, publicKey: Uint8Array): string {
+export function formatVerifierKey(
+  name: string,
+  signatureType: number,
+  publicKey: Uint8Array
+): string {
   invariant(validName(name), "Invalid verifier key name", "INVALID_KEY");
   invariant(
-    (signatureType === NOTE_SIGNATURE_TYPE.ed25519 ||
-      signatureType === NOTE_SIGNATURE_TYPE.ed25519Cosignature) &&
-      publicKey.length === 32 ||
-      (signatureType === NOTE_SIGNATURE_TYPE.mlDsa44Cosignature && publicKey.length === 1312),
-    "Unsupported public key type or length",
+    signatureType === NOTE_SIGNATURE_TYPE.ed25519 ||
+      signatureType === NOTE_SIGNATURE_TYPE.ed25519Cosignature,
+    "Unsupported verifier-key signature type",
     "INVALID_KEY"
   );
+  invariant(publicKey.length === 32, "Ed25519 public key must be 32 bytes", "INVALID_KEY");
   const keyId = encodeHex(keyIdentifier(name, signatureType, publicKey));
   return `${name}+${keyId}+${encodeBase64(concat(Uint8Array.of(signatureType), publicKey))}`;
 }
 
 /** Parse and strictly validate a C2SP signed note. */
 export function parseSignedNote(signedText: string): ParsedNote {
-  invariant(typeof signedText === "string" && signedText.length > 0, "Signed note is empty", "INVALID_NOTE");
-  invariant(!signedText.includes("\r"), "Carriage returns are forbidden in signed notes", "INVALID_NOTE");
+  invariant(
+    typeof signedText === "string" && signedText.length > 0,
+    "Signed note is empty",
+    "INVALID_NOTE"
+  );
+  invariant(utf8(signedText).length <= 1_048_576, "Signed note exceeds 1 MiB", "INVALID_NOTE");
+  invariant(
+    !signedText.includes("\r"),
+    "Carriage returns are forbidden in signed notes",
+    "INVALID_NOTE"
+  );
   invariant(signedText.endsWith("\n"), "Signed note must end with a newline", "INVALID_NOTE");
-  invariant(fromUtf8(utf8(signedText)) === signedText, "Signed note contains invalid Unicode", "INVALID_NOTE");
+  invariant(
+    fromUtf8(utf8(signedText)) === signedText,
+    "Signed note contains invalid Unicode",
+    "INVALID_NOTE"
+  );
   for (const character of signedText) {
     const code = character.codePointAt(0) ?? 0;
-    invariant(code === 0x0a || code >= 0x20, "Signed note contains an ASCII control character", "INVALID_NOTE");
+    invariant(
+      code === 0x0a || code >= 0x20,
+      "Signed note contains an ASCII control character",
+      "INVALID_NOTE"
+    );
   }
   const separator = signedText.lastIndexOf("\n\n");
   invariant(separator > 0, "Signed note is missing its signature separator", "INVALID_NOTE");
@@ -120,7 +148,11 @@ export function parseSignedNote(signedText: string): ParsedNote {
   const signatureText = signedText.slice(separator + 2);
   invariant(body.endsWith("\n"), "Signed note body must end with a newline", "INVALID_NOTE");
   const lines = signatureText.slice(0, -1).split("\n");
-  invariant(lines.length >= 1 && lines.length <= 100, "Signed note must contain 1 to 100 signatures", "INVALID_NOTE");
+  invariant(
+    lines.length >= 1 && lines.length <= 100,
+    "Signed note must contain 1 to 100 signatures",
+    "INVALID_NOTE"
+  );
   const signatures: NoteSignature[] = [];
   const seen = new Set<string>();
   for (const line of lines) {
@@ -163,6 +195,44 @@ export function verifierKeyForSeed(name: string, seed: Uint8Array): string {
   return formatVerifierKey(name, NOTE_SIGNATURE_TYPE.ed25519, ed25519PublicKey(seed));
 }
 
+/** Return a C2SP Ed25519 cosignature/v1 verifier key for a 32-byte seed. */
+export function verifierKeyForCosignerSeed(name: string, seed: Uint8Array): string {
+  return formatVerifierKey(name, NOTE_SIGNATURE_TYPE.ed25519Cosignature, ed25519PublicKey(seed));
+}
+
+/** Create `keyID || uint64be(timestamp) || signature` for a checkpoint body. */
+export function cosignCheckpoint(
+  checkpointBody: string,
+  name: string,
+  seed: Uint8Array,
+  timestampSeconds: number | bigint
+): Uint8Array {
+  invariant(validName(name), "Invalid cosigner name", "INVALID_KEY");
+  invariant(
+    checkpointBody.endsWith("\n") && !checkpointBody.includes("\r"),
+    "Checkpoint body must end in LF"
+  );
+  invariant(seed instanceof Uint8Array && seed.length === 32, "Ed25519 seed must be 32 bytes");
+  let timestamp: bigint;
+  if (typeof timestampSeconds === "number") {
+    invariant(
+      Number.isSafeInteger(timestampSeconds) && timestampSeconds >= 0,
+      "Invalid cosignature timestamp"
+    );
+    timestamp = BigInt(timestampSeconds);
+  } else {
+    timestamp = timestampSeconds;
+  }
+  invariant(
+    timestamp >= 0n && timestamp <= 0xffffffffffffffffn,
+    "Cosignature timestamp is outside uint64 range"
+  );
+  const publicKey = ed25519PublicKey(seed);
+  const keyId = keyIdentifier(name, NOTE_SIGNATURE_TYPE.ed25519Cosignature, publicKey);
+  const message = utf8(`cosignature/v1\ntime ${timestamp}\n${checkpointBody}`);
+  return concat(keyId, uint64(timestamp), ed25519.sign(message, seed));
+}
+
 /** Verify the signatures from the provided trusted keys; unknown keys are ignored. */
 export function verifySignedNote(
   signedText: string,
@@ -174,7 +244,10 @@ export function verifySignedNote(
   for (const signature of note.signatures) {
     for (const key of keys) {
       if (key.name !== signature.name || !equalBytes(key.keyId, signature.keyId)) continue;
-      invariant(key.signatureType === NOTE_SIGNATURE_TYPE.ed25519, "Only Ed25519 note signatures are valid here");
+      invariant(
+        key.signatureType === NOTE_SIGNATURE_TYPE.ed25519,
+        "Only Ed25519 note signatures are valid here"
+      );
       invariant(signature.value.length === 64, "Invalid Ed25519 note signature length");
       let valid = false;
       try {
@@ -191,7 +264,7 @@ export function verifySignedNote(
   return verified;
 }
 
-/** Verify a supported Ed25519 or ML-DSA-44 signature over a checkpoint. */
+/** Verify a supported Ed25519 log signature or Ed25519 cosignature/v1. */
 export function verifyCheckpointSignature(
   signature: NoteSignature,
   key: VerifierKey,
@@ -218,28 +291,6 @@ export function verifyCheckpointSignature(
     );
     try {
       return ed25519.verify(signature.value.slice(8), message, key.publicKey);
-    } catch {
-      return false;
-    }
-  }
-  if (key.signatureType === NOTE_SIGNATURE_TYPE.mlDsa44Cosignature) {
-    if (signature.value.length < 9) return false;
-    const timestampBytes = signature.value.slice(0, 8);
-    const name = utf8(key.name);
-    const origin = utf8(checkpoint.origin);
-    const message = concat(
-      utf8("subtree/v1\n\0"),
-      Uint8Array.of(name.length),
-      name,
-      timestampBytes,
-      Uint8Array.of(origin.length),
-      origin,
-      uint64(0n),
-      uint64(checkpoint.size),
-      checkpoint.root
-    );
-    try {
-      return ml_dsa44.verify(signature.value.slice(8), message, key.publicKey);
     } catch {
       return false;
     }

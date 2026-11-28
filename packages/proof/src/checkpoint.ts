@@ -1,5 +1,5 @@
 import { invariant } from "./errors.js";
-import { decodeBase64, encodeBase64, utf8 } from "./encoding.js";
+import { decodeBase64, encodeBase64, encodeHex, utf8 } from "./encoding.js";
 import {
   NOTE_SIGNATURE_TYPE,
   parseSignedNote,
@@ -26,7 +26,19 @@ export interface VerifiedCheckpoint {
   checkpoint: Checkpoint;
   note: ParsedNote;
   verifiedKeys: VerifiedNoteKey[];
-  cosigners: string[];
+  cosigners: VerifiedCosigner[];
+}
+
+/** Identity and timestamp of a successfully verified cosignature. */
+export interface VerifiedCosigner {
+  name: string;
+  keyId: string;
+  timestamp: bigint;
+}
+
+/** Verification policy for timestamped cosignatures. */
+export interface VerifyCheckpointOptions {
+  now?: number;
 }
 
 function validOrigin(origin: string): boolean {
@@ -47,7 +59,11 @@ function hasControlCharacter(value: string): boolean {
 }
 
 function checkpointBody(input: string): string {
-  invariant(typeof input === "string" && input.length > 0, "Checkpoint is empty", "INVALID_CHECKPOINT");
+  invariant(
+    typeof input === "string" && input.length > 0,
+    "Checkpoint is empty",
+    "INVALID_CHECKPOINT"
+  );
   invariant(!input.includes("\r"), "Carriage returns are forbidden", "INVALID_CHECKPOINT");
   if (input.includes("\n\n")) return parseSignedNote(input).body;
   invariant(input.endsWith("\n"), "Checkpoint must end with a newline", "INVALID_CHECKPOINT");
@@ -57,20 +73,41 @@ function checkpointBody(input: string): string {
 function parseBody(body: string): Checkpoint {
   invariant(body.endsWith("\n"), "Checkpoint body must end with a newline", "INVALID_CHECKPOINT");
   const lines = body.slice(0, -1).split("\n");
-  invariant(lines.length >= 3, "Checkpoint requires origin, size, and root lines", "INVALID_CHECKPOINT");
+  invariant(
+    lines.length >= 3,
+    "Checkpoint requires origin, size, and root lines",
+    "INVALID_CHECKPOINT"
+  );
   const origin = lines[0] ?? "";
   const sizeText = lines[1] ?? "";
   const encodedRoot = lines[2] ?? "";
   invariant(validOrigin(origin), "Invalid checkpoint origin", "INVALID_CHECKPOINT");
-  invariant(/^(0|[1-9][0-9]*)$/.test(sizeText), "Checkpoint size is not canonical decimal", "INVALID_CHECKPOINT");
+  invariant(
+    /^(0|[1-9][0-9]*)$/.test(sizeText),
+    "Checkpoint size is not canonical decimal",
+    "INVALID_CHECKPOINT"
+  );
   const size = BigInt(sizeText);
   invariant(size <= MAX_CHECKPOINT_SIZE, "Checkpoint size exceeds 2^63-1", "INVALID_CHECKPOINT");
   const root = decodeBase64(encodedRoot);
   invariant(root.length === 32, "Checkpoint root hash must be 32 bytes", "INVALID_CHECKPOINT");
   const extensions = lines.slice(3);
+  invariant(
+    extensions.length <= 100,
+    "Checkpoint has more than 100 extension lines",
+    "INVALID_CHECKPOINT"
+  );
   for (const extension of extensions) {
-    invariant(extension.length > 0, "Checkpoint extension lines cannot be empty", "INVALID_CHECKPOINT");
-    invariant(!hasControlCharacter(extension), "Checkpoint extension contains a control character", "INVALID_CHECKPOINT");
+    invariant(
+      extension.length > 0,
+      "Checkpoint extension lines cannot be empty",
+      "INVALID_CHECKPOINT"
+    );
+    invariant(
+      !hasControlCharacter(extension),
+      "Checkpoint extension contains a control character",
+      "INVALID_CHECKPOINT"
+    );
   }
   return { origin, size, root, extensions };
 }
@@ -83,10 +120,20 @@ export function parseCheckpoint(input: string): Checkpoint {
 /** Format a checkpoint note body with canonical decimal and base64 fields. */
 export function formatCheckpoint(checkpoint: Checkpoint): string {
   invariant(validOrigin(checkpoint.origin), "Invalid checkpoint origin", "INVALID_CHECKPOINT");
-  invariant(checkpoint.size >= 0n && checkpoint.size <= MAX_CHECKPOINT_SIZE, "Invalid checkpoint size");
-  invariant(checkpoint.root instanceof Uint8Array && checkpoint.root.length === 32, "Root hash must be 32 bytes");
+  invariant(
+    checkpoint.size >= 0n && checkpoint.size <= MAX_CHECKPOINT_SIZE,
+    "Invalid checkpoint size"
+  );
+  invariant(
+    checkpoint.root instanceof Uint8Array && checkpoint.root.length === 32,
+    "Root hash must be 32 bytes"
+  );
+  invariant(checkpoint.extensions.length <= 100, "Checkpoint has more than 100 extension lines");
   for (const extension of checkpoint.extensions) {
-    invariant(extension.length > 0 && !hasControlCharacter(extension), "Invalid checkpoint extension");
+    invariant(
+      extension.length > 0 && !hasControlCharacter(extension),
+      "Invalid checkpoint extension"
+    );
   }
   return `${checkpoint.origin}\n${checkpoint.size}\n${encodeBase64(checkpoint.root)}\n${checkpoint.extensions.map((line) => `${line}\n`).join("")}`;
 }
@@ -99,16 +146,34 @@ function parseKeys(keys: readonly (VerifierKey | string)[]): VerifierKey[] {
 export function verifyCheckpoint(
   signedCheckpoint: string,
   verifierKeys: readonly (VerifierKey | string)[],
-  cosignerKeys: readonly (VerifierKey | string)[] = []
+  cosignerKeys: readonly (VerifierKey | string)[] = [],
+  options: VerifyCheckpointOptions = {}
 ): VerifiedCheckpoint {
   const note = parseSignedNote(signedCheckpoint);
   const checkpoint = parseBody(note.body);
   const logKeys = parseKeys(verifierKeys);
   const cosigners = parseKeys(cosignerKeys);
   invariant(logKeys.length > 0, "At least one log verifier key is required", "INVALID_KEY");
+  invariant(
+    logKeys.every((key) => key.signatureType === NOTE_SIGNATURE_TYPE.ed25519),
+    "Log keys must use Ed25519 signature type 0x01",
+    "INVALID_KEY"
+  );
+  invariant(
+    cosigners.every((key) => key.signatureType === NOTE_SIGNATURE_TYPE.ed25519Cosignature),
+    "Cosigner keys must use Ed25519 cosignature type 0x04",
+    "INVALID_KEY"
+  );
+  const now = options.now ?? Date.now() / 1000;
+  invariant(
+    Number.isFinite(now) && now >= 0 && now <= Number.MAX_SAFE_INTEGER,
+    "Invalid verification time",
+    "INVALID_KEY"
+  );
+  const latestTimestamp = BigInt(Math.floor(now + 600));
   const trusted = [...logKeys, ...cosigners];
   const verifiedKeys: VerifiedNoteKey[] = [];
-  const verifiedCosigners = new Set<string>();
+  const verifiedCosigners = new Map<string, VerifiedCosigner>();
   let verifiedLog = false;
 
   for (const signature of note.signatures) {
@@ -123,22 +188,35 @@ export function verifyCheckpoint(
       invariant(valid, `Trusted signature from ${key.name} did not verify`, "INVALID_SIGNATURE");
       verifiedKeys.push({ name: key.name, signatureType: key.signatureType });
       if (logKeys.includes(key)) verifiedLog = true;
-      else verifiedCosigners.add(key.name);
+      else {
+        const timestamp =
+          signature.value.length >= 8 ? readTimestamp(signature.value.subarray(0, 8)) : 0n;
+        invariant(
+          timestamp <= latestTimestamp,
+          `Cosignature from ${key.name} is more than 10 minutes in the future`,
+          "INVALID_SIGNATURE"
+        );
+        const keyId = encodeHex(signature.keyId);
+        verifiedCosigners.set(`${key.name}+${keyId}`, { name: key.name, keyId, timestamp });
+      }
       break;
     }
   }
 
   invariant(verifiedLog, "No trusted log signature verified", "INVALID_SIGNATURE");
-  return { checkpoint, note, verifiedKeys, cosigners: [...verifiedCosigners] };
+  return { checkpoint, note, verifiedKeys, cosigners: [...verifiedCosigners.values()] };
 }
 
 /** Validate a C2SP cosigner key type for an application-level threshold. */
 export function isCosignerKey(key: VerifierKey | string): boolean {
   const parsed = typeof key === "string" ? parseVerifierKey(key) : key;
-  return (
-    parsed.signatureType === NOTE_SIGNATURE_TYPE.ed25519Cosignature ||
-    parsed.signatureType === NOTE_SIGNATURE_TYPE.mlDsa44Cosignature
-  );
+  return parsed.signatureType === NOTE_SIGNATURE_TYPE.ed25519Cosignature;
+}
+
+function readTimestamp(bytes: Uint8Array): bigint {
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+  return value;
 }
 
 /** Parse a root hash from canonical base64 without an associated checkpoint. */
@@ -146,5 +224,4 @@ export function parseCheckpointRoot(encoded: string): Uint8Array {
   const root = decodeBase64(encoded);
   invariant(root.length === 32, "Checkpoint root hash must be 32 bytes", "INVALID_CHECKPOINT");
   return root;
-
 }

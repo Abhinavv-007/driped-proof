@@ -1,0 +1,5 @@
+{
+  "signedNote": "typescript/cosig\n2\nv/hH1EAhhZS94gB+wee4jbbhRa8Gk7xtRgyxWRlZ/mY=\n\n— typescript/log 2MTL3EWXN+zIsvDzkJVtqG/EuRKRbjhY68WTMnjUuKyxuUJUoktbYysKbwEXuOHrA5xrqtG5ofwBsZ/lj7rQdDaQEQU=\n— typescript/witness d+LLFgAAAABlU/EA6A6WzpyIs2fpBFJ6kfgiXdA+nGLvtJcwes1fpFRbUgoKpa9AYCIvugv86JdDAQizDGd0I31gmx+jHif3EjIQDg==\n",
+  "logVerifierKey": "typescript/log+d8c4cbdc+AUgHWll+choVbi4Hmd5cwMUyTcbn6vHN1GJQho7FMhXd",
+  "cosignerVerifierKey": "typescript/witness+77e2cb16+BC3wQSXwAVr7R86FOu+HcglP+UmMFMsbnhKXPCkn2g+m"
+}

@@ -48,7 +48,10 @@ function largestPowerOfTwoLessThan(size: bigint): bigint {
 
 function toBigInt(value: number | bigint, label: string): bigint {
   if (typeof value === "number") {
-    invariant(Number.isSafeInteger(value) && value >= 0, `${label} must be a non-negative safe integer`);
+    invariant(
+      Number.isSafeInteger(value) && value >= 0,
+      `${label} must be a non-negative safe integer`
+    );
     return BigInt(value);
   }
   invariant(value >= 0n, `${label} must be non-negative`);
@@ -195,7 +198,10 @@ export function consistencyProof(
   return subproof(m, 0n, n, true, hashAt);
 }
 
-/** Verify an RFC 9162 consistency path, including empty-tree and equal-size cases. */
+/**
+ * Verify an RFC 9162 consistency path, including empty-tree and equal-size cases.
+ * For an empty old tree, the proof must be empty and `oldRoot` must be SHA-256("").
+ */
 export function verifyConsistency(
   oldSize: number | bigint,
   newSize: number | bigint,
@@ -210,7 +216,7 @@ export function verifyConsistency(
     checkHash(newRoot);
     invariant(m <= n, "Old tree size cannot exceed new tree size");
     for (const hash of proof) checkHash(hash);
-    if (m === 0n) return proof.length === 0;
+    if (m === 0n) return proof.length === 0 && equalHash(oldRoot, sha256(new Uint8Array()));
     if (m === n) return proof.length === 0 && equalHash(oldRoot, newRoot);
     invariant(proof.length > 0, "Consistency proof is empty");
 

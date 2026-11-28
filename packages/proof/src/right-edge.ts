@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
+import { equalBytes } from "./encoding.js";
 import { invariant, ProofError } from "./errors.js";
 import { nodeHash, type Hash } from "./merkle.js";
 
@@ -6,7 +7,8 @@ const MAGIC = Uint8Array.of(0x44, 0x52, 0x50, 0x01);
 
 function readUint64(bytes: Uint8Array, offset: number): bigint {
   let value = 0n;
-  for (let index = 0; index < 8; index += 1) value = (value << 8n) | BigInt(bytes[offset + index] ?? 0);
+  for (let index = 0; index < 8; index += 1)
+    value = (value << 8n) | BigInt(bytes[offset + index] ?? 0);
   return value;
 }
 
@@ -64,7 +66,7 @@ export class RightEdge {
   /** Serialize the compact range as a versioned, fixed-width binary record. */
   serialize(): Uint8Array {
     const peakCount = [...this.peaks].filter((peak) => peak !== undefined).length;
-    const output = new Uint8Array(12 + peakCount * 32);
+    const output = new Uint8Array(12 + peakCount * 32 + 32);
     output.set(MAGIC);
     writeUint64(output, 4, this.count);
     let offset = 12;
@@ -75,6 +77,7 @@ export class RightEdge {
         offset += 32;
       }
     }
+    output.set(sha256(output.subarray(0, offset)), offset);
     return output;
   }
 
@@ -83,12 +86,21 @@ export class RightEdge {
     if (!(bytes instanceof Uint8Array) || bytes.length < 12) {
       throw new ProofError("Truncated compact range");
     }
-    invariant(MAGIC.every((byte, index) => bytes[index] === byte), "Unknown compact range version");
+    invariant(
+      MAGIC.every((byte, index) => bytes[index] === byte),
+      "Unknown compact range version"
+    );
     const count = readUint64(bytes, 4);
     invariant(count <= 0x7fffffffffffffffn, "Tree size exceeds signed 64-bit range");
     const levels: number[] = [];
-    for (let bit = 0; bit < 63; bit += 1) if (((count >> BigInt(bit)) & 1n) === 1n) levels.push(bit);
-    invariant(bytes.length === 12 + levels.length * 32, "Invalid compact range length");
+    for (let bit = 0; bit < 63; bit += 1)
+      if (((count >> BigInt(bit)) & 1n) === 1n) levels.push(bit);
+    const payloadLength = 12 + levels.length * 32;
+    invariant(bytes.length === payloadLength + 32, "Invalid compact range length");
+    invariant(
+      equalBytes(sha256(bytes.subarray(0, payloadLength)), bytes.subarray(payloadLength)),
+      "Corrupt compact range checksum"
+    );
     const edge = new RightEdge();
     edge.count = count;
     let offset = 12;

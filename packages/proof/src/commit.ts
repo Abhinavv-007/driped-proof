@@ -22,13 +22,19 @@ export function commit(event: unknown, salt?: Uint8Array): Commitment {
     }
     secret = cryptoProvider.getRandomValues(new Uint8Array(32));
   }
-  invariant(secret instanceof Uint8Array && secret.length === 32, "A commitment salt must be 32 bytes");
+  invariant(
+    secret instanceof Uint8Array && secret.length === 32,
+    "A commitment salt must be 32 bytes"
+  );
   const saltCopy = secret.slice();
   const input = new Uint8Array(saltCopy.length + canonical.length);
   input.set(saltCopy);
   input.set(canonical, saltCopy.length);
   const digest = sha256(input);
-  return { c: Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(""), salt: saltCopy };
+  return {
+    c: Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(""),
+    salt: saltCopy
+  };
 }
 
 /** Verify an event commitment against an explicit 32-byte salt. */
@@ -57,14 +63,23 @@ export interface LogEntry {
 }
 
 function validateEntry(value: unknown): asserts value is LogEntry {
-  invariant(value !== null && typeof value === "object" && !Array.isArray(value), "Entry must be an object");
+  invariant(
+    value !== null && typeof value === "object" && !Array.isArray(value),
+    "Entry must be an object"
+  );
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record).sort();
   invariant(keys.join(",") === "c,kind,t,v", "Entry has missing or unknown fields");
   invariant(record.v === 1, "Unsupported entry version");
-  invariant(typeof record.kind === "string" && record.kind.length > 0, "Entry kind must be a non-empty string");
+  invariant(
+    typeof record.kind === "string" && record.kind.length > 0,
+    "Entry kind must be a non-empty string"
+  );
   invariant(Number.isSafeInteger(record.t), "Entry timestamp must be an integer");
-  invariant(typeof record.c === "string" && /^[0-9a-f]{64}$/.test(record.c), "Invalid entry commitment");
+  invariant(
+    typeof record.c === "string" && /^[0-9a-f]{64}$/.test(record.c),
+    "Invalid entry commitment"
+  );
 }
 
 /** Encode a log entry as strict JCS UTF-8 bytes. */

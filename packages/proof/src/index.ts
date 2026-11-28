@@ -50,8 +50,10 @@ export {
   NOTE_SIGNATURE_TYPE,
   parseSignedNote,
   parseVerifierKey,
+  cosignCheckpoint,
   signNote,
   verifierKeyForSeed,
+  verifierKeyForCosignerSeed,
   verifyCheckpointSignature,
   verifySignedNote,
   type NoteSignature,
@@ -67,7 +69,9 @@ export {
   parseCheckpointRoot,
   verifyCheckpoint,
   type Checkpoint,
-  type VerifiedCheckpoint
+  type VerifiedCheckpoint,
+  type VerifiedCosigner,
+  type VerifyCheckpointOptions
 } from "./checkpoint.js";
 export {
   verifyReceipt,
