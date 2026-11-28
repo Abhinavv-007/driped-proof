@@ -531,22 +531,50 @@ describe("ballot-api HTTP Worker", () => {
     await openElection(fixture, tokens);
     const ballot = fixture.ballots.find((candidate) => candidate.prev === "");
     if (ballot === undefined) throw new Error("Missing first ballot");
-    const invalid = { ...ballot, sig: "00".repeat(64) };
     for (let index = 0; index < 30; index += 1) {
+      const result = await post(`/v1/elections/${manifest.id}/cast`, ballot);
+      expect(result.response.status).toBe(200);
+    }
+    const limited = await post(`/v1/elections/${manifest.id}/cast`, ballot);
+    expectError(limited, 429, "rate_limited");
+  });
+
+  it("does not let invalid signatures exhaust a victim credential's rate limit", async () => {
+    const manifest = { ...fixtureManifest(1), id: "rate-limit-spoof-election" };
+    const fixture = await makeFixture(1, manifest);
+    const tokens = await createElection(fixture);
+    await setUpCeremony(fixture, tokens, 20);
+    await openElection(fixture, tokens);
+    const ballot = fixture.ballots.find((candidate) => candidate.prev === "");
+    if (ballot === undefined) throw new Error("Missing first ballot");
+    const invalid = { ...ballot, sig: "00".repeat(64) };
+
+    for (let index = 0; index < 40; index += 1) {
       const result = await post(
         `/v1/elections/${manifest.id}/cast`,
         invalid,
         undefined,
-        "203.0.113.11"
+        `198.51.100.${index + 1}`
       );
       expectError(result, 422, "invalid_ballot");
     }
-    const limited = await post(
-      `/v1/elections/${manifest.id}/cast`,
-      invalid,
-      undefined,
-      "203.0.113.11"
-    );
+
+    const accepted = await post(`/v1/elections/${manifest.id}/cast`, ballot);
+    expect(accepted.response.status).toBe(200);
+  });
+
+  it("enforces the per-IP cast rate limit for every attempt", async () => {
+    const manifest = { ...fixtureManifest(1), id: "rate-limit-ip-election" };
+    const fixture = await makeFixture(1, manifest);
+    const tokens = await createElection(fixture);
+    await setUpCeremony(fixture, tokens, 20);
+    await openElection(fixture, tokens);
+
+    for (let index = 0; index < 120; index += 1) {
+      const result = await post(`/v1/elections/${manifest.id}/cast`, {}, undefined, "203.0.113.11");
+      expectError(result, 422, "invalid_ballot");
+    }
+    const limited = await post(`/v1/elections/${manifest.id}/cast`, {}, undefined, "203.0.113.11");
     expectError(limited, 429, "rate_limited");
   });
 

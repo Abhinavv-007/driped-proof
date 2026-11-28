@@ -769,13 +769,14 @@ export class ElectionRoom extends DurableObject<Env> {
     rawBody: Uint8Array,
     ip: string
   ): Promise<CastResponse> {
+    const timestamp = this.now();
+    this.enforceIpRateLimit(ip, timestamp);
     const manifest = this.manifest();
     if (this.phase() !== "open") fail(409, "state_conflict");
     if (!isRecord(input) || typeof input.credential !== "string") fail(422, "invalid_ballot");
     const credential = input.credential;
     if (!CREDENTIAL_PATTERN.test(credential)) fail(422, "invalid_ballot");
     if (!this.hasCredential(credential)) fail(422, "unknown_credential");
-    const timestamp = this.now();
     if (timestamp < manifest.opens || timestamp >= manifest.closes) {
       fail(409, "outside_voting_window");
     }
@@ -787,6 +788,14 @@ export class ElectionRoom extends DurableObject<Env> {
     }
     const latest = this.latestCast(credential);
     const prior = this.findTracker(tracker);
+    const expectedPrev =
+      latest === undefined ? "" : this.trackerDigestFromRaw(asBytes(latest.raw_body));
+    this.enforceCredentialRateLimit(credential, timestamp);
+    const commits = this.trusteeCommits();
+    if (!verifyBallot(manifest, jointElectionKey(commits), input, new Set(this.credentialKeys()))) {
+      fail(422, "invalid_ballot");
+    }
+    this.recordCredentialCast(credential, timestamp);
     if (prior !== undefined) {
       if (latest?.idx === prior.idx) {
         if (equalBytes(rawBody, asBytes(prior.raw_body))) {
@@ -800,13 +809,6 @@ export class ElectionRoom extends DurableObject<Env> {
         fail(409, "duplicate");
       }
       fail(409, "stale_prev");
-    }
-    const expectedPrev =
-      latest === undefined ? "" : this.trackerDigestFromRaw(asBytes(latest.raw_body));
-    this.enforceRateLimit(credential, ip, timestamp);
-    const commits = this.trusteeCommits();
-    if (!verifyBallot(manifest, jointElectionKey(commits), input, new Set(this.credentialKeys()))) {
-      fail(422, "invalid_ballot");
     }
     if (input.prev !== expectedPrev) fail(409, "stale_prev");
     const response = await this.appendEvent(this.origin(), "ballot.cast", input, {
@@ -962,18 +964,10 @@ export class ElectionRoom extends DurableObject<Env> {
     return authorizedIndex;
   }
 
-  private enforceRateLimit(credential: string, ip: string, timestamp: number): void {
+  private enforceIpRateLimit(ip: string, timestamp: number): void {
     const ipKey = encodeHex(sha256(textEncoder.encode(ip || "unknown")));
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec("DELETE FROM rate_events WHERE created_at < ?", timestamp - 59);
-      const credentialCount =
-        this.ctx.storage.sql
-          .exec<CountRow>(
-            "SELECT COUNT(*) AS count FROM rate_events WHERE scope = 'credential' AND key = ? AND created_at >= ?",
-            credential,
-            timestamp - 59
-          )
-          .toArray()[0]?.count ?? 0;
       const ipCount =
         this.ctx.storage.sql
           .exec<CountRow>(
@@ -982,12 +976,34 @@ export class ElectionRoom extends DurableObject<Env> {
             timestamp - 59
           )
           .toArray()[0]?.count ?? 0;
-      if (credentialCount >= 30 || ipCount >= 120) fail(429, "rate_limited");
+      if (ipCount >= 120) fail(429, "rate_limited");
       this.ctx.storage.sql.exec(
-        "INSERT INTO rate_events (scope, key, created_at) VALUES ('credential', ?, ?), ('ip', ?, ?)",
-        credential,
-        timestamp,
+        "INSERT INTO rate_events (scope, key, created_at) VALUES ('ip', ?, ?)",
         ipKey,
+        timestamp
+      );
+    });
+  }
+
+  private enforceCredentialRateLimit(credential: string, timestamp: number): void {
+    this.ctx.storage.transactionSync(() => {
+      const credentialCount =
+        this.ctx.storage.sql
+          .exec<CountRow>(
+            "SELECT COUNT(*) AS count FROM rate_events WHERE scope = 'credential' AND key = ? AND created_at >= ?",
+            credential,
+            timestamp - 59
+          )
+          .toArray()[0]?.count ?? 0;
+      if (credentialCount >= 30) fail(429, "rate_limited");
+    });
+  }
+
+  private recordCredentialCast(credential: string, timestamp: number): void {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "INSERT INTO rate_events (scope, key, created_at) VALUES ('credential', ?, ?)",
+        credential,
         timestamp
       );
     });
