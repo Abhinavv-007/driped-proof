@@ -167,6 +167,18 @@ export class Registry extends DurableObject<Env> {
       .toArray();
   }
 
+  async listPublicAlerts(): Promise<RegistryAlert[]> {
+    return this.ctx.storage.sql
+      .exec<AlertRow>(
+        `SELECT id, origin, message, created_at
+         FROM alerts
+         WHERE origin NOT LIKE 'proof.driped.in/audit/%'
+         ORDER BY id DESC
+         LIMIT 100`
+      )
+      .toArray();
+  }
+
   async ensureOrigin(origin: string): Promise<void> {
     const current = await this.getOrigin(origin);
     if (current !== undefined) return;

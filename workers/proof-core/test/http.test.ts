@@ -50,6 +50,21 @@ describe("proof-core HTTP surface", () => {
     );
   });
 
+  it("filters private alerts before applying the public alert limit", async () => {
+    const privateOrigin = "proof.driped.in/audit/alert-limit-private";
+    const publicOrigin = "proof.driped.in/ballot/alert-limit-public";
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    await registry.addAlert(publicOrigin, "visible alert");
+    for (let index = 0; index < 101; index += 1) {
+      await registry.addAlert(privateOrigin, `private alert ${index}`);
+    }
+
+    const response = await SELF.fetch("https://proof.driped.in/alerts");
+    const alerts = (await response.json()) as RegistryAlert[];
+    expect(alerts.some((alert) => alert.origin === publicOrigin)).toBe(true);
+    expect(alerts.some((alert) => alert.origin === privateOrigin)).toBe(false);
+  });
+
   it("accepts every canonical partial tile width and rejects invalid widths", () => {
     for (let width = 1; width <= 255; width += 1) {
       expect(isValidTileResourcePath(tilePath(8, 17, width))).toBe(true);

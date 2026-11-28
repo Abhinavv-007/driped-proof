@@ -139,16 +139,7 @@ async function serveRead(request: Request, env: Env): Promise<Response> {
     return Response.json(logs);
   }
   if (pathname === "/alerts") {
-    const alerts = await registryStub(env).listAlerts();
-    return Response.json(
-      alerts.filter((alert) => {
-        try {
-          return originVisibility(alert.origin) === "public";
-        } catch {
-          return false;
-        }
-      })
-    );
+    return Response.json(await registryStub(env).listPublicAlerts());
   }
   if (pathname.includes("%2f") || pathname.includes("%2F")) return notFound();
   const resolved = resolveOriginPath(pathname);
