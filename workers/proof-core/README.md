@@ -7,7 +7,8 @@ root log.
 ## Runtime surface
 
 The `ProofCore` WorkerEntrypoint exposes `append`, `appendAsync`, `receipt`,
-`consistency`, `signReadUrl`, and `verifierKey` RPC methods. There is no public
+`consistency`, `signReadUrl`, `verifierKey`, and tenant-scoped `alerts(origin)`
+RPC methods. There is no public
 HTTP write endpoint. `append` validates canonical entries and waits for
 integration; `appendAsync` returns deterministic pending IDs (the entry leaf
 hashes) after queuing. Identical entries are deduplicated.
