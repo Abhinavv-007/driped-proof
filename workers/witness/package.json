@@ -1,0 +1,23 @@
+{
+  "name": "@driped/witness-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "wrangler dev",
+    "start:node": "node dist/node-bin.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@driped/proof": "workspace:*",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "@types/node": "^22.19.11",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.169.0"
+  }
+}

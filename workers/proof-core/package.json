@@ -1,0 +1,26 @@
+{
+  "name": "@driped/proof-core-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "wrangler dev",
+    "test": "vitest run --config vitest.config.ts && wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml && vitest run --config vitest.cli.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@driped/proof": "workspace:*",
+    "@noble/hashes": "^2.0.1",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "miniflare": "5.20261127.0-beta",
+    "wrangler": "^4.169.0"
+  }
+}

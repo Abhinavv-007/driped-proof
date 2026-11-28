@@ -39,6 +39,44 @@ are distinct by `(name, key ID)`, and a signature timestamp more than 10
 minutes ahead of the verifier's current time is rejected. The launch policy
 requires two of three configured witnesses before treating a receipt as final.
 
+## Worker RPC and HTTP
+
+The proof-core Worker exposes `append(origin, entries)`, `appendAsync(origin,
+entries)`, `receipt(origin, index)`, `consistency(origin, oldSize)`,
+`signReadUrl(origin, ttlSeconds)`, and `verifierKey(origin)` over Worker RPC.
+Entries are canonical-decoded before queuing; each is under 64 KiB and each
+call accepts at most 1,000 entries. `appendAsync` returns lowercase-hex leaf
+hashes as deterministic pending IDs. HTTP has no write route.
+
+Public GET/HEAD routes are `/healthz`, `/logs`, `/alerts`,
+`/<origin-path>/checkpoint`, and `/<origin-path>/tile/...`. A private audit
+read requires `exp=<unix-seconds>` and `sig=<base64url-HMAC>`, where
+`sig = HMAC-SHA256(READ_TOKEN_KEY, UTF8(origin + "|" + origin-path + "|" +
+exp))`. The signature binds to the origin path prefix, not an individual
+resource, so clients reuse the same `exp` and `sig` for that origin's
+checkpoint, hash tiles, and entry bundles. The CLI `--base` accepts a query
+suffix and appends it to every request. Invalid or expired tokens return 404.
+Public reads have wildcard CORS; security headers are applied to every
+response.
+
+The sequencer writes every changed immutable R2 tile and entry bundle before
+committing its RightEdge, size, checkpoint, leaves, and pool deletions in one
+SQLite transaction. The mutable checkpoint object is published after the
+transaction. A crash before the transaction leaves sequencer state unchanged;
+replaying the batch writes byte-identical tile and bundle objects.
+
+Every minute, the Worker monitors each log's consistency and records failures
+in `/alerts`. For each changed log checkpoint body it appends a root entry
+`{v:1,kind:"root.checkpoint",t,c}`, with `c` equal to lowercase-hex
+SHA-256 of the checkpoint body. It posts the new root checkpoint to configured
+tlog-witness instances as `old <size>\n<base64 proof hash per line>\n\n<signed
+checkpoint>`. A 409 response supplies the witness's current size and is
+retried once. The Worker verifies returned type-`0x04` cosignature lines and
+publishes the cosigned root checkpoint only when the configured quorum is
+met. The initial policy is 2-of-3 distinct witnesses; cosigners are counted
+by `(name, key ID)`, and timestamps more than ten minutes in the future are
+rejected.
+
 ## Receipts
 
 A receipt is JSON with exactly these fields: `v` (1), `origin`, zero-based
@@ -59,6 +97,13 @@ Base64 SHA-256 hashes in `proof`. The entry bytes are canonical JCS for a
 
 Applications may additionally require an exact expected origin or a
 lowercase-hex commitment. Expected commitments are compared in constant time.
+
+## Ballot entries
+
+Ballot logs use the same uniform `{v,kind,t,c}` entry shape as every other
+origin. Proof Core stores only the commitment entry and its transparency
+proofs; ballot bodies are published separately by ballot-api. For a ballot,
+`c` is SHA-256 of the canonical JCS ballot bytes.
 
 ## Verification and caching
 

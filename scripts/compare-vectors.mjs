@@ -10,6 +10,7 @@ import {
   entryBundlePath,
   inclusionProof,
   leafHash,
+  planTileWrites,
   rootFromLeaves,
   tilePath,
   verifyCheckpoint
@@ -65,12 +66,16 @@ if (input === undefined) {
   const expectedBundles = new Map(
     vectors.entryBundles.map((bundle) => [`${bundle.size}:${bundle.path}`, bundle.content])
   );
-  for (const size of [
+  const sizes = [
     ...new Set([
       ...vectors.tiles.map((tile) => tile.size),
       ...vectors.entryBundles.map((bundle) => bundle.size)
     ])
-  ]) {
+  ].sort((left, right) => left - right);
+  const previousObjects = new Map();
+  let previousSize = 0;
+
+  for (const size of sizes) {
     const entries = Array.from({ length: size }, (_, index) =>
       new TextEncoder().encode(`driped-proof/999/${index}`)
     );
@@ -113,6 +118,34 @@ if (input === undefined) {
       }
       entryBundles += 1;
     }
+
+    const writes = await planTileWrites(
+      BigInt(previousSize),
+      async (path) => previousObjects.get(path) ?? null,
+      leafHashes.slice(previousSize),
+      entries.slice(previousSize)
+    );
+    for (const [path, bytes] of writes) {
+      const expected =
+        expectedTiles.get(`${size}:${path}`) ?? expectedBundles.get(`${size}:${path}`);
+      if (expected === undefined || encodeBase64(bytes) !== expected) {
+        throw new Error(`Incremental tile write mismatch for size ${size}, path ${path}`);
+      }
+      previousObjects.set(path, bytes);
+    }
+    for (const vector of vectors.tiles.filter((item) => item.size === size)) {
+      const actual = previousObjects.get(vector.path);
+      if (actual === undefined || encodeBase64(actual) !== vector.content) {
+        throw new Error(`Incremental tile state mismatch for size ${size}, path ${vector.path}`);
+      }
+    }
+    for (const vector of vectors.entryBundles.filter((item) => item.size === size)) {
+      const actual = previousObjects.get(vector.path);
+      if (actual === undefined || encodeBase64(actual) !== vector.content) {
+        throw new Error(`Incremental entry state mismatch for size ${size}, path ${vector.path}`);
+      }
+    }
+    previousSize = size;
   }
   process.stdout.write(
     `Compared ${roots} roots, ${inclusionProofs} inclusion proofs, ${consistencyProofs} consistency proofs, ${tileContents} tile contents, and ${entryBundles} entry bundles.\n`

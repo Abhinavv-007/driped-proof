@@ -1,5 +1,6 @@
 import { invariant, ProofError } from "./errors.js";
 import { leafHash, nodeHash, type Hash } from "./merkle.js";
+import { RightEdge } from "./right-edge.js";
 
 /** Height in the C2SP tlog-tiles v1.0.0 format. */
 export const TILE_HEIGHT = 8;
@@ -193,6 +194,146 @@ export function parseEntryBundle(bytes: Uint8Array, expectedCount?: number): Uin
     throw new ProofError("Entry bundle has the wrong number of entries", "INVALID_BUNDLE");
   }
   return entries;
+}
+
+/**
+ * Plan immutable R2 tile and entry-bundle writes for an append-only batch.
+ * Existing partial tiles and bundles are read and extended before their new
+ * partial or full objects are returned.
+ */
+export async function planTileWrites(
+  prevSize: bigint,
+  readTile: (path: string) => Promise<Uint8Array | null>,
+  newLeafHashes: Hash[],
+  newEntries: Uint8Array[]
+): Promise<Map<string, Uint8Array>> {
+  invariant(
+    prevSize >= 0n && prevSize <= 0x7fffffffffffffffn,
+    "Previous tree size is outside the supported range"
+  );
+  invariant(newLeafHashes.length === newEntries.length, "Leaf hash and entry counts must match");
+  const newSize = prevSize + BigInt(newLeafHashes.length);
+  invariant(newSize <= 0x7fffffffffffffffn, "Tree size exceeds signed 64-bit range");
+  if (newSize === prevSize) return new Map();
+
+  const writes = new Map<string, Uint8Array>();
+  const oldTileCache = new Map<string, Promise<Hash[]>>();
+  const oldBundleCache = new Map<string, Promise<Uint8Array[]>>();
+
+  async function oldHashTile(level: number, tileIndex: bigint, nodeCount: bigint): Promise<Hash[]> {
+    const start = tileIndex * BigInt(TILE_WIDTH);
+    invariant(start < nodeCount, "Requested previous tile is outside the tree");
+    const width = Number(nodeCount - start < 256n ? nodeCount - start : 256n);
+    const path = tilePath(level, tileIndex, width < TILE_WIDTH ? width : undefined);
+    let tile = oldTileCache.get(path);
+    if (tile === undefined) {
+      tile = (async () => {
+        const bytes = await readTile(path);
+        invariant(bytes !== null, `Missing previous hash tile: ${path}`);
+        return parseTileBytes(bytes, width);
+      })();
+      oldTileCache.set(path, tile);
+    }
+    return tile;
+  }
+
+  async function oldHash(level: number, index: bigint, nodeCount: bigint): Promise<Hash> {
+    const tile = await oldHashTile(level, index / BigInt(TILE_WIDTH), nodeCount);
+    const hash = tile[Number(index % BigInt(TILE_WIDTH))];
+    invariant(hash !== undefined, "Previous hash tile is incomplete");
+    return hash;
+  }
+
+  async function oldBundle(bundleIndex: bigint, entryCount: bigint): Promise<Uint8Array[]> {
+    const start = bundleIndex * BigInt(TILE_WIDTH);
+    invariant(start < entryCount, "Requested previous entry bundle is outside the tree");
+    const width = Number(entryCount - start < 256n ? entryCount - start : 256n);
+    const path = entryBundlePath(bundleIndex, width < TILE_WIDTH ? width : undefined);
+    let bundle = oldBundleCache.get(path);
+    if (bundle === undefined) {
+      bundle = (async () => {
+        const bytes = await readTile(path);
+        invariant(bytes !== null, `Missing previous entry bundle: ${path}`);
+        return parseEntryBundle(bytes, width);
+      })();
+      oldBundleCache.set(path, bundle);
+    }
+    return bundle;
+  }
+
+  let oldNodeCount = prevSize;
+  let newNodeCount = newSize;
+  let addedHashes: Hash[] = newLeafHashes.map((hash) => {
+    invariant(hash instanceof Uint8Array && hash.length === 32, "Tile hashes must be 32 bytes");
+    return hash.slice();
+  });
+
+  for (let level = 0; newNodeCount > oldNodeCount; level += 1) {
+    const firstTile = oldNodeCount / BigInt(TILE_WIDTH);
+    const lastTile = (newNodeCount - 1n) / BigInt(TILE_WIDTH);
+    for (let tileIndex = firstTile; tileIndex <= lastTile; tileIndex += 1n) {
+      const start = tileIndex * BigInt(TILE_WIDTH);
+      const width = Number(
+        newNodeCount - start < BigInt(TILE_WIDTH) ? newNodeCount - start : BigInt(TILE_WIDTH)
+      );
+      const hashes =
+        start < oldNodeCount ? [...(await oldHashTile(level, tileIndex, oldNodeCount))] : [];
+      const addedStart = start + BigInt(hashes.length);
+      for (let index = addedStart; index < start + BigInt(width); index += 1n) {
+        const hash = addedHashes[Number(index - oldNodeCount)];
+        invariant(hash !== undefined, "New hash level is incomplete");
+        hashes.push(hash);
+      }
+      invariant(hashes.length === width, "Planned hash tile has the wrong width");
+      writes.set(
+        tilePath(level, tileIndex, width < TILE_WIDTH ? width : undefined),
+        buildTileBytes(hashes)
+      );
+    }
+
+    const nextOldNodeCount = oldNodeCount / BigInt(TILE_WIDTH);
+    const nextNewNodeCount = newNodeCount / BigInt(TILE_WIDTH);
+    if (nextNewNodeCount === nextOldNodeCount) break;
+
+    const nextAddedHashes: Hash[] = [];
+    for (let parentIndex = nextOldNodeCount; parentIndex < nextNewNodeCount; parentIndex += 1n) {
+      const edge = new RightEdge();
+      const firstChild = parentIndex * BigInt(TILE_WIDTH);
+      for (let offset = 0; offset < TILE_WIDTH; offset += 1) {
+        const childIndex = firstChild + BigInt(offset);
+        const child =
+          childIndex < oldNodeCount
+            ? await oldHash(level, childIndex, oldNodeCount)
+            : addedHashes[Number(childIndex - oldNodeCount)];
+        invariant(child !== undefined, "New hash level is incomplete");
+        edge.append(child);
+      }
+      nextAddedHashes.push(edge.root());
+    }
+    addedHashes = nextAddedHashes;
+    oldNodeCount = nextOldNodeCount;
+    newNodeCount = nextNewNodeCount;
+  }
+
+  const firstBundle = prevSize / BigInt(TILE_WIDTH);
+  const lastBundle = (newSize - 1n) / BigInt(TILE_WIDTH);
+  for (let bundleIndex = firstBundle; bundleIndex <= lastBundle; bundleIndex += 1n) {
+    const start = bundleIndex * BigInt(TILE_WIDTH);
+    const end = newSize - start < BigInt(TILE_WIDTH) ? newSize : start + BigInt(TILE_WIDTH);
+    const existing = start < prevSize ? await oldBundle(bundleIndex, prevSize) : [];
+    const addedStart = start + BigInt(existing.length);
+    const batchStart = Number(addedStart - prevSize);
+    const batchEnd = Number(end - prevSize);
+    const entries = [...existing, ...newEntries.slice(batchStart, batchEnd)];
+    const width = Number(end - start);
+    invariant(entries.length === width, "Planned entry bundle has the wrong width");
+    writes.set(
+      entryBundlePath(bundleIndex, width < TILE_WIDTH ? width : undefined),
+      encodeEntryBundle(entries)
+    );
+  }
+
+  return writes;
 }
 
 function largestPowerLessThan(value: bigint): bigint {

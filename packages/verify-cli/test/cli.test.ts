@@ -24,12 +24,15 @@ const seed = new Uint8Array(32).fill(0x43);
 const verifierKey = verifierKeyForSeed("cli/log", seed);
 let server: Server | undefined;
 let directory: string | undefined;
+let requestQueries: string[] = [];
 
 async function startServer(
   routes: Map<string, Uint8Array | { status: number; location: string }>
 ): Promise<string> {
   server = createServer((request, response) => {
-    const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+    const requestUrl = new URL(request.url ?? "/", "http://localhost");
+    requestQueries.push(requestUrl.search);
+    const pathname = requestUrl.pathname;
     const value = routes.get(pathname);
     if (value === undefined) {
       response.writeHead(404).end();
@@ -116,6 +119,7 @@ afterEach(async () => {
     await rm(directory, { recursive: true, force: true });
     directory = undefined;
   }
+  requestQueries = [];
   vi.restoreAllMocks();
 });
 
@@ -195,6 +199,24 @@ describe("driped-verify commands", () => {
       await runCli(["tile-inclusion", "--base", base, "--index", "1", "--key", verifierKey])
     ).toBe(0);
     expect(stdout.mock.calls.join(" ")).toContain("kind=updated");
+  });
+
+  it("appends the base query suffix to every resource request", async () => {
+    const fixture = responseRoutes();
+    const { base } = await prepareFixture(fixture.routes);
+    expect(
+      await runCli([
+        "tile-inclusion",
+        "--base",
+        `${base}?exp=1893456000&sig=token`,
+        "--index",
+        "1",
+        "--key",
+        verifierKey
+      ])
+    ).toBe(0);
+    expect(requestQueries.length).toBeGreaterThanOrEqual(3);
+    expect(requestQueries.every((query) => query === "?exp=1893456000&sig=token")).toBe(true);
   });
 
   it("rejects an out-of-range tile inclusion index", async () => {

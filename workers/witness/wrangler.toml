@@ -1,0 +1,16 @@
+name = "driped-proof-witness"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+account_id = "00000000000000000000000000000000"
+
+[vars]
+LOGS = "[]"
+WITNESS_NAME = "witness.example.invalid"
+
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "WitnessStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WitnessStore"]
