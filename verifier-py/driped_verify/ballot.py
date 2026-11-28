@@ -31,6 +31,7 @@ ERROR_CODES = (
     "MANIFEST_INVALID",
     "EVENT_ORDER",
     "CEREMONY_INVALID",
+    "DKG_DEGENERATE_KEY",
     "CREDENTIALS_INVALID",
     "BALLOT_INVALID",
     "TALLY_INVALID",
@@ -836,7 +837,7 @@ def _verify_order(entries: list[dict[str, Any]], manifest: dict[str, Any]) -> tu
         _fail("CEREMONY_INVALID")
     public_key = _joint_key(commits)
     if ristretto.equal(public_key, ristretto.IDENTITY):
-        _fail("CEREMONY_INVALID")
+        _fail("DKG_DEGENERATE_KEY")
 
     seen.clear()
     for _ in range(manifest["trustees"]["n"]):

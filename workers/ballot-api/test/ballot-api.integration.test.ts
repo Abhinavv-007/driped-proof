@@ -10,8 +10,10 @@ import {
   ballotTrackerDigest,
   createBallot,
   createPartialDecryptionBody,
+  createTrusteeCommit,
   jointElectionKey,
   manifestHash,
+  SCALAR_ORDER,
   trusteeVerificationKey,
   verifyElectionBundle
 } from "@driped/ballot-crypto";
@@ -532,6 +534,46 @@ describe("ballot-api HTTP Worker", () => {
     );
     expect(verified).toEqual({ ok: true, errors: [], totals: fixture.totals });
     await verifyBundleInPython(exported.body, summary.body.verifierKey, fixture.totals);
+  });
+
+  it("rejects a degenerate joint key before appending the final trustee commitment", async () => {
+    const manifest = { ...fixtureManifest(1), id: "degenerate-key-election" };
+    const fixture = await makeFixture(1, manifest);
+    const tokens = await createElection(fixture);
+    const precedingSum =
+      fixture.secrets
+        .slice(0, -1)
+        .reduce((sum, secret) => sum + (secret.coefficients[0] ?? 0n), 0n) % SCALAR_ORDER;
+    const finalSecret = fixture.secrets.at(-1);
+    if (finalSecret === undefined) throw new Error("Missing final trustee secret");
+    const coefficients = [
+      (SCALAR_ORDER - precedingSum) % SCALAR_ORDER,
+      ...finalSecret.coefficients.slice(1)
+    ];
+    const degenerateCommit = createTrusteeCommit(
+      { ...finalSecret, coefficients },
+      manifest,
+      deterministicRandom("api-degenerate-joint-key")
+    );
+
+    for (const commit of fixture.commits.slice(0, -1)) {
+      const token = tokens.trusteeTokens[commit.index - 1];
+      if (token === undefined) throw new Error("Missing trustee token");
+      const result = await post(`/v1/elections/${manifest.id}/trustee-commit`, commit, token);
+      expect(result.response.status).toBe(200);
+    }
+    const token = tokens.trusteeTokens[degenerateCommit.index - 1];
+    if (token === undefined) throw new Error("Missing trustee token");
+    const rejected = await post(
+      `/v1/elections/${manifest.id}/trustee-commit`,
+      degenerateCommit,
+      token
+    );
+    expectError(rejected, 422, "degenerate_key");
+    const board = await request<Array<{ kind: string; body: unknown }>>(
+      `/v1/elections/${manifest.id}/board?from=0&limit=200`
+    );
+    expect(board.body.filter((entry) => entry.kind === "ballot.trustee-commit")).toHaveLength(2);
   });
 
   it("enforces per-credential cast rate limits", async () => {

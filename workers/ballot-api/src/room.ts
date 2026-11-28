@@ -364,6 +364,10 @@ export class ElectionRoom extends DurableObject<Env> {
         if (!verifyTrusteeCommit(manifest, input)) fail(422, "invalid_commitment");
         if (input.index !== trusteeIndex) fail(409, "trustee_index");
         if (this.findCommit(input.index) !== undefined) fail(409, "duplicate_commit");
+        const commits = [...this.trusteeCommits(), input];
+        if (commits.length === manifest.trustees.n && jointElectionKey(commits).is0()) {
+          fail(422, "degenerate_key");
+        }
         return this.appendEvent(this.origin(), "ballot.trustee-commit", input);
       })
     );

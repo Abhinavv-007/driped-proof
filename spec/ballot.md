@@ -333,6 +333,7 @@ The shared first-error code enum is:
 | `MANIFEST_INVALID`     | Manifest schema or id is invalid                  |
 | `EVENT_ORDER`          | Entry kinds or ballot timing are out of order     |
 | `CEREMONY_INVALID`     | Trustee ceremony proof or joint key is invalid    |
+| `DKG_DEGENERATE_KEY`   | The combined election key is the identity         |
 | `CREDENTIALS_INVALID`  | Credential set or count is invalid                |
 | `BALLOT_INVALID`       | Ballot membership, signature, or proof is invalid |
 | `TALLY_INVALID`        | Decryption proof, tally, or result is invalid     |

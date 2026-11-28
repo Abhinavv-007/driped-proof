@@ -39,6 +39,7 @@ export {
 } from "./manifest.js";
 export {
   createTrustee,
+  createTrusteeCommit,
   createTrusteeShares,
   decryptAndVerifyShare,
   verifyTrusteeCommit,
