@@ -705,6 +705,53 @@ describe("ballot-api HTTP Worker", () => {
     expectError(limited, 429, "rate_limited");
   });
 
+  it("rejects credential chunks that leave no slot for every remaining chunk", async () => {
+    const manifest = { ...fixtureManifest(3), id: "chunk-feasibility-election" };
+    const fixture = await makeFixture(3, manifest);
+    const tokens = await createElection(fixture);
+    for (const commit of fixture.commits) {
+      const result = await post(
+        `/v1/elections/${manifest.id}/trustee-commit`,
+        commit,
+        tokens.trusteeTokens[commit.index - 1]
+      );
+      expect(result.response.status).toBe(200);
+    }
+    for (const shares of fixture.shares) {
+      const result = await post(
+        `/v1/elections/${manifest.id}/trustee-shares`,
+        shares,
+        tokens.trusteeTokens[shares.index - 1]
+      );
+      expect(result.response.status).toBe(200);
+    }
+    const keys = fixture.credentials.map((credential) => encodeHex(credential.publicKey));
+    const first = await post(
+      `/v1/elections/${manifest.id}/credentials`,
+      { chunk: 0, of: 3, keys: keys.slice(0, 1) },
+      tokens.credentialToken
+    );
+    expect(first.response.status).toBe(200);
+    const infeasible = await post(
+      `/v1/elections/${manifest.id}/credentials`,
+      { chunk: 1, of: 3, keys: keys.slice(1) },
+      tokens.credentialToken
+    );
+    expectError(infeasible, 422, "credentials_invalid");
+    const board = await request<Array<{ kind: string; body: unknown }>>(
+      `/v1/elections/${manifest.id}/board?from=0&limit=200`
+    );
+    expect(board.body.filter((entry) => entry.kind === "ballot.credentials")).toHaveLength(1);
+    for (const chunk of [1, 2]) {
+      const result = await post(
+        `/v1/elections/${manifest.id}/credentials`,
+        { chunk, of: 3, keys: keys.slice(chunk, chunk + 1) },
+        tokens.credentialToken
+      );
+      expect(result.response.status).toBe(200);
+    }
+  });
+
   it("keeps prototype-shaped question and option ids safe through tally publication", async () => {
     const manifest = { ...fixtureManifest(1), id: "prototype-election" };
     manifest.questions = [

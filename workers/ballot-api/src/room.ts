@@ -506,14 +506,12 @@ export class ElectionRoom extends DurableObject<Env> {
         }
         const currentCount = this.countCredentials();
         const nextCount = currentCount + keys.length;
-        if (nextCount > manifest.voters) fail(422, "invalid_credentials");
+        if (nextCount > manifest.voters) fail(422, "credentials_invalid");
         const finalChunk = body.chunk === body.of - 1;
-        if (
-          (finalChunk && nextCount !== manifest.voters) ||
-          (!finalChunk && nextCount >= manifest.voters)
-        ) {
-          fail(409, "credentials_incomplete");
+        if (nextCount + (body.of - body.chunk - 1) > manifest.voters) {
+          fail(422, "credentials_invalid");
         }
+        if (finalChunk && nextCount !== manifest.voters) fail(422, "credentials_invalid");
         const allKeys = [...this.credentialKeys(), ...keys];
         if (finalChunk && !validateCredentialKeys(allKeys, manifest.voters)) {
           fail(422, "invalid_credentials");
