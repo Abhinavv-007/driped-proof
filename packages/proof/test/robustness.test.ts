@@ -14,6 +14,7 @@ import {
   encodeEntry,
   encodeEntryBundle,
   entryBundlePath,
+  equalBytes,
   formatCheckpoint,
   formatVerifierKey,
   inclusionProof,
@@ -24,6 +25,7 @@ import {
   parseEntryBundle,
   parseSignedNote,
   parseVerifierKey,
+  planTileWrites,
   rootFromLeafHashes,
   rootFromLeaves,
   rootFromTiles,
@@ -76,6 +78,7 @@ function testEntry(index: number): Uint8Array {
 
 function makeTileReader(size: number): {
   entries: Uint8Array[];
+  objects: Map<string, Uint8Array>;
   reader: { readTiles(paths: readonly string[]): Promise<Uint8Array[]> };
 } {
   const entries = Array.from({ length: size }, (_, index) => testEntry(index));
@@ -109,10 +112,35 @@ function makeTileReader(size: number): {
   }
   return {
     entries,
+    objects: stored,
     reader: {
       readTiles: async (paths) => paths.map((path) => stored.get(path) ?? new Uint8Array())
     }
   };
+}
+
+async function expectTilePlanMatches(prevSize: number, batchSize: number): Promise<void> {
+  const previous = makeTileReader(prevSize);
+  const additions = Array.from({ length: batchSize }, (_, index) => testEntry(prevSize + index));
+  const finalTree = makeTileReader(prevSize + batchSize);
+  const writes = await planTileWrites(
+    BigInt(prevSize),
+    async (path) => previous.objects.get(path) ?? null,
+    additions.map(leafHash),
+    additions
+  );
+  const changedPaths = [...finalTree.objects]
+    .filter(([path, bytes]) => {
+      const oldBytes = previous.objects.get(path);
+      return oldBytes === undefined || !equalBytes(oldBytes, bytes);
+    })
+    .map(([path]) => path)
+    .sort();
+
+  expect([...writes.keys()].sort()).toEqual(changedPaths);
+  for (const [path, bytes] of writes) {
+    expect(bytes).toEqual(finalTree.objects.get(path));
+  }
 }
 
 function signedFixture(): {
@@ -214,6 +242,34 @@ describe("RightEdge properties and serialization", () => {
       ).toThrow(ProofError);
     }
   );
+});
+
+describe("incremental tile write planning", () => {
+  it.each([1, 255, 256, 257, 5_000])("plans an append batch of %i entries", async (batchSize) => {
+    await expectTilePlanMatches(511, batchSize);
+  });
+
+  it.each([
+    [255, 2],
+    [65_535, 3],
+    [65_536, 1],
+    [65_537, 5_000]
+  ])("plans an append from size %i with batch %i", async (prevSize, batchSize) => {
+    await expectTilePlanMatches(prevSize, batchSize);
+  });
+
+  it("matches full in-memory tiles for property-generated append sizes and batches", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 2_048 }),
+        fc.integer({ min: 1, max: 5_000 }),
+        async (prevSize, batchSize) => {
+          await expectTilePlanMatches(prevSize, batchSize);
+        }
+      ),
+      { numRuns: process.env.DEEP === "1" ? 20 : 8 }
+    );
+  });
 });
 
 describe("tile-only proofs and roots", () => {

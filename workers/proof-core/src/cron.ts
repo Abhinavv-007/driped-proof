@@ -1,0 +1,218 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import {
+  consistencyProofFromTiles,
+  decodeBase64,
+  encodeBase64,
+  encodeEntry,
+  encodeHex,
+  parseCheckpoint,
+  parseSignedNote,
+  verifyCheckpoint,
+  verifyConsistency,
+  type Hash
+} from "@driped/proof";
+import { originPath } from "./origins.js";
+import { verifierKeyForOrigin } from "./keys.js";
+import { parseWitnesses } from "./witness-config.js";
+import type { Env, RegistryOrigin, WitnessConfig } from "./types.js";
+
+const ROOT_ORIGIN = "proof.driped.in/root";
+
+interface TreeReader {
+  readTiles(paths: readonly string[]): Promise<Uint8Array[]>;
+}
+
+function registry(env: Env) {
+  return env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+}
+
+function readTiles(env: Env, origin: string): TreeReader {
+  const prefix = originPath(origin);
+  return {
+    async readTiles(paths) {
+      const objects = await Promise.all(paths.map((path) => env.TILES.get(`${prefix}/${path}`)));
+      return Promise.all(
+        objects.map(async (object) => {
+          if (object === null) throw new Error("A required hash tile is missing");
+          return new Uint8Array(await object.arrayBuffer());
+        })
+      );
+    }
+  };
+}
+
+async function checkpointText(env: Env, origin: string): Promise<string> {
+  const object = await env.TILES.get(`${originPath(origin)}/checkpoint`);
+  if (object === null) throw new Error(`Checkpoint missing for ${origin}`);
+  return new TextDecoder().decode(await object.arrayBuffer());
+}
+
+async function monitorOrigins(env: Env, origins: RegistryOrigin[]): Promise<void> {
+  const store = registry(env);
+  for (const origin of origins) {
+    try {
+      const checkpoint = parseCheckpoint(await checkpointText(env, origin.origin));
+      const oldSize = origin.last_seen_size;
+      const oldRoot = origin.last_seen_root;
+      if (checkpoint.size < oldSize) throw new Error("Checkpoint size regressed");
+      if (checkpoint.size === oldSize) {
+        if (!checkpoint.root.every((byte, index) => byte === oldRoot[index])) {
+          throw new Error("Checkpoint root changed without a size change");
+        }
+      } else {
+        const proof = await consistencyProofFromTiles(
+          oldSize,
+          checkpoint.size,
+          readTiles(env, origin.origin)
+        );
+        if (!verifyConsistency(oldSize, checkpoint.size, oldRoot, checkpoint.root, proof)) {
+          throw new Error("Consistency proof does not verify");
+        }
+      }
+      await store.observe(origin.origin, checkpoint.size, checkpoint.root);
+    } catch (error) {
+      await store.addAlert(
+        origin.origin,
+        error instanceof Error ? error.message : "Consistency check failed"
+      );
+    }
+  }
+}
+
+function addCosignatureLine(checkpoint: string, line: string): string {
+  return `${checkpoint.trimEnd()}\n${line.trim()}\n`;
+}
+
+async function witnessRequest(
+  env: Env,
+  witness: WitnessConfig,
+  oldSize: bigint,
+  newSize: bigint,
+  checkpoint: string,
+  reader: TreeReader
+): Promise<string | null> {
+  let requestedOldSize = oldSize;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (requestedOldSize > newSize) return null;
+    const proof = await consistencyProofFromTiles(requestedOldSize, newSize, reader);
+    const proofLines = proof.map(encodeBase64).join("\n");
+    const body =
+      proof.length === 0
+        ? `old ${requestedOldSize}\n\n${checkpoint}`
+        : `old ${requestedOldSize}\n${proofLines}\n\n${checkpoint}`;
+    const base = witness.url.replace(/\/+$/u, "");
+    const response = await fetch(`${base}/add-checkpoint`, {
+      method: "POST",
+      headers: { "content-type": "text/plain; charset=utf-8" },
+      body,
+      signal: AbortSignal.timeout(15_000)
+    });
+    if (response.status === 409 && attempt === 0) {
+      const currentSize = (await response.text()).trim();
+      if (!/^(0|[1-9][0-9]*)$/u.test(currentSize)) return null;
+      requestedOldSize = BigInt(currentSize);
+      continue;
+    }
+    if (!response.ok) return null;
+    const line = (await response.text()).trim();
+    return line.startsWith("— ") ? line : null;
+  }
+  return null;
+}
+
+async function cosignRootCheckpoint(
+  env: Env,
+  checkpoint: string,
+  oldSize: bigint,
+  witnesses: WitnessConfig[],
+  threshold: number
+): Promise<void> {
+  const parsed = parseCheckpoint(checkpoint);
+  const rootKey = verifierKeyForOrigin(ROOT_ORIGIN, env);
+  const keySet = witnesses.map((witness) => witness.vkey);
+  const lines: string[] = [];
+  for (const witness of witnesses) {
+    try {
+      const line = await witnessRequest(
+        env,
+        witness,
+        oldSize,
+        parsed.size,
+        checkpoint,
+        readTiles(env, ROOT_ORIGIN)
+      );
+      if (line === null) continue;
+      const candidate = addCosignatureLine(checkpoint, line);
+      verifyCheckpoint(candidate, [rootKey], keySet, { now: Date.now() / 1000 });
+      lines.push(line);
+    } catch {
+      continue;
+    }
+  }
+  const cosigned = lines.reduce(addCosignatureLine, checkpoint);
+  const verified = verifyCheckpoint(cosigned, [rootKey], keySet, {
+    now: Date.now() / 1000
+  });
+  if (verified.cosigners.length < threshold) {
+    await registry(env).addAlert(
+      ROOT_ORIGIN,
+      `Witness quorum failed: received ${verified.cosigners.length}, required ${threshold}`
+    );
+    return;
+  }
+  await env.TILES.put(`${originPath(ROOT_ORIGIN)}/checkpoint`, cosigned, {
+    httpMetadata: { cacheControl: "public, max-age=2, no-transform" }
+  });
+}
+
+export async function runScheduled(_controller: ScheduledController, env: Env): Promise<void> {
+  const store = registry(env);
+  const origins = await store.listOrigins();
+  await monitorOrigins(env, origins);
+
+  const changed = origins.filter(
+    (origin) => origin.origin !== ROOT_ORIGIN && origin.size > origin.last_root_logged_size
+  );
+  if (changed.length === 0) return;
+  const rootRecord = await store.getOrigin(ROOT_ORIGIN);
+  const oldRootSize = rootRecord?.size ?? 0n;
+  const rootSeedStub = env.SEQUENCER.get(env.SEQUENCER.idFromName(ROOT_ORIGIN));
+  const entries = await Promise.all(
+    changed.map(async (origin) => {
+      const signedCheckpoint = await checkpointText(env, origin.origin);
+      const body = parseSignedNote(signedCheckpoint).body;
+      return encodeEntry({
+        v: 1,
+        kind: "root.checkpoint",
+        t: Math.floor(Date.now() / 1000),
+        c: encodeHex(sha256(new TextEncoder().encode(body)))
+      });
+    })
+  );
+  await rootSeedStub.enqueue(ROOT_ORIGIN, entries);
+  for (const origin of changed) await store.markRootLogged(origin.origin, origin.size);
+
+  const newRootCheckpoint = await checkpointText(env, ROOT_ORIGIN);
+  const witnesses = parseWitnesses(env.WITNESSES);
+  const configuredThreshold = Number(env.WITNESS_THRESHOLD ?? "2");
+  const threshold =
+    Number.isInteger(configuredThreshold) && configuredThreshold >= 0 ? configuredThreshold : 2;
+  await cosignRootCheckpoint(env, newRootCheckpoint, oldRootSize, witnesses, threshold);
+}
+
+export function parseWitnessRequestBody(body: string): {
+  oldSize: bigint;
+  proof: Hash[];
+  checkpoint: string;
+} {
+  const lines = body.split("\n");
+  const match = /^old (0|[1-9][0-9]*)$/u.exec(lines[0] ?? "");
+  const separator = lines.indexOf("", 1);
+  if (match === null || separator < 1 || separator >= lines.length - 1) {
+    throw new Error("Invalid tlog-witness request body");
+  }
+  const oldSize = BigInt(match[1] ?? "0");
+  const proof = lines.slice(1, separator).map((line) => decodeBase64(line));
+  if (proof.some((hash) => hash.length !== 32)) throw new Error("Invalid consistency proof hash");
+  return { oldSize, proof, checkpoint: lines.slice(separator + 1).join("\n") };
+}

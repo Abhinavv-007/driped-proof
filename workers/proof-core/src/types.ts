@@ -1,0 +1,42 @@
+import type { Registry } from "./registry.js";
+import type { Sequencer } from "./sequencer.js";
+
+export interface Env {
+  TILES: R2Bucket;
+  SEQUENCER: DurableObjectNamespace<Sequencer>;
+  REGISTRY: DurableObjectNamespace<Registry>;
+  LOG_MASTER_SEED: string;
+  ROOT_SEED: string;
+  READ_TOKEN_KEY: string;
+  WITNESSES?: string;
+  WITNESS_THRESHOLD?: string;
+  PUBLIC_BASE?: string;
+  ENVIRONMENT?: string;
+  TEST_FAULT?: string;
+}
+
+export type Visibility = "public" | "private";
+
+export interface RegistryOrigin {
+  origin: string;
+  visibility: Visibility;
+  size: bigint;
+  root: Uint8Array;
+  updated_at: number;
+  last_root_logged_size: bigint;
+  last_seen_size: bigint;
+  last_seen_root: Uint8Array;
+}
+
+export interface RegistryAlert {
+  id: number;
+  origin: string;
+  message: string;
+  created_at: number;
+}
+
+export interface WitnessConfig {
+  name: string;
+  url: string;
+  vkey: string;
+}

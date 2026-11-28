@@ -28,6 +28,7 @@ export {
   inclusionProofFromTiles,
   parseEntryBundle,
   parseTileBytes,
+  planTileWrites,
   rootFromTiles,
   tilePath,
   tileResourcesForSize,

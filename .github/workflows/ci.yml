@@ -30,6 +30,25 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  workers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @driped/proof-core-worker build
+      - run: pnpm --filter @driped/proof-core-worker typecheck
+      - run: pnpm --filter @driped/proof-core-worker test
+      - run: pnpm --filter @driped/witness-worker build
+      - run: pnpm --filter @driped/witness-worker typecheck
+      - run: pnpm --filter @driped/witness-worker test
+
   deep:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

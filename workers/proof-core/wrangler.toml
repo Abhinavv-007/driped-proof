@@ -1,0 +1,28 @@
+name = "driped-proof-core"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+account_id = "00000000000000000000000000000000"
+
+[vars]
+PUBLIC_BASE = "https://proof.driped.in"
+WITNESSES = "[]"
+WITNESS_THRESHOLD = "2"
+ENVIRONMENT = "development"
+
+[[r2_buckets]]
+binding = "TILES"
+bucket_name = "driped-proof-tiles-replace-me"
+preview_bucket_name = "driped-proof-tiles-preview-replace-me"
+
+[[durable_objects.bindings]]
+name = "SEQUENCER"
+class_name = "Sequencer"
+
+[[durable_objects.bindings]]
+name = "REGISTRY"
+class_name = "Registry"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Sequencer", "Registry"]

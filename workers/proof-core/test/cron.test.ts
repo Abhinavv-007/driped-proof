@@ -1,0 +1,133 @@
+import { env as workerEnv } from "cloudflare:workers";
+import { SELF } from "cloudflare:test";
+import {
+  encodeEntry,
+  formatCheckpoint,
+  parseCheckpoint,
+  signNote,
+  verifyCheckpoint
+} from "@driped/proof";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { signingSeed, verifierKeyForOrigin } from "../src/keys.js";
+import { runScheduled } from "../src/cron.js";
+import type { Env } from "../src/types.js";
+import {
+  handleAddCheckpoint,
+  witnessVerifierKey,
+  type WitnessEnv,
+  type WitnessRecord,
+  type WitnessStateStore
+} from "../../witness/src/protocol.js";
+
+const env = workerEnv as unknown as Env;
+const rootOrigin = "proof.driped.in/root";
+
+afterEach(() => vi.unstubAllGlobals());
+
+class MemoryStore implements WitnessStateStore {
+  private readonly records = new Map<string, WitnessRecord>();
+
+  async get(origin: string): Promise<WitnessRecord | undefined> {
+    return this.records.get(origin);
+  }
+
+  async put(origin: string, record: WitnessRecord): Promise<void> {
+    this.records.set(origin, record);
+  }
+}
+
+function makeEntry(): Uint8Array {
+  return encodeEntry({ v: 1, kind: "cron.test", t: 1_700_000_000, c: "a".repeat(64) });
+}
+
+describe("proof-core scheduled root and witness flow", () => {
+  it("anchors changed logs and accepts two distinct witness cosignatures", async () => {
+    const logOrigin = "proof.driped.in/ballot/cron-witness";
+    const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
+    await sequencer.enqueue(logOrigin, [makeEntry()]);
+
+    const configs = [
+      { name: "witness-1.driped.in", seed: "01".repeat(32), host: "witness-1.test" },
+      { name: "witness-2.driped.in", seed: "02".repeat(32), host: "witness-2.test" },
+      { name: "witness-3.driped.in", seed: "03".repeat(32), host: "witness-3.test", fail: true }
+    ];
+    const witnessEntries = configs.map(({ name, seed, host }) => ({
+      name,
+      url: `https://${host}`,
+      vkey: witnessVerifierKey(seed, name)
+    }));
+    const rootVkey = verifierKeyForOrigin(rootOrigin, env);
+    const stores = new Map(configs.map(({ name }) => [name, new MemoryStore()]));
+    const fetchStub = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        const request = new Request(input, init);
+        const host = new URL(request.url).hostname;
+        const witness = configs.find((candidate) => candidate.host === host);
+        if (witness === undefined || witness.fail === true) {
+          return new Response("witness unavailable", { status: 503 });
+        }
+        const witnessEnv: WitnessEnv = {
+          LOGS: JSON.stringify([{ origin: rootOrigin, vkey: rootVkey }]),
+          WITNESS_SEED: witness.seed,
+          WITNESS_NAME: witness.name
+        };
+        const store = stores.get(witness.name);
+        if (store === undefined) throw new Error("Missing witness test store");
+        return handleAddCheckpoint(request, witnessEnv, store);
+      }
+    );
+    vi.stubGlobal("fetch", fetchStub);
+
+    const cronEnv = {
+      ...env,
+      WITNESSES: JSON.stringify(witnessEntries),
+      WITNESS_THRESHOLD: "2"
+    };
+    await runScheduled({} as ScheduledController, cronEnv);
+    const checkpointObject = await env.TILES.get("root/checkpoint");
+    expect(checkpointObject).not.toBeNull();
+    const signedRoot = await checkpointObject!.text();
+    const verified = verifyCheckpoint(
+      signedRoot,
+      [rootVkey],
+      witnessEntries.map((entry) => entry.vkey)
+    );
+    expect(verified.cosigners.map((cosigner) => cosigner.name).sort()).toEqual([
+      "witness-1.driped.in",
+      "witness-2.driped.in"
+    ]);
+    expect(fetchStub).toHaveBeenCalledTimes(3);
+  });
+
+  it("records an alert when a signed checkpoint changes root without changing size", async () => {
+    const logOrigin = "proof.driped.in/ballot/monitor-alert";
+    const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
+    await sequencer.enqueue(logOrigin, [makeEntry()]);
+    const forged = signNote(
+      formatCheckpoint({
+        origin: logOrigin,
+        size: 1n,
+        root: new Uint8Array(32).fill(0x7f),
+        extensions: []
+      }),
+      logOrigin,
+      signingSeed(logOrigin, env)
+    );
+    await env.TILES.put("ballot/monitor-alert/checkpoint", forged);
+    await runScheduled({} as ScheduledController, {
+      ...env,
+      WITNESSES: "[]",
+      WITNESS_THRESHOLD: "0"
+    });
+
+    const response = await SELF.fetch("https://proof.driped.in/alerts");
+    const alerts = (await response.json()) as Array<{ origin: string; message: string }>;
+    expect(
+      alerts.some(
+        (alert) =>
+          alert.origin === logOrigin && alert.message.includes("root changed without a size change")
+      )
+    ).toBe(true);
+    expect(parseCheckpoint(forged).size).toBe(1n);
+  });
+});

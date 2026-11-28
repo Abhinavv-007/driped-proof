@@ -67,7 +67,15 @@ function allowedUrl(value: string | URL, base?: URL): URL {
 }
 
 async function fetchBytes(input: string | URL, base?: URL): Promise<Uint8Array> {
-  const url = allowedUrl(input, base);
+  let url: URL;
+  if (base === undefined) {
+    url = allowedUrl(input);
+  } else {
+    const basePath = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
+    const baseDirectory = new URL(basePath, base.origin);
+    url = allowedUrl(input, baseDirectory);
+    for (const [key, value] of base.searchParams) url.searchParams.append(key, value);
+  }
   const response = await fetch(url, {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     redirect: "error"
@@ -182,7 +190,7 @@ function makeTileReader(base: URL): TileReader {
 }
 
 async function fetchCheckpoint(base: URL, keys: string[]) {
-  const signed = decodeText(await fetchBytes(new URL("checkpoint", base)));
+  const signed = decodeText(await fetchBytes("checkpoint", base));
   return verifyCheckpoint(signed, keys);
 }
 
