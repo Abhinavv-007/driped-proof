@@ -14,6 +14,7 @@ import {
   verifyResultTotals,
   verifyTrusteeCommit,
   ballotTracker,
+  ballotTrackerDigest,
   type Ballot
 } from "../src/index.js";
 import { encodeHex, jcsBytes } from "@driped/proof";
@@ -38,6 +39,7 @@ function signBallot(ballot: Ballot, seed: Uint8Array, manifest: BallotManifest):
     v: ballot.v,
     election: ballot.election,
     credential: ballot.credential,
+    prev: ballot.prev,
     answers: ballot.answers
   };
   const prefix = new TextEncoder().encode("glass-ballot/v1/ballot\n");
@@ -311,6 +313,7 @@ describe("Glass Ballot v1", () => {
     expect(discreteLogBounded(multiplyBase(17n), 16)).toBeNull();
     const tracker = ballotTracker(fixture.ballots.at(-1)!);
     expect(tracker).toMatch(/^[A-Z2-7]{4}(?: [A-Z2-7]{4}){12}$/);
+    expect(ballotTrackerDigest(fixture.ballots.at(-1)!)).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("round-trips trustee backups and rejects a wrong passphrase", async () => {

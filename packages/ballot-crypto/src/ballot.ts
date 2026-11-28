@@ -44,6 +44,7 @@ export interface Ballot {
   v: 1;
   election: string;
   credential: string;
+  prev: string;
   answers: BallotAnswer[];
   sig: string;
 }
@@ -256,9 +257,13 @@ export function createBallot(
   publicKey: Element,
   credentialSeed: Uint8Array,
   selection: VoteSelection,
-  rng: RandomBytes
+  rng: RandomBytes,
+  prev = ""
 ): Ballot {
   if (credentialSeed.length !== 32) throw new TypeError("Credential seed must be 32 bytes");
+  if (prev !== "" && !/^[0-9a-f]{64}$(?![\s\S])/.test(prev)) {
+    throw new TypeError("Previous tracker must be empty or lowercase SHA-256 hex");
+  }
   const digest = sha256(jcsBytes(manifest));
   const publicCredential = ed25519.getPublicKey(credentialSeed);
   const answers: BallotAnswer[] = manifest.questions.map((question) => {
@@ -330,6 +335,7 @@ export function createBallot(
     v: 1 as const,
     election: manifest.id,
     credential: encodeHex(publicCredential),
+    prev,
     answers
   };
   const sig = ed25519.sign(ballotSignatureMessage(digest, unsigned), credentialSeed);
@@ -337,7 +343,10 @@ export function createBallot(
 }
 
 function strictBallot(ballot: unknown, manifest: BallotManifest): ballot is Ballot {
-  if (!isRecord(ballot) || !exactKeys(ballot, ["v", "election", "credential", "answers", "sig"])) {
+  if (
+    !isRecord(ballot) ||
+    !exactKeys(ballot, ["v", "election", "credential", "prev", "answers", "sig"])
+  ) {
     return false;
   }
   if (
@@ -345,6 +354,8 @@ function strictBallot(ballot: unknown, manifest: BallotManifest): ballot is Ball
     ballot.election !== manifest.id ||
     typeof ballot.credential !== "string" ||
     !/^[0-9a-f]{64}$(?![\s\S])/.test(ballot.credential) ||
+    typeof ballot.prev !== "string" ||
+    (ballot.prev !== "" && !/^[0-9a-f]{64}$(?![\s\S])/.test(ballot.prev)) ||
     typeof ballot.sig !== "string" ||
     !/^[0-9a-f]{128}$(?![\s\S])/.test(ballot.sig) ||
     !Array.isArray(ballot.answers) ||
@@ -403,6 +414,7 @@ export function verifyBallot(
       v: ballot.v,
       election: ballot.election,
       credential: ballot.credential,
+      prev: ballot.prev,
       answers: ballot.answers
     };
     const digest = sha256(jcsBytes(manifest));
@@ -496,6 +508,10 @@ export function ballotTracker(ballot: Ballot): string {
       .match(/.{1,4}/g)
       ?.join(" ") ?? ""
   );
+}
+
+export function ballotTrackerDigest(ballot: Ballot): string {
+  return encodeHex(sha256(concat(new TextEncoder().encode(TAGS.tracker), jcsBytes(ballot))));
 }
 
 export interface BallotReveal {

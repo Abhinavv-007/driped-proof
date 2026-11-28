@@ -211,7 +211,7 @@ challenge and check `Σ c_v == c`.
 The ballot body is JCS:
 
 ```text
-{v:1, election:id, credential:hex pub,
+{v:1, election:id, credential:hex pub, prev:tracker digest or "",
  answers:[{q, choices:[{o, alpha, beta, proof:[{c,u}]}],
             sumProof:[{c,u}]}],
  sig}
@@ -371,6 +371,9 @@ Proofs are always sent compact as challenge/response; verifiers recompute commit
   Compact CP: verifier recomputes a = u·G − c·S_m, b = u·A − c·D_m and checks c == Hs(decrypt, ...as §8 with recomputed a,b).
 - `ballot.result`: `{"counted":int,"totals":{qid:{oid:int}},"trustees":[m ascending, length k]}`.
   Log order: manifest; n× trustee-commit (each index once, any order); n× trustee-shares (only after all commits); credentials chunks; open; cast*; close; ≥k partial-decrypt (each index once); result (last entry). Anything else → error.
+
+## 12. Revote chaining (lead decision, fixes replay of superseded ballots)
+Ballot object gains required key `"prev"`: "" for a credential's first cast, otherwise the lowercase hex SHA-256 tracker digest (32 bytes, the value whose base32 is shown) of that credential's previous ACCEPTED cast. `prev` is covered by `sig` and the tracker. Casting rule & verifier: a cast is valid only if its `prev` equals the digest of the credential's current last accepted cast ("" if none); a ballot whose tracker equals an already accepted one is a duplicate and rejected. Election id regex: `^[a-z0-9][a-z0-9-]{7,62}$` (matches Proof Core origin ids, 8..63 chars).
 
 ## Decisions
 

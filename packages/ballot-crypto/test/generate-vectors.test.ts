@@ -17,6 +17,7 @@ import { resolve } from "node:path";
 import { it } from "vitest";
 import {
   aggregateLastBallots,
+  ballotTrackerDigest,
   createBallot,
   createPartialDecryptionBody,
   jointElectionKey,
@@ -70,6 +71,7 @@ function signBallot(manifest: BallotManifest, ballot: Ballot, seed: Uint8Array):
     v: ballot.v,
     election: ballot.election,
     credential: ballot.credential,
+    prev: ballot.prev,
     answers: ballot.answers
   };
   const prefix = new TextEncoder().encode("glass-ballot/v1/ballot\n");
@@ -233,6 +235,48 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
     const ballot = firstCast(events).body as Ballot;
     ballot.sig = flipLastHex(ballot.sig);
   });
+  addMutation("cast-duplicate", "BALLOT_INVALID", (events) => {
+    const castIndex = events.findIndex((event) => event.kind === "ballot.cast");
+    const original = events[castIndex];
+    if (original === undefined) throw new Error("Missing ballot.cast event");
+    events.splice(castIndex + 1, 0, {
+      ...structuredClone(original),
+      t: original.t + 1
+    });
+  });
+  addMutation("cast-replay-superseded", "BALLOT_INVALID", (events) => {
+    const firstIndex = events.findIndex((event) => event.kind === "ballot.cast");
+    const first = events[firstIndex];
+    if (first === undefined) throw new Error("Missing first ballot.cast event");
+    const credential = (first.body as Ballot).credential;
+    const secondIndex = events.findIndex(
+      (event, index) =>
+        index > firstIndex &&
+        event.kind === "ballot.cast" &&
+        (event.body as Ballot).credential === credential
+    );
+    const second = events[secondIndex];
+    if (second === undefined) throw new Error("Missing revote");
+    events.splice(secondIndex + 1, 0, {
+      ...structuredClone(first),
+      t: second.t + 1
+    });
+  });
+  addMutation("cast-prev-chain-mismatch", "BALLOT_INVALID", (events) => {
+    const firstIndex = events.findIndex((event) => event.kind === "ballot.cast");
+    const first = events[firstIndex];
+    if (first === undefined) throw new Error("Missing first ballot.cast event");
+    const credential = (first.body as Ballot).credential;
+    const second = events.find(
+      (event, index) =>
+        index > firstIndex &&
+        event.kind === "ballot.cast" &&
+        (event.body as Ballot).credential === credential
+    );
+    if (second === undefined) throw new Error("Missing revote");
+    (second.body as Ballot).prev = "";
+    resignCast(second, fixture.manifest);
+  });
   addMutation("cast-range-proof-flipped-c", "BALLOT_INVALID", (events) => {
     const event = firstCast(events);
     const ballot = event.body as Ballot;
@@ -301,6 +345,10 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
     result.trustees = [1, 3];
   });
 
+  const previousBallot = [...fixture.ballots]
+    .reverse()
+    .find((ballot) => ballot.credential === encodeHex(fixture.credentials[1]!.publicKey));
+  if (previousBallot === undefined) throw new Error("Missing previous ballot for revote");
   const revote = createBallot(
     fixture.manifest,
     jointElectionKey(fixture.commits),
@@ -310,7 +358,8 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
       council: ["south", "east"],
       measure: ["yes", "no"]
     },
-    deterministicRandom("winner-changing-revote")
+    deterministicRandom("winner-changing-revote"),
+    ballotTrackerDigest(previousBallot)
   );
   const revoteAggregate = aggregateLastBallots(fixture.manifest, [...fixture.ballots, revote]);
   const digest = manifestHash(fixture.manifest);

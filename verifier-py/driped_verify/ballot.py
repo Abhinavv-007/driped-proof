@@ -595,11 +595,15 @@ def _verify_ballot(
     credentials: set[str],
 ) -> bool:
     try:
-        ballot = _object(ballot, {"v", "election", "credential", "answers", "sig"}, "ballot")
+        ballot = _object(ballot, {"v", "election", "credential", "prev", "answers", "sig"}, "ballot")
         if type(ballot["v"]) is not int or ballot["v"] != 1 or ballot["election"] != manifest["id"]:
             return False
         credential_hex = ballot["credential"]
         if not isinstance(credential_hex, str) or not re.fullmatch(r"[0-9a-f]{64}", credential_hex):
+            return False
+        if not isinstance(ballot["prev"], str) or (
+            ballot["prev"] != "" and not re.fullmatch(r"[0-9a-f]{64}", ballot["prev"])
+        ):
             return False
         if credential_hex not in credentials:
             return False
@@ -652,7 +656,9 @@ def _verify_ballot(
                 values,
             ):
                 return False
-        unsigned = {key: ballot[key] for key in ("v", "election", "credential", "answers")}
+        unsigned = {
+            key: ballot[key] for key in ("v", "election", "credential", "prev", "answers")
+        }
         message = (
             b"glass-ballot/v1/ballot\n"
             + hashlib.sha256(jcs(manifest)).digest()
@@ -662,6 +668,10 @@ def _verify_ballot(
         return True
     except (ValueError, BadSignatureError, KeyError, TypeError):
         return False
+
+
+def _ballot_tracker_digest(ballot: dict[str, Any]) -> str:
+    return hashlib.sha256(b"glass-ballot/v1/tracker" + jcs(ballot)).hexdigest()
 
 
 def _lagrange(index: int, subset: list[int]) -> int:
@@ -833,13 +843,23 @@ def _verify_order(entries: list[dict[str, Any]], manifest: dict[str, Any]) -> tu
         _fail("EVENT_ORDER")
     credentials = set(credential_keys)
     ballots: list[Ballot] = []
+    last_tracker_by_credential: dict[str, str] = {}
+    accepted_trackers: set[str] = set()
     while cursor < len(entries) and entries[cursor]["kind"] == "ballot.cast":
         entry = take("ballot.cast")
         if not manifest["opens"] <= entry["t"] < manifest["closes"]:
             _fail("EVENT_ORDER")
         if not _verify_ballot(manifest, public_key, entry["body"], credentials):
             _fail("BALLOT_INVALID")
-        ballots.append(entry["body"])
+        ballot = entry["body"]
+        tracker = _ballot_tracker_digest(ballot)
+        if tracker in accepted_trackers:
+            _fail("BALLOT_INVALID")
+        if ballot["prev"] != last_tracker_by_credential.get(ballot["credential"], ""):
+            _fail("BALLOT_INVALID")
+        accepted_trackers.add(tracker)
+        last_tracker_by_credential[ballot["credential"]] = tracker
+        ballots.append(ballot)
     close_body = _body(take("ballot.close"), {"election"})
     if close_body["election"] != manifest["id"]:
         _fail("EVENT_ORDER")

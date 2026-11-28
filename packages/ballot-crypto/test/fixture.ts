@@ -1,5 +1,6 @@
 import {
   aggregateLastBallots,
+  ballotTrackerDigest,
   createBallot,
   createCredential,
   createPartialDecryptionBody,
@@ -194,29 +195,32 @@ export async function makeElectionFixture(voters = 25): Promise<ElectionFixture>
   for (let index = 0; index < credentials.length; index += 1) {
     const credential = credentials[index];
     if (credential === undefined) continue;
+    let previousTracker = "";
     if (index < Math.min(5, voters)) {
       const alternate = selectionFor(index, true);
-      ballots.push(
-        createBallot(
-          manifest,
-          jointElectionKey(commits),
-          credential.seed,
-          alternate,
-          deterministicRandom(`revote-first-${index}`)
-        )
-      );
-    }
-    const selection = selectionFor(index);
-    selectedByCredential.set(encodeHex(credential.publicKey), selection);
-    ballots.push(
-      createBallot(
+      const firstBallot = createBallot(
         manifest,
         jointElectionKey(commits),
         credential.seed,
-        selection,
-        deterministicRandom(`vote-${index}`)
-      )
+        alternate,
+        deterministicRandom(`revote-first-${index}`),
+        previousTracker
+      );
+      ballots.push(firstBallot);
+      previousTracker = ballotTrackerDigest(firstBallot);
+    }
+    const selection = selectionFor(index);
+    const credentialHex = encodeHex(credential.publicKey);
+    selectedByCredential.set(credentialHex, selection);
+    const ballot = createBallot(
+      manifest,
+      jointElectionKey(commits),
+      credential.seed,
+      selection,
+      deterministicRandom(`vote-${index}`),
+      previousTracker
     );
+    ballots.push(ballot);
   }
 
   const aggregate = aggregateLastBallots(manifest, ballots);

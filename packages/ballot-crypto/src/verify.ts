@@ -7,7 +7,7 @@ import {
   verifyCheckpoint
 } from "@driped/proof";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { verifyBallot } from "./ballot.js";
+import { ballotTrackerDigest, verifyBallot } from "./ballot.js";
 import type { Ballot } from "./ballot.js";
 import { verifyTrusteeCommit, jointElectionKey, trusteeVerificationKey } from "./dkg.js";
 import type { TrusteeCommit } from "./dkg.js";
@@ -193,6 +193,8 @@ function verifyEventOrder(
   if (openBody.election !== manifest.id) fail("EVENT_ORDER", "Open event election mismatch");
   const ballots: Ballot[] = [];
   const credentialSet = new Set(credentialKeys);
+  const lastTrackerByCredential = new Map<string, string>();
+  const acceptedTrackers = new Set<string>();
   while (entries[cursor]?.kind === "ballot.cast") {
     const entry = take("ballot.cast");
     if (entry.t < manifest.opens || entry.t >= manifest.closes) {
@@ -201,7 +203,15 @@ function verifyEventOrder(
     if (!verifyBallot(manifest, jointElectionKey(commits), entry.body, credentialSet)) {
       fail("BALLOT_INVALID", "Ballot signature or proof is invalid");
     }
-    ballots.push(entry.body as Ballot);
+    const ballot = entry.body;
+    const tracker = ballotTrackerDigest(ballot);
+    if (acceptedTrackers.has(tracker)) fail("BALLOT_INVALID", "Ballot tracker is a duplicate");
+    if (ballot.prev !== (lastTrackerByCredential.get(ballot.credential) ?? "")) {
+      fail("BALLOT_INVALID", "Ballot does not extend the credential tracker chain");
+    }
+    acceptedTrackers.add(tracker);
+    lastTrackerByCredential.set(ballot.credential, tracker);
+    ballots.push(ballot);
   }
   const close = take("ballot.close");
   const closeBody = bodyRecord(close, ["election"]);

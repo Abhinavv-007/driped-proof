@@ -71,6 +71,7 @@ export {
   verifyBallot,
   verifyRangeProof,
   ballotTracker,
+  ballotTrackerDigest,
   verifyBallotReveal,
   type Ballot,
   type BallotAnswer,
