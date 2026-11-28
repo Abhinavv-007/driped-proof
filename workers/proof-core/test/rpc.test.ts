@@ -16,10 +16,12 @@ import {
 } from "@driped/proof";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/types.js";
+import { originPath } from "../src/origins.js";
 
 interface ProofCoreClient {
   append(origin: string, entries: Uint8Array[]): Promise<Receipt[]>;
   appendAsync(origin: string, entries: Uint8Array[]): Promise<string[]>;
+  testAppendError(origin: string, entries: Uint8Array[]): Promise<string | null>;
   receipt(origin: string, index: number): Promise<Receipt>;
   consistency(origin: string, oldSize: bigint): Promise<{ checkpoint: string; proof: string[] }>;
   signReadUrl(origin: string, ttlSeconds: number): Promise<string>;
@@ -63,6 +65,19 @@ function origin(id: string): string {
 }
 
 describe("proof-core RPC and durable storage", () => {
+  it("rejects host lookalikes in origin parsing and append RPC", async () => {
+    for (const invalidOrigin of [
+      "proofXdriped.in/audit/a",
+      "proof.driped.inX/audit/a",
+      "proof.driped.in/other/a"
+    ]) {
+      expect(() => originPath(invalidOrigin)).toThrow("Unsupported log origin");
+      expect(await proofCore.testAppendError(invalidOrigin, [makeEntry(75)])).toBe(
+        "Unsupported log origin"
+      );
+    }
+  });
+
   it("appends entries, returns verifiable receipts, and deduplicates", async () => {
     const logOrigin = origin("receipt-test");
     const entry = makeEntry(1);

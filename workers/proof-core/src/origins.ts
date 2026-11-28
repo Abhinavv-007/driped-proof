@@ -15,7 +15,11 @@ export function originPath(origin: string): string {
   if (origin === `${HOST}/rights` || origin === `${HOST}/root`) {
     return origin.slice(HOST.length + 1);
   }
-  const match = new RegExp(`^${HOST}/(audit|ballot)/([a-z0-9][a-z0-9-]{0,62})$`).exec(origin);
+  if (!origin.startsWith(`${HOST}/`)) {
+    throw new ProofError("Unsupported log origin", "INVALID_ORIGIN");
+  }
+  const remainder = origin.slice(HOST.length + 1);
+  const match = /^(audit|ballot)\/([a-z0-9][a-z0-9-]{0,62})$/u.exec(remainder);
   if (match === null) throw new ProofError("Unsupported log origin", "INVALID_ORIGIN");
   return `${match[1]}/${match[2]}`;
 }

@@ -218,6 +218,16 @@ export class ProofCore extends WorkerEntrypoint<Env> {
     return Promise.all(indices.map((index) => this.receipt(origin, Number(index))));
   }
 
+  async testAppendError(origin: string, entries: Uint8Array[]): Promise<string | null> {
+    if (this.env.ENVIRONMENT !== "test") throw new Error("Proof Core test hooks are disabled");
+    try {
+      await this.append(origin, entries);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
   async appendAsync(origin: string, entries: Uint8Array[]): Promise<string[]> {
     this.validateAppend(origin, entries);
     return sequencerStub(this.env, origin).enqueueAsync(origin, entries);
