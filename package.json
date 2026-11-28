@@ -10,7 +10,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "test:deep": "DEEP=1 pnpm test",
-    "test:diff": "if ! command -v go >/dev/null 2>&1; then printf '%s\\n' 'Go is required for pnpm test:diff but was not found on PATH. If installed at /home/ubuntu/go-sdk/bin/go, run: export PATH=\"/home/ubuntu/go-sdk/bin:$PATH\"' >&2; exit 127; fi && node scripts/generate-ts-cosig.mjs spec/vectors/ts-cosignature.json && cd spec/gen && go run . -count=10000 -out ../vectors/differential.json -verify-ts ../vectors/ts-cosignature.json && cd ../.. && node scripts/compare-vectors.mjs spec/vectors/differential.json",
+    "test:diff": "node scripts/check-go.mjs && node scripts/generate-ts-cosig.mjs spec/vectors/ts-cosignature.json && node scripts/run-go-diff.mjs && node scripts/compare-vectors.mjs spec/vectors/differential.json",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "format": "prettier --write .",
