@@ -9,7 +9,7 @@ import {
 } from "@driped/proof";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { signingSeed, verifierKeyForOrigin } from "../src/keys.js";
-import { runScheduled } from "../src/cron.js";
+import { parseWitnessRequestBody, runScheduled } from "../src/cron.js";
 import type { Env } from "../src/types.js";
 import {
   handleAddCheckpoint,
@@ -58,21 +58,35 @@ describe("proof-core scheduled root and witness flow", () => {
     }));
     const rootVkey = verifierKeyForOrigin(rootOrigin, env);
     const stores = new Map(configs.map(({ name }) => [name, new MemoryStore()]));
+    const requestSizes = new Map<string, string[]>();
     const fetchStub = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const request = new Request(input, init);
         const host = new URL(request.url).hostname;
         const witness = configs.find((candidate) => candidate.host === host);
         if (witness === undefined || witness.fail === true) {
-          return new Response("witness unavailable", { status: 503 });
+          return new Response("witness unavailable", { status: 500 });
+        }
+        const requestBody = await request.clone().text();
+        const requestedSizes = requestSizes.get(host) ?? [];
+        requestedSizes.push(requestBody.split("\n", 1)[0]?.slice("old ".length) ?? "");
+        requestSizes.set(host, requestedSizes);
+        const store = stores.get(witness.name);
+        if (store === undefined) throw new Error("Missing witness test store");
+        if (witness.name === "witness-2.driped.in" && requestedSizes.length === 1) {
+          const parsed = parseWitnessRequestBody(requestBody);
+          const current = parseCheckpoint(parsed.checkpoint);
+          await store.put(rootOrigin, { size: current.size, root: current.root });
+          return new Response(current.size.toString(), {
+            status: 409,
+            headers: { "content-type": "text/x.tlog.size" }
+          });
         }
         const witnessEnv: WitnessEnv = {
           LOGS: JSON.stringify([{ origin: rootOrigin, vkey: rootVkey }]),
           WITNESS_SEED: witness.seed,
           WITNESS_NAME: witness.name
         };
-        const store = stores.get(witness.name);
-        if (store === undefined) throw new Error("Missing witness test store");
         return handleAddCheckpoint(request, witnessEnv, store);
       }
     );
@@ -90,19 +104,109 @@ describe("proof-core scheduled root and witness flow", () => {
     const verified = verifyCheckpoint(
       signedRoot,
       [rootVkey],
-      witnessEntries.map((entry) => entry.vkey)
+      witnessEntries.map((entry) => entry.vkey),
+      { minCosigners: 2 }
     );
     expect(verified.cosigners.map((cosigner) => cosigner.name).sort()).toEqual([
       "witness-1.driped.in",
       "witness-2.driped.in"
     ]);
-    expect(fetchStub).toHaveBeenCalledTimes(3);
+    expect(() =>
+      verifyCheckpoint(
+        signedRoot,
+        [rootVkey],
+        witnessEntries.map((entry) => entry.vkey),
+        {
+          minCosigners: 3
+        }
+      )
+    ).toThrow(/enough trusted cosignatures/u);
+    const retrySizes = requestSizes.get("witness-2.test");
+    expect(retrySizes).toHaveLength(2);
+    expect(BigInt(retrySizes?.[1] ?? "0")).toBeGreaterThan(BigInt(retrySizes?.[0] ?? "0"));
+    expect(BigInt(retrySizes?.[1] ?? "0")).toBe(verified.checkpoint.size);
+    expect(fetchStub).toHaveBeenCalledTimes(4);
+  });
+
+  it("retries an uncosigned root checkpoint until the witness quorum recovers", async () => {
+    const logOrigin = "proof.driped.in/ballot/quorum-retry";
+    const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
+    await sequencer.enqueue(logOrigin, [makeEntry()]);
+    const configs = [
+      { name: "quorum-1.driped.in", seed: "04".repeat(32), host: "quorum-1.test" },
+      { name: "quorum-2.driped.in", seed: "05".repeat(32), host: "quorum-2.test" },
+      { name: "quorum-3.driped.in", seed: "06".repeat(32), host: "quorum-3.test" }
+    ];
+    const witnessEntries = configs.map(({ name, seed, host }) => ({
+      name,
+      url: `https://${host}`,
+      vkey: witnessVerifierKey(seed, name)
+    }));
+    const rootVkey = verifierKeyForOrigin(rootOrigin, env);
+    const stores = new Map(configs.map(({ name }) => [name, new MemoryStore()]));
+    let recovered = false;
+    const fetchStub = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        const request = new Request(input, init);
+        const host = new URL(request.url).hostname;
+        const witness = configs.find((candidate) => candidate.host === host);
+        if (witness === undefined || (!recovered && witness.name !== configs[0]?.name)) {
+          return new Response("witness unavailable", { status: 500 });
+        }
+        const witnessEnv: WitnessEnv = {
+          LOGS: JSON.stringify([{ origin: rootOrigin, vkey: rootVkey }]),
+          WITNESS_SEED: witness.seed,
+          WITNESS_NAME: witness.name
+        };
+        const store = stores.get(witness.name);
+        if (store === undefined) throw new Error("Missing witness test store");
+        return handleAddCheckpoint(request, witnessEnv, store);
+      }
+    );
+    vi.stubGlobal("fetch", fetchStub);
+    const cronEnv = {
+      ...env,
+      WITNESSES: JSON.stringify(witnessEntries),
+      WITNESS_THRESHOLD: "2"
+    };
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    const lastCosignedSize = (await registry.getOrigin(rootOrigin))?.last_cosigned_root_size ?? 0n;
+
+    await runScheduled({} as ScheduledController, cronEnv);
+    const rootObject = await env.TILES.get("root/checkpoint");
+    expect(rootObject).not.toBeNull();
+    const unsignedRoot = await rootObject!.text();
+    expect(
+      verifyCheckpoint(
+        unsignedRoot,
+        [rootVkey],
+        witnessEntries.map((entry) => entry.vkey)
+      ).cosigners
+    ).toHaveLength(0);
+    expect((await registry.getOrigin(rootOrigin))?.last_cosigned_root_size).toBe(lastCosignedSize);
+
+    recovered = true;
+    await runScheduled({} as ScheduledController, cronEnv);
+    const cosignedObject = await env.TILES.get("root/checkpoint");
+    expect(cosignedObject).not.toBeNull();
+    const verified = verifyCheckpoint(
+      await cosignedObject!.text(),
+      [rootVkey],
+      witnessEntries.map((entry) => entry.vkey),
+      { minCosigners: 2 }
+    );
+    expect(verified.cosigners.length).toBeGreaterThanOrEqual(2);
+    expect((await registry.getOrigin(rootOrigin))?.last_cosigned_root_size).toBe(
+      verified.checkpoint.size
+    );
   });
 
   it("records an alert when a signed checkpoint changes root without changing size", async () => {
     const logOrigin = "proof.driped.in/ballot/monitor-alert";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
     await sequencer.enqueue(logOrigin, [makeEntry()]);
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    const previousRootSize = (await registry.getOrigin(rootOrigin))?.size ?? 0n;
     const forged = signNote(
       formatCheckpoint({
         origin: logOrigin,
@@ -128,6 +232,14 @@ describe("proof-core scheduled root and witness flow", () => {
           alert.origin === logOrigin && alert.message.includes("root changed without a size change")
       )
     ).toBe(true);
+    expect(
+      alerts.some(
+        (alert) =>
+          alert.origin === logOrigin && alert.message.includes("does not match registry metadata")
+      )
+    ).toBe(true);
+    expect((await registry.getOrigin(logOrigin))?.last_root_logged_size).toBe(0n);
+    expect((await registry.getOrigin(rootOrigin))?.size ?? 0n).toBe(previousRootSize);
     expect(parseCheckpoint(forged).size).toBe(1n);
   });
 });

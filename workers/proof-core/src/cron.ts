@@ -6,7 +6,6 @@ import {
   encodeEntry,
   encodeHex,
   parseCheckpoint,
-  parseSignedNote,
   verifyCheckpoint,
   verifyConsistency,
   type Hash
@@ -126,7 +125,7 @@ async function cosignRootCheckpoint(
   oldSize: bigint,
   witnesses: WitnessConfig[],
   threshold: number
-): Promise<void> {
+): Promise<boolean> {
   const parsed = parseCheckpoint(checkpoint);
   const rootKey = verifierKeyForOrigin(ROOT_ORIGIN, env);
   const keySet = witnesses.map((witness) => witness.vkey);
@@ -158,11 +157,12 @@ async function cosignRootCheckpoint(
       ROOT_ORIGIN,
       `Witness quorum failed: received ${verified.cosigners.length}, required ${threshold}`
     );
-    return;
+    return false;
   }
   await env.TILES.put(`${originPath(ROOT_ORIGIN)}/checkpoint`, cosigned, {
     httpMetadata: { cacheControl: "public, max-age=2, no-transform" }
   });
+  return true;
 }
 
 export async function runScheduled(_controller: ScheduledController, env: Env): Promise<void> {
@@ -173,31 +173,58 @@ export async function runScheduled(_controller: ScheduledController, env: Env): 
   const changed = origins.filter(
     (origin) => origin.origin !== ROOT_ORIGIN && origin.size > origin.last_root_logged_size
   );
-  if (changed.length === 0) return;
   const rootRecord = await store.getOrigin(ROOT_ORIGIN);
-  const oldRootSize = rootRecord?.size ?? 0n;
-  const rootSeedStub = env.SEQUENCER.get(env.SEQUENCER.idFromName(ROOT_ORIGIN));
-  const entries = await Promise.all(
-    changed.map(async (origin) => {
+  const oldRootSize = rootRecord?.last_cosigned_root_size ?? 0n;
+  const validChanged: RegistryOrigin[] = [];
+  const entries: Uint8Array[] = [];
+  for (const origin of changed) {
+    try {
       const signedCheckpoint = await checkpointText(env, origin.origin);
-      const body = parseSignedNote(signedCheckpoint).body;
-      return encodeEntry({
-        v: 1,
-        kind: "root.checkpoint",
-        t: Math.floor(Date.now() / 1000),
-        c: encodeHex(sha256(new TextEncoder().encode(body)))
-      });
-    })
-  );
-  await rootSeedStub.enqueue(ROOT_ORIGIN, entries);
-  for (const origin of changed) await store.markRootLogged(origin.origin, origin.size);
+      const verified = verifyCheckpoint(signedCheckpoint, [
+        verifierKeyForOrigin(origin.origin, env)
+      ]);
+      const checkpoint = verified.checkpoint;
+      if (
+        checkpoint.origin !== origin.origin ||
+        checkpoint.size !== origin.size ||
+        !checkpoint.root.every((byte, index) => byte === origin.root[index])
+      ) {
+        throw new Error("Checkpoint does not match registry metadata");
+      }
+      validChanged.push(origin);
+      entries.push(
+        encodeEntry({
+          v: 1,
+          kind: "root.checkpoint",
+          t: Math.floor(Date.now() / 1000),
+          c: encodeHex(sha256(new TextEncoder().encode(verified.note.body)))
+        })
+      );
+    } catch (error) {
+      await store.addAlert(
+        origin.origin,
+        error instanceof Error ? error.message : "Source checkpoint verification failed"
+      );
+    }
+  }
+  if (entries.length > 0) {
+    const rootSeedStub = env.SEQUENCER.get(env.SEQUENCER.idFromName(ROOT_ORIGIN));
+    await rootSeedStub.enqueue(ROOT_ORIGIN, entries);
+    for (const origin of validChanged) await store.markRootLogged(origin.origin, origin.size);
+  }
 
-  const newRootCheckpoint = await checkpointText(env, ROOT_ORIGIN);
+  const rootObject = await env.TILES.get(`${originPath(ROOT_ORIGIN)}/checkpoint`);
+  if (rootObject === null) return;
+  const newRootCheckpoint = new TextDecoder().decode(await rootObject.arrayBuffer());
+  const rootCheckpoint = parseCheckpoint(newRootCheckpoint);
+  if (rootCheckpoint.size <= oldRootSize) return;
   const witnesses = parseWitnesses(env.WITNESSES);
   const configuredThreshold = Number(env.WITNESS_THRESHOLD ?? "2");
   const threshold =
     Number.isInteger(configuredThreshold) && configuredThreshold >= 0 ? configuredThreshold : 2;
-  await cosignRootCheckpoint(env, newRootCheckpoint, oldRootSize, witnesses, threshold);
+  if (await cosignRootCheckpoint(env, newRootCheckpoint, oldRootSize, witnesses, threshold)) {
+    await store.markRootCosigned(rootCheckpoint.size);
+  }
 }
 
 export function parseWitnessRequestBody(body: string): {

@@ -24,6 +24,7 @@ export interface RegistryOrigin {
   root: Uint8Array;
   updated_at: number;
   last_root_logged_size: bigint;
+  last_cosigned_root_size: bigint;
   last_seen_size: bigint;
   last_seen_root: Uint8Array;
 }
