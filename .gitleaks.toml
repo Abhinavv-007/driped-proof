@@ -1,4 +1,7 @@
-[[allowlists]]
+[extend]
+useDefault = true
+
+[allowlist]
 description = "Ballot vectors contain public credential keys"
 condition = "AND"
 paths = ['''(?:^|/)spec/vectors/ballot\.json$''']
