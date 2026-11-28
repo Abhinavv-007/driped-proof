@@ -151,7 +151,15 @@ export class Registry extends DurableObject<Env> {
     );
   }
 
-  async listAlerts(): Promise<RegistryAlert[]> {
+  async listAlerts(origin?: string): Promise<RegistryAlert[]> {
+    if (origin !== undefined) {
+      return this.ctx.storage.sql
+        .exec<AlertRow>(
+          "SELECT id, origin, message, created_at FROM alerts WHERE origin = ? ORDER BY id DESC LIMIT 100",
+          origin
+        )
+        .toArray();
+    }
     return this.ctx.storage.sql
       .exec<AlertRow>(
         "SELECT id, origin, message, created_at FROM alerts ORDER BY id DESC LIMIT 100"

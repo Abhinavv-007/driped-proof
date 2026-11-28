@@ -1,7 +1,16 @@
+import { exports as workerExports, env as workerEnv } from "cloudflare:workers";
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { entryBundlePath, tilePath } from "@driped/proof";
 import { isValidTileResourcePath } from "../src/resource-path.js";
+import type { Env, RegistryAlert } from "../src/types.js";
+
+const env = workerEnv as unknown as Env;
+const proofCore = (
+  workerExports as unknown as {
+    ProofCore: { alerts(origin: string): Promise<RegistryAlert[]> };
+  }
+).ProofCore;
 
 describe("proof-core HTTP surface", () => {
   it("serves health checks with security headers", async () => {
@@ -23,6 +32,22 @@ describe("proof-core HTTP surface", () => {
     const invalidOrigin = await SELF.fetch("https://proof.driped.in/other/checkpoint");
     expect(traversal.status).toBe(404);
     expect(invalidOrigin.status).toBe(404);
+  });
+
+  it("keeps private alerts out of the public route but exposes tenant-scoped RPC", async () => {
+    const privateOrigin = "proof.driped.in/audit/alerts-private";
+    const publicOrigin = "proof.driped.in/ballot/alerts-public";
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    await registry.addAlert(privateOrigin, "private alert");
+    await registry.addAlert(publicOrigin, "public alert");
+
+    const response = await SELF.fetch("https://proof.driped.in/alerts");
+    const publicAlerts = (await response.json()) as RegistryAlert[];
+    expect(publicAlerts.some((alert) => alert.origin === privateOrigin)).toBe(false);
+    expect(publicAlerts.some((alert) => alert.origin === publicOrigin)).toBe(true);
+    expect(await proofCore.alerts(privateOrigin)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ origin: privateOrigin })])
+    );
   });
 
   it("accepts every canonical partial tile width and rejects invalid widths", () => {

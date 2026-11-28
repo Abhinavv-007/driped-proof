@@ -16,7 +16,7 @@ import {
   type Receipt,
   type TileReader
 } from "@driped/proof";
-import { originPath, resolveOriginPath } from "./origins.js";
+import { originPath, originVisibility, resolveOriginPath } from "./origins.js";
 import { isValidTileResourcePath } from "./resource-path.js";
 import { verifierKeyForOrigin } from "./keys.js";
 import { Registry } from "./registry.js";
@@ -138,7 +138,18 @@ async function serveRead(request: Request, env: Env): Promise<Response> {
       }));
     return Response.json(logs);
   }
-  if (pathname === "/alerts") return Response.json(await registryStub(env).listAlerts());
+  if (pathname === "/alerts") {
+    const alerts = await registryStub(env).listAlerts();
+    return Response.json(
+      alerts.filter((alert) => {
+        try {
+          return originVisibility(alert.origin) === "public";
+        } catch {
+          return false;
+        }
+      })
+    );
+  }
   if (pathname.includes("%2f") || pathname.includes("%2F")) return notFound();
   const resolved = resolveOriginPath(pathname);
   if (
@@ -232,6 +243,11 @@ export class ProofCore extends WorkerEntrypoint<Env> {
   async appendAsync(origin: string, entries: Uint8Array[]): Promise<string[]> {
     this.validateAppend(origin, entries);
     return sequencerStub(this.env, origin).enqueueAsync(origin, entries);
+  }
+
+  async alerts(origin: string): Promise<import("./types.js").RegistryAlert[]> {
+    originPath(origin);
+    return registryStub(this.env).listAlerts(origin);
   }
 
   async receipt(origin: string, index: number): Promise<Receipt> {
