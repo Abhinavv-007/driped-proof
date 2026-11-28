@@ -84,6 +84,26 @@ describe("shared ballot vectors", () => {
     expect(() => validateManifest(boundary.oversizedManifest)).toThrow();
   });
 
+  it("matches the Proof Core election identifier grammar", () => {
+    const manifest = vectors.valid.entries[0]?.body as BallotManifest;
+    for (const id of ["a".repeat(8), "a".repeat(63)]) {
+      const accepted = structuredClone(manifest);
+      accepted.id = id;
+      expect(() => validateManifest(accepted)).not.toThrow();
+    }
+    for (const id of ["a".repeat(7), "a".repeat(64), `-${"a".repeat(7)}`, `A${"a".repeat(7)}`]) {
+      const rejected = structuredClone(manifest);
+      rejected.id = id;
+      expect(() => validateManifest(rejected)).toThrow();
+    }
+
+    for (const id of ["a".repeat(7), "a".repeat(64)]) {
+      const bundle = structuredClone(vectors.valid);
+      bundle.origin = `proof.driped.in/ballot/${id}`;
+      expect(verifyElectionBundle(bundle, opts).errors).toEqual(["BUNDLE_INVALID"]);
+    }
+  });
+
   it("includes the required election-semantic mutation vectors", () => {
     const names = new Set(vectors.mutations.map((mutation) => mutation.name));
     expect([...names]).toEqual(

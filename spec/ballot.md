@@ -49,7 +49,7 @@ The manifest is canonicalized with JCS (RFC 8785):
 ```json
 {
   "v": 1,
-  "id": "<election id, [a-z0-9-]{8,64}>",
+  "id": "<election id, [a-z0-9][a-z0-9-]{7,62}>",
   "title": "string, 1..200 characters",
   "org": "string, 0..200 characters",
   "questions": [
@@ -74,7 +74,7 @@ Constraints: 1–20 questions; 2–50 options per question; integer
 `0 ≤ min ≤ max ≤ options`; ids are unique and match `[A-Za-z0-9_-]{1,32}`;
 `1 ≤ trustees.n ≤ 7`; `1 ≤ trustees.k ≤ trustees.n`; `trusteeNames` has `n`
 elements; and `voters ≥ 1`. The manifest id matches
-`[a-z0-9-]{8,64}`. `manifestHash = SHA-256(JCS(manifest))`.
+`^[a-z0-9][a-z0-9-]{7,62}$`. `manifestHash = SHA-256(JCS(manifest))`.
 
 Proof Core entries have one uniform format:
 

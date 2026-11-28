@@ -143,7 +143,7 @@ def _maximum_body_sizes(
 
     cast = {
         "v": 1,
-        "election": "0" * 64,
+        "election": "0" * 63,
         "credential": encoded,
         "prev": encoded,
         "answers": [
@@ -189,7 +189,7 @@ def _validate_manifest(value: Any) -> dict[str, Any]:
         },
         "manifest",
     )
-    if type(m["v"]) is not int or m["v"] != 1 or not isinstance(m["id"], str) or not re.fullmatch(r"[a-z0-9-]{8,64}", m["id"]):
+    if type(m["v"]) is not int or m["v"] != 1 or not isinstance(m["id"], str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{7,62}", m["id"]):
         raise ValueError("invalid manifest version or id")
     if not 1 <= len(_string(m["title"], "title")) <= 200:
         raise ValueError("invalid manifest title")
@@ -1001,7 +1001,7 @@ def verify_election_bundle(
                 _fail("BUNDLE_INVALID")
             if type(bundle["v"]) is not int or bundle["v"] != 1 or not isinstance(bundle["origin"], str) or not isinstance(bundle["entries"], list):
                 _fail("BUNDLE_INVALID")
-            match = re.fullmatch(r"proof\.driped\.in/ballot/([a-z0-9][a-z0-9-]{0,62})", bundle["origin"])
+            match = re.fullmatch(r"proof\.driped\.in/ballot/([a-z0-9][a-z0-9-]{7,62})", bundle["origin"])
             if match is None or not isinstance(bundle["checkpoint"], str):
                 _fail("BUNDLE_INVALID")
             if (

@@ -56,6 +56,23 @@ def test_manifest_body_size_boundary_and_cast_verification() -> None:
         _validate_manifest(boundary["oversizedManifest"])
 
 
+def test_election_id_grammar_matches_proof_core() -> None:
+    manifest = json.loads(json.dumps(VECTORS["valid"]["entries"][0]["body"]))
+    for election_id in ("a" * 8, "a" * 63):
+        manifest["id"] = election_id
+        _validate_manifest(manifest)
+    for election_id in ("a" * 7, "a" * 64, "-" + "a" * 7, "A" + "a" * 7):
+        manifest["id"] = election_id
+        with pytest.raises(ValueError):
+            _validate_manifest(manifest)
+
+    for election_id in ("a" * 7, "a" * 64):
+        bundle = json.loads(json.dumps(VECTORS["valid"]))
+        bundle["origin"] = f"proof.driped.in/ballot/{election_id}"
+        result = verify_election_bundle(bundle, VECTORS["logKey"], **OPTIONS)
+        assert result["errors"] == ["BUNDLE_INVALID"]
+
+
 @pytest.mark.parametrize(
     ("name", "bundle", "expected"),
     [

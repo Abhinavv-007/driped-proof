@@ -67,7 +67,7 @@ function maximumBodySizes(
   const proof = () => ({ c: hex, u: hex });
   const cast = {
     v: 1,
-    election: "0".repeat(64),
+    election: "0".repeat(63),
     credential: hex,
     prev: hex,
     answers: questions.map((question) => ({
@@ -118,7 +118,7 @@ export function validateManifest(value: unknown): asserts value is BallotManifes
   if (
     manifest.v !== 1 ||
     typeof manifest.id !== "string" ||
-    !/^[a-z0-9-]{8,64}$(?![\s\S])/.test(manifest.id)
+    !/^[a-z0-9][a-z0-9-]{7,62}$(?![\s\S])/.test(manifest.id)
   ) {
     throw new TypeError("Invalid manifest version or id");
   }
