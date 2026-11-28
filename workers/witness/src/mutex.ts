@@ -15,3 +15,7 @@ export async function withKeyedLock<T>(key: string, operation: () => Promise<T>)
     if (locks.get(key) === current) locks.delete(key);
   }
 }
+
+export function withWitnessLock<T>(operation: () => Promise<T>): Promise<T> {
+  return withKeyedLock("__witness_do__", operation);
+}
