@@ -132,6 +132,54 @@ def _string(value: Any, label: str) -> str:
     return value
 
 
+def _maximum_body_sizes(
+    questions: list[tuple[int, int, int]], trustee_count: int
+) -> tuple[int, int]:
+    identifier = "0" * 32
+    encoded = "0" * 64
+
+    def proof() -> dict[str, str]:
+        return {"c": encoded, "u": encoded}
+
+    cast = {
+        "v": 1,
+        "election": "0" * 64,
+        "credential": encoded,
+        "prev": encoded,
+        "answers": [
+            {
+                "q": identifier,
+                "choices": [
+                    {
+                        "o": identifier,
+                        "alpha": encoded,
+                        "beta": encoded,
+                        "proof": [proof(), proof()],
+                    }
+                    for _ in range(option_count)
+                ],
+                "sumProof": [proof() for _ in range(maximum - minimum + 1)],
+            }
+            for minimum, maximum, option_count in questions
+        ],
+        "sig": "0" * 128,
+    }
+    partial_decrypt = {
+        "index": trustee_count,
+        "decryptions": [
+            {
+                "q": identifier,
+                "o": identifier,
+                "D": encoded,
+                "proof": proof(),
+            }
+            for _, _, option_count in questions
+            for _ in range(option_count)
+        ],
+    }
+    return len(jcs(cast)), len(jcs(partial_decrypt))
+
+
 def _validate_manifest(value: Any) -> dict[str, Any]:
     m = _object(
         value,
@@ -166,6 +214,7 @@ def _validate_manifest(value: Any) -> dict[str, Any]:
     if not isinstance(questions, list) or not 1 <= len(questions) <= 20:
         raise ValueError("invalid question count")
     ids: set[str] = set()
+    question_shapes: list[tuple[int, int, int]] = []
     for q_index, raw_q in enumerate(questions):
         q = _object(raw_q, {"id", "title", "min", "max", "options"}, f"question {q_index}")
         qid = q["id"]
@@ -180,6 +229,7 @@ def _validate_manifest(value: Any) -> dict[str, Any]:
             raise ValueError("invalid option count")
         if minimum > maximum or maximum > len(options):
             raise ValueError("invalid question bounds")
+        question_shapes.append((minimum, maximum, len(options)))
         for o_index, raw_o in enumerate(options):
             option = _object(raw_o, {"id", "label"}, f"option {q_index}:{o_index}")
             oid = option["id"]
@@ -187,6 +237,9 @@ def _validate_manifest(value: Any) -> dict[str, Any]:
                 raise ValueError("invalid or duplicate option id")
             ids.add(oid)
             _string(option["label"], "option label")
+    cast_size, partial_decrypt_size = _maximum_body_sizes(question_shapes, n)
+    if cast_size >= 65_536 or partial_decrypt_size >= 65_536:
+        raise ValueError("maximum cast or partial-decrypt body reaches 64 KiB")
     return m
 
 

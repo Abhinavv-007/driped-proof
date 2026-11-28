@@ -2,14 +2,26 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { verifyElectionBundle } from "../src/verify.js";
-import { decodeScalarHex, encodeElementHex, multiplyBase } from "../src/group.js";
+import { verifyBallot } from "../src/ballot.js";
+import { decodeElementHex, decodeScalarHex, encodeElementHex, multiplyBase } from "../src/group.js";
+import { validateManifest } from "../src/manifest.js";
+import { jcsBytes } from "@driped/proof";
 import type { ElectionBundle, VerifyElectionOptions } from "../src/verify.js";
+import type { Ballot } from "../src/ballot.js";
+import type { BallotManifest } from "../src/manifest.js";
 
 interface BallotVectorFile {
   logKey: string;
   valid: ElectionBundle;
   validRevote: ElectionBundle;
   prototypeSafeIds: ElectionBundle;
+  bodySizeBoundary: {
+    manifest: BallotManifest;
+    oversizedManifest: BallotManifest;
+    publicKey: string;
+    credential: string;
+    ballot: Ballot;
+  };
   mutations: Array<{ name: string; bundle: ElectionBundle; expected: string }>;
   ristrettoMultiplications: Array<{ scalar: string; element: string }>;
 }
@@ -55,11 +67,29 @@ describe("shared ballot vectors", () => {
     );
   });
 
+  it("accepts and verifies a cast just below the deterministic body-size limit", () => {
+    const boundary = vectors.bodySizeBoundary;
+    validateManifest(boundary.manifest);
+    const bodySize = jcsBytes(boundary.ballot).length;
+    expect(bodySize).toBeLessThan(65_536);
+    expect(65_536 - bodySize).toBeLessThan(1_000);
+    expect(
+      verifyBallot(
+        boundary.manifest,
+        decodeElementHex(boundary.publicKey),
+        boundary.ballot,
+        new Set([boundary.credential])
+      )
+    ).toBe(true);
+    expect(() => validateManifest(boundary.oversizedManifest)).toThrow();
+  });
+
   it("includes the required election-semantic mutation vectors", () => {
     const names = new Set(vectors.mutations.map((mutation) => mutation.name));
     expect([...names]).toEqual(
       expect.arrayContaining([
         "manifest-invalid-bounds",
+        "manifest-body-limit",
         "cast-extra-key",
         "trustee-commit-flipped-k-pok-c",
         "trustee-commit-flipped-e-pok-u",

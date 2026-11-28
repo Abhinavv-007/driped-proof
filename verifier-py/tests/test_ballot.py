@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from driped_verify import jcs, strict_json_loads, verify_election_bundle
+from driped_verify.ballot import _decode_element, _validate_manifest, _verify_ballot
 from driped_verify.ristretto import decode_scalar, encode, scalar_mult_base
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +39,21 @@ def test_prototype_sensitive_identifiers_are_preserved() -> None:
     result = verify_election_bundle(bundle, VECTORS["logKey"], **OPTIONS)
     assert result["ok"] is True
     assert result["totals"] == {"__proto__": {"constructor": 1, "other": 0}}
+
+
+def test_manifest_body_size_boundary_and_cast_verification() -> None:
+    boundary = VECTORS["bodySizeBoundary"]
+    _validate_manifest(boundary["manifest"])
+    assert len(jcs(boundary["ballot"])) < 65_536
+    assert 65_536 - len(jcs(boundary["ballot"])) < 1_000
+    assert _verify_ballot(
+        boundary["manifest"],
+        _decode_element(boundary["publicKey"]),
+        boundary["ballot"],
+        {boundary["credential"]},
+    )
+    with pytest.raises(ValueError, match="body reaches 64 KiB"):
+        _validate_manifest(boundary["oversizedManifest"])
 
 
 @pytest.mark.parametrize(

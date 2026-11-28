@@ -19,6 +19,7 @@ import {
   aggregateLastBallots,
   ballotTrackerDigest,
   createBallot,
+  createCredential,
   createPartialDecryptionBody,
   jointElectionKey,
   manifestHash,
@@ -36,6 +37,7 @@ import {
 import type { ElectionBundle } from "../src/verify.js";
 import {
   deterministicRandom,
+  bodyBoundManifest,
   fixtureManifest,
   makeElectionFixture,
   type ElectionFixture
@@ -174,6 +176,11 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
   addMutation("manifest-invalid-bounds", "MANIFEST_INVALID", (events) => {
     const manifest = events[0]!.body as BallotManifest;
     manifest.questions[0]!.min = manifest.questions[0]!.max + 1;
+  });
+  addMutation("manifest-body-limit", "MANIFEST_INVALID", (events) => {
+    const manifest = bodyBoundManifest([50, 50, 32]);
+    manifest.id = fixture.manifest.id;
+    events[0]!.body = manifest;
   });
   addMutation("cast-extra-key", "BALLOT_INVALID", (events) => {
     (firstCast(events).body as Record<string, unknown>).unexpected = true;
@@ -401,6 +408,26 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
   });
   const validRevote = repack(revoteEvents);
 
+  const boundaryManifest = bodyBoundManifest([50, 50, 31]);
+  const boundaryPublicKey = multiplyBase(123456789n);
+  const boundaryCredential = createCredential(deterministicRandom("body-bound-credential"));
+  const boundarySelection = Object.create(null) as Record<string, string[]>;
+  for (const question of boundaryManifest.questions) boundarySelection[question.id] = [];
+  const boundaryBallot = createBallot(
+    boundaryManifest,
+    boundaryPublicKey,
+    boundaryCredential.seed,
+    boundarySelection,
+    deterministicRandom("body-bound-ballot")
+  );
+  const bodySizeBoundary = {
+    manifest: boundaryManifest,
+    oversizedManifest: bodyBoundManifest([50, 50, 32]),
+    publicKey: encodeElementHex(boundaryPublicKey),
+    credential: encodeHex(boundaryCredential.publicKey),
+    ballot: boundaryBallot
+  };
+
   const prototypeManifest = fixtureManifest(1);
   prototypeManifest.questions = [
     {
@@ -430,6 +457,7 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
     valid: fixture.bundle,
     validRevote,
     prototypeSafeIds: prototypeSafeFixture.bundle,
+    bodySizeBoundary,
     mutations,
     ristrettoMultiplications
   };

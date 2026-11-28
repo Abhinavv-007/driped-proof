@@ -58,6 +58,44 @@ function validId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,32}$(?![\s\S])/.test(value);
 }
 
+function maximumBodySizes(
+  questions: readonly { min: number; max: number; optionCount: number }[],
+  trusteeCount: number
+): [cast: number, partialDecrypt: number] {
+  const id = "0".repeat(32);
+  const hex = "0".repeat(64);
+  const proof = () => ({ c: hex, u: hex });
+  const cast = {
+    v: 1,
+    election: "0".repeat(64),
+    credential: hex,
+    prev: hex,
+    answers: questions.map((question) => ({
+      q: id,
+      choices: Array.from({ length: question.optionCount }, () => ({
+        o: id,
+        alpha: hex,
+        beta: hex,
+        proof: [proof(), proof()]
+      })),
+      sumProof: Array.from({ length: question.max - question.min + 1 }, proof)
+    })),
+    sig: "0".repeat(128)
+  };
+  const partialDecrypt = {
+    index: trusteeCount,
+    decryptions: questions.flatMap((question) =>
+      Array.from({ length: question.optionCount }, () => ({
+        q: id,
+        o: id,
+        D: hex,
+        proof: proof()
+      }))
+    )
+  };
+  return [jcsBytes(cast).length, jcsBytes(partialDecrypt).length];
+}
+
 export function validateManifest(value: unknown): asserts value is BallotManifest {
   assertSafeJson(value);
   const manifest = exactObject(
@@ -116,6 +154,7 @@ export function validateManifest(value: unknown): asserts value is BallotManifes
     throw new TypeError("Manifest must have 1..20 questions");
   }
   const ids = new Set<string>();
+  const questionShapes: Array<{ min: number; max: number; optionCount: number }> = [];
   for (const [questionIndex, questionValue] of manifest.questions.entries()) {
     const question = exactObject(
       questionValue,
@@ -136,6 +175,7 @@ export function validateManifest(value: unknown): asserts value is BallotManifes
       throw new TypeError("Question must have 2..50 options");
     }
     if (min > max || max > question.options.length) throw new TypeError("Invalid question bounds");
+    questionShapes.push({ min, max, optionCount: question.options.length });
     for (const [optionIndex, optionValue] of question.options.entries()) {
       const option = exactObject(
         optionValue,
@@ -147,6 +187,10 @@ export function validateManifest(value: unknown): asserts value is BallotManifes
       ids.add(option.id);
       if (typeof option.label !== "string") throw new TypeError("Option label must be a string");
     }
+  }
+  const [castSize, partialDecryptSize] = maximumBodySizes(questionShapes, n);
+  if (castSize >= 65_536 || partialDecryptSize >= 65_536) {
+    throw new TypeError("Maximum cast or partial-decrypt body reaches 64 KiB");
   }
 }
 

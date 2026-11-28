@@ -108,6 +108,22 @@ export function fixtureManifest(voters = 25): BallotManifest {
   };
 }
 
+export function bodyBoundManifest(optionCounts: readonly number[]): BallotManifest {
+  const manifest = fixtureManifest(1);
+  manifest.id = "a".repeat(63);
+  manifest.questions = optionCounts.map((optionCount, questionIndex) => ({
+    id: `q${String(questionIndex).padStart(31, "0")}`,
+    title: `Question ${questionIndex}`,
+    min: 0,
+    max: 1,
+    options: Array.from({ length: optionCount }, (_, optionIndex) => ({
+      id: `o${String(questionIndex).padStart(10, "0")}${String(optionIndex).padStart(21, "0")}`,
+      label: `Option ${optionIndex}`
+    }))
+  }));
+  return manifest;
+}
+
 function selectionFor(
   voter: number,
   manifest: BallotManifest,
