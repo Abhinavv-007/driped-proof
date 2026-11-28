@@ -108,16 +108,33 @@ export function fixtureManifest(voters = 25): BallotManifest {
   };
 }
 
-function selectionFor(voter: number, alternate = false): Record<string, string[]> {
+function selectionFor(
+  voter: number,
+  manifest: BallotManifest,
+  alternate = false
+): Record<string, string[]> {
   const offset = alternate ? 1 : 0;
-  return {
-    mayor: voter % 4 === 0 ? [] : [["alice", "bob", "carol"][(voter + offset) % 3] ?? "alice"],
-    council: [
-      ["north", "south", "east", "west"][(voter + offset) % 4] ?? "north",
-      ["north", "south", "east", "west"][(voter + offset + 1) % 4] ?? "south"
-    ],
-    measure: ["yes", "no"]
-  };
+  const selection = Object.create(null) as Record<string, string[]>;
+  for (const question of manifest.questions) {
+    if (question.id === "mayor") {
+      selection[question.id] =
+        voter % 4 === 0
+          ? []
+          : [["alice", "bob", "carol"][(voter + offset) % 3] ?? "alice"];
+    } else if (question.id === "council") {
+      selection[question.id] = [
+        ["north", "south", "east", "west"][(voter + offset) % 4] ?? "north",
+        ["north", "south", "east", "west"][(voter + offset + 1) % 4] ?? "south"
+      ];
+    } else if (question.id === "measure") {
+      selection[question.id] = ["yes", "no"];
+    } else {
+      selection[question.id] = question.options
+        .slice(0, Math.max(question.min, Math.min(question.max, 1)))
+        .map((option) => option.id);
+    }
+  }
+  return selection;
 }
 
 export interface ElectionFixture {
@@ -140,8 +157,11 @@ export interface ElectionFixture {
   totals: Record<string, Record<string, number>>;
 }
 
-export async function makeElectionFixture(voters = 25): Promise<ElectionFixture> {
-  const manifest = fixtureManifest(voters);
+export async function makeElectionFixture(
+  voters = 25,
+  manifestOverride?: BallotManifest
+): Promise<ElectionFixture> {
+  const manifest = manifestOverride ?? fixtureManifest(voters);
   const rng = deterministicRandom(`ballot-fixture-${voters}`);
   const trusteePairs = [1, 2, 3].map((index) => createTrustee(index, manifest, rng));
   const secrets = trusteePairs.map((pair) => pair.secrets);
@@ -197,7 +217,7 @@ export async function makeElectionFixture(voters = 25): Promise<ElectionFixture>
     if (credential === undefined) continue;
     let previousTracker = "";
     if (index < Math.min(5, voters)) {
-      const alternate = selectionFor(index, true);
+      const alternate = selectionFor(index, manifest, true);
       const firstBallot = createBallot(
         manifest,
         jointElectionKey(commits),
@@ -209,7 +229,7 @@ export async function makeElectionFixture(voters = 25): Promise<ElectionFixture>
       ballots.push(firstBallot);
       previousTracker = ballotTrackerDigest(firstBallot);
     }
-    const selection = selectionFor(index);
+    const selection = selectionFor(index, manifest);
     const credentialHex = encodeHex(credential.publicKey);
     selectedByCredential.set(credentialHex, selection);
     const ballot = createBallot(
@@ -224,18 +244,21 @@ export async function makeElectionFixture(voters = 25): Promise<ElectionFixture>
   }
 
   const aggregate = aggregateLastBallots(manifest, ballots);
-  const totals: Record<string, Record<string, number>> = {};
+  const totals = new Map<string, Map<string, number>>();
   for (const question of manifest.questions) {
-    const row: Record<string, number> = {};
+    const row = new Map<string, number>();
     for (const option of question.options) {
       let count = 0;
       for (const selection of selectedByCredential.values()) {
         if (selection[question.id]?.includes(option.id)) count += 1;
       }
-      row[option.id] = count;
+      row.set(option.id, count);
     }
-    totals[question.id] = row;
+    totals.set(question.id, row);
   }
+  const outputTotals = Object.fromEntries(
+    [...totals].map(([questionId, row]) => [questionId, Object.fromEntries(row)])
+  );
 
   const events: Array<{ kind: string; body: unknown; t: number }> = [
     { kind: "ballot.manifest", body: manifest, t: 100 },
@@ -273,7 +296,7 @@ export async function makeElectionFixture(voters = 25): Promise<ElectionFixture>
   }
   events.push({
     kind: "ballot.result",
-    body: { counted: voters, totals, trustees: [1, 2] },
+    body: { counted: voters, totals: outputTotals, trustees: [1, 2] },
     t: 220
   });
 
@@ -302,6 +325,6 @@ export async function makeElectionFixture(voters = 25): Promise<ElectionFixture>
     partialBodies,
     shares,
     ballots,
-    totals
+    totals: outputTotals
   };
 }

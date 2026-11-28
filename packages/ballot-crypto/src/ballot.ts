@@ -267,7 +267,7 @@ export function createBallot(
   const digest = sha256(jcsBytes(manifest));
   const publicCredential = ed25519.getPublicKey(credentialSeed);
   const answers: BallotAnswer[] = manifest.questions.map((question) => {
-    const selected = selection[question.id];
+    const selected = Object.hasOwn(selection, question.id) ? selection[question.id] : undefined;
     if (!Array.isArray(selected) || new Set(selected).size !== selected.length) {
       throw new TypeError(`Invalid selection for ${question.id}`);
     }

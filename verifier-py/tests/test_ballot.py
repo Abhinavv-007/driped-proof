@@ -31,6 +31,15 @@ def test_valid_revote_changes_the_winning_option() -> None:
     assert revote["totals"]["mayor"] == {"alice": 1, "bob": 0, "carol": 0}
 
 
+def test_prototype_sensitive_identifiers_are_preserved() -> None:
+    bundle = VECTORS["prototypeSafeIds"]
+    assert bundle["entries"][0]["body"]["questions"][0]["id"] == "__proto__"
+    assert bundle["entries"][0]["body"]["questions"][0]["options"][0]["id"] == "constructor"
+    result = verify_election_bundle(bundle, VECTORS["logKey"], **OPTIONS)
+    assert result["ok"] is True
+    assert result["totals"] == {"__proto__": {"constructor": 1, "other": 0}}
+
+
 @pytest.mark.parametrize(
     ("name", "bundle", "expected"),
     [

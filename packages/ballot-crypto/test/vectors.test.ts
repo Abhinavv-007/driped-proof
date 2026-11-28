@@ -9,6 +9,7 @@ interface BallotVectorFile {
   logKey: string;
   valid: ElectionBundle;
   validRevote: ElectionBundle;
+  prototypeSafeIds: ElectionBundle;
   mutations: Array<{ name: string; bundle: ElectionBundle; expected: string }>;
   ristrettoMultiplications: Array<{ scalar: string; element: string }>;
 }
@@ -37,6 +38,21 @@ describe("shared ballot vectors", () => {
     expect(base.totals?.mayor).toEqual({ alice: 0, bob: 1, carol: 0 });
     expect(revote).toMatchObject({ ok: true, errors: [] });
     expect(revote.totals?.mayor).toEqual({ alice: 1, bob: 0, carol: 0 });
+  });
+
+  it("handles prototype-sensitive question and option identifiers", () => {
+    const bundle = vectors.prototypeSafeIds;
+    const manifest = bundle.entries[0]?.body as {
+      questions: Array<{ id: string; options: Array<{ id: string }> }>;
+    };
+    expect(manifest.questions[0]?.id).toBe("__proto__");
+    expect(manifest.questions[0]?.options[0]?.id).toBe("constructor");
+
+    const result = verifyElectionBundle(bundle, opts);
+    expect(result).toMatchObject({ ok: true, errors: [] });
+    expect(result.totals).toEqual(
+      Object.fromEntries([["__proto__", Object.fromEntries([["constructor", 1], ["other", 0]])]])
+    );
   });
 
   it("includes the required election-semantic mutation vectors", () => {

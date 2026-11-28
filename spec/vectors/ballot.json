@@ -3110,6 +3110,428 @@
       }
     ]
   },
+  "prototypeSafeIds": {
+    "v": 1,
+    "origin": "proof.driped.in/ballot/election-2026",
+    "checkpoint": "proof.driped.in/ballot/election-2026\n16\nJItBBXcmq7bRxUTbQMvZtj4ykI2wDikmeLeiaV/ct5o=\n\n— log.example N49DvRPzuGXuDtgPUFp5V15Yt7ewGqtfrZsx+EDd5PQ9A0JrFJPwlJteGBmy1Vz+e+KbDPniEe9iZo3oOiETHDodMgw=\n",
+    "entries": [
+      {
+        "index": 0,
+        "entry": "eyJjIjoiN2EzYzU4NGI4ODk5ZDJmMTMyOGQwYjJmMTkyMjAwYjUyNDVlOWQ5NGNhN2I3ZTI1ODUyNzgwNTQ1NWU5ZTcyZCIsImtpbmQiOiJiYWxsb3QubWFuaWZlc3QiLCJ0IjoxMDAsInYiOjF9",
+        "body": {
+          "v": 1,
+          "id": "election-2026",
+          "title": "General election",
+          "org": "Example",
+          "questions": [
+            {
+              "id": "__proto__",
+              "title": "Prototype identifier",
+              "min": 0,
+              "max": 1,
+              "options": [
+                {
+                  "id": "constructor",
+                  "label": "Constructor"
+                },
+                {
+                  "id": "other",
+                  "label": "Other"
+                }
+              ]
+            }
+          ],
+          "opens": 100,
+          "closes": 200,
+          "trustees": {
+            "n": 3,
+            "k": 2
+          },
+          "trusteeNames": [
+            "trustee-1",
+            "trustee-2",
+            "trustee-3"
+          ],
+          "voters": 1,
+          "clientBundleHash": "abababababababababababababababababababababababababababababababab"
+        }
+      },
+      {
+        "index": 1,
+        "entry": "eyJjIjoiYWMzNjhjZjNkZDhhZWYyN2E3NjRiYWQ4ZDdjMDM5MmE4NjAwMTNiMDdlN2NhNmQ3MGJmOGM5MDlkMzE5ZWM0ZiIsImtpbmQiOiJiYWxsb3QudHJ1c3RlZS1jb21taXQiLCJ0IjoxMDUsInYiOjF9",
+        "body": {
+          "index": 1,
+          "E": "54c5fd75c8126eabee96db5816942c1d6848e87f22fee227b9726d09b714aa6b",
+          "Epok": {
+            "c": "8359ae9b25cdeb1515e4bd139c6dd1123a3e084bd3005e8b8cd118c54ab28d07",
+            "u": "057fa98aa42a3f5b0ef31d56af3d63dfabca2fca28082b092d78f134eaa57806"
+          },
+          "K": [
+            "b0440d83521f5c2af19688190025915ddf036dc8854c07a0b7edec5bd144c122",
+            "70487e51b582b9faf6b62a73c207d33c1649aba4a72b7b733943048babb3af58"
+          ],
+          "pok": [
+            {
+              "c": "c3a72a4b697202d959221b60634eeca9ae8e12f31ec5a5126b5e5de6a5fc240f",
+              "u": "2d7d2d6f0c19ad4929a56fb9f5c9192138a756f6ad2b42b5763341c10f9f640c"
+            },
+            {
+              "c": "e92e1e7c6b7f2c4df1449287dc6301ac9b7df5c54d20702f04b48c8508974e04",
+              "u": "6ee97b7346407fbb9247db4afafae2e4ea1f5fec315f0de8108266fe832d200f"
+            }
+          ]
+        }
+      },
+      {
+        "index": 2,
+        "entry": "eyJjIjoiZWI2OTlkMTVjMjEwM2RhMGUzMzhlNDc3NzJkNTYwYzk4MTFkYzNkOTg3ZDEwOTU5NWJjYTFmNGVmODgzMTE1MCIsImtpbmQiOiJiYWxsb3QudHJ1c3RlZS1jb21taXQiLCJ0IjoxMDUsInYiOjF9",
+        "body": {
+          "index": 2,
+          "E": "b2da938df3aa06610eb59f339457980690ce64e22a64fdac57698c692badc03d",
+          "Epok": {
+            "c": "eb24b2d6515babf3a579afe00e66eb99e1f72b54f1b1dd62b18c47459d734d08",
+            "u": "341936c3df2af220b4fae639a57e39342432fa15d0b2252a872337479f534a0f"
+          },
+          "K": [
+            "34b3a8d07d00aa22668d15041fc8570cd2063ee54e6e7ef0619ac07fdd0ef809",
+            "e817f954116ec7de5322706259653a1cbd1293379af1ce2377f9187dfdb77576"
+          ],
+          "pok": [
+            {
+              "c": "4c008483dc60bea95850b67297bbcdab30a9b02471fd774738a93c4343218e02",
+              "u": "952785c4c5d5ec93384170e4d332eae435278c307a9d1c9ffcd38280303a6e05"
+            },
+            {
+              "c": "a4727f389b187c63d63bdf15dc06bbeddb81bf5048f092444718c891fd6ce409",
+              "u": "6a1f8ca6d1b77cdf3e91d982faef400134d621bb0ecc595cfdc7c71a0175490e"
+            }
+          ]
+        }
+      },
+      {
+        "index": 3,
+        "entry": "eyJjIjoiNzgyNGE0ZjU3MzU5ZjdjMGQ3YThiNTAxNmUwMjllOTBlOWYzMWUzMGQzNjE1YmFmZWRjODViOGNmNzY0YTk0NSIsImtpbmQiOiJiYWxsb3QudHJ1c3RlZS1jb21taXQiLCJ0IjoxMDUsInYiOjF9",
+        "body": {
+          "index": 3,
+          "E": "ea80eecfa14f153128dedb940fba880e9cf5f2e9a1064467f525d211ea048101",
+          "Epok": {
+            "c": "fd49c8e2288c2ea98170032bc9bc3623046bd96928292b79b0dbc9cfa1fe8f09",
+            "u": "418888eeba8864e291908079c0fd33f594c27785ddd0748315db0c485f70460d"
+          },
+          "K": [
+            "4cb44219193f1caa68047699097be4dad64af6eb452e975bf94d340ee319fb0c",
+            "b8f94247549701908d35221b0167f1ce7352eef66a99f097d430557fc46e960f"
+          ],
+          "pok": [
+            {
+              "c": "ce4a6ff5552e37060fccf1836e088a959684dda640244a28c1e9290f8c93ae04",
+              "u": "f4d66d44716c0af2279979f44ef1f6d0fc8391ad2a79b967dc83bb2bf75c8c04"
+            },
+            {
+              "c": "b97bdc9264f8893fb76c48e93a81706c1d12dcee044360b055c3836ebf165d04",
+              "u": "2a984e3f7a279613469a3ab0de86e089a8703585dbc9bfa55eaf01d2994ecf08"
+            }
+          ]
+        }
+      },
+      {
+        "index": 4,
+        "entry": "eyJjIjoiODc1OWI3ZDE0NDRjYjE1ZTU4NjNhZWMxYzQzN2NlNDZkYzA3YzRlZGY5MzRlMGI5M2I3ZTBkMTU5ODZjYTBjMSIsImtpbmQiOiJiYWxsb3QudHJ1c3RlZS1zaGFyZXMiLCJ0IjoxMTAsInYiOjF9",
+        "body": {
+          "index": 1,
+          "shares": [
+            {
+              "to": 2,
+              "R": "762cc3e32ee67459881cc6c4dafa21801245d33bdd681f54e1f3848fc903ad35",
+              "ct": "Sf/L5WsD7b+MKjuVH8s1/ig1NkbZoq0aOWV3D+SB6l7GLtLuMl7iyNAws7gL3Apb"
+            },
+            {
+              "to": 3,
+              "R": "08c441643b09c9f6287c0d2d3a75bf3ae8abb7a678ddf1601748d8926e9f9d51",
+              "ct": "MHT2Qf1Av4FU5X/U567xyJTk8/k7nLiTooKIlGZJr2Ejqt6M5I/dR3NXPBKfyx5h"
+            }
+          ]
+        }
+      },
+      {
+        "index": 5,
+        "entry": "eyJjIjoiYmIxNGExY2VlMzgyOGZjZGY2MTI3YmZmYWI5MjBlNWNlNmNkNGEyZDZlZGJmMzRlNzI2MWY3YWJhMDg2YTY5NyIsImtpbmQiOiJiYWxsb3QudHJ1c3RlZS1zaGFyZXMiLCJ0IjoxMTAsInYiOjF9",
+        "body": {
+          "index": 2,
+          "shares": [
+            {
+              "to": 1,
+              "R": "149fc1089822776abc8db5ce98126abc0529bf4d51045dc75d0a93888906587f",
+              "ct": "iJYWbCTNcu8sjsTf62SRJmk6Qqk84ZtcawJgyxYw/enBsDnZyXDQTnZZhfecF3ix"
+            },
+            {
+              "to": 3,
+              "R": "269bba793070c350e162477b5f76322cc2422ad5e244a1e967ba522b21dd5342",
+              "ct": "/Xsy4irk+jlpD7jDA6RA4Wb9Ik/IpmKwXkL+bDSfrcTPpjgsh7Zc2PLe/Lxj2ntD"
+            }
+          ]
+        }
+      },
+      {
+        "index": 6,
+        "entry": "eyJjIjoiOGM2MmYwNjY0Yjg3NzJiMDljZjQ3YTU3OGU5N2M1ZTZmMThlODM3ZTU3ZDU2Yzc5Y2JkYTM5NWZkYWZiMDVhYiIsImtpbmQiOiJiYWxsb3QudHJ1c3RlZS1zaGFyZXMiLCJ0IjoxMTAsInYiOjF9",
+        "body": {
+          "index": 3,
+          "shares": [
+            {
+              "to": 1,
+              "R": "e24596849ea792cbc9f9f7deca37de7eed0a5d4f7c1a1f685c3ca8445e7f750c",
+              "ct": "Q0CbKNGaskQGyyjSfiDpULGSAhYTwc49c7/eoRJveHvzCxOUww+KM4jfQ+E6rf8O"
+            },
+            {
+              "to": 2,
+              "R": "14e704d5a8b6ae000005cc392d048592371635d5d3c0ff1c056333765c2e0912",
+              "ct": "ws4malYSMt0uvXp+ytLDbx1BlGRRr18wtsDnO1lkxUKlKQ98mLVlScHWjRRe0r8H"
+            }
+          ]
+        }
+      },
+      {
+        "index": 7,
+        "entry": "eyJjIjoiNGQ1ODAwNmMyYTc1YzJmZjdlOTllZmQ0ZjBmYjNiZWI0M2M4OTE4ZTFmNmE4YzU3NDViYjkzMDJhOTZkZGJlZSIsImtpbmQiOiJiYWxsb3QuY3JlZGVudGlhbHMiLCJ0IjoxMTUsInYiOjF9",
+        "body": {
+          "chunk": 0,
+          "of": 1,
+          "keys": [
+            "b9d8e3bd235d76c92884a3e6f28ba6dfb76aff5983c0095dbeef78410f49b63e"
+          ]
+        }
+      },
+      {
+        "index": 8,
+        "entry": "eyJjIjoiZmI3MWEwODdkYzFhNGExY2RiYjE0OTk0NWY0N2YyZGQ4Y2RjZGYxYWZlNTU3MWZlZjA3MWQyNjA2NmM4YzEyYyIsImtpbmQiOiJiYWxsb3Qub3BlbiIsInQiOjEyMCwidiI6MX0=",
+        "body": {
+          "election": "election-2026"
+        }
+      },
+      {
+        "index": 9,
+        "entry": "eyJjIjoiNjcwMWJhZTBiZDhiNTdjNjEyNjcxMGIwN2FjYWI3NTIyMGUwN2Q1MmI2OTQ2ZDE3YjgyMjg4ODA1YTJkM2NiYyIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
+        "body": {
+          "v": 1,
+          "election": "election-2026",
+          "credential": "b9d8e3bd235d76c92884a3e6f28ba6dfb76aff5983c0095dbeef78410f49b63e",
+          "prev": "",
+          "answers": [
+            {
+              "q": "__proto__",
+              "choices": [
+                {
+                  "o": "constructor",
+                  "alpha": "ba99054419e21c977e113400fae3cd27f2aaa860af00edbb592b47280cfd3210",
+                  "beta": "5e3dc65e3f0ed2b6413739f59d42088b58e21d79ff2d12b9cf901244494e8917",
+                  "proof": [
+                    {
+                      "c": "e43bc1d6eedaf301af9a05859cf0eb894fc9d7700c074720e2cd96bc555f960c",
+                      "u": "adea7a9e468f861680452322025aa9b621db06cdc0a49785afe55acb65d20e00"
+                    },
+                    {
+                      "c": "5eee9457bf0426666f2f07f09be6d02a59efadaac251b6428c805d20ad95d509",
+                      "u": "03c837d84d047c93a28e19cbced76148683a989d438990d16560ee28cfa0c00b"
+                    }
+                  ]
+                },
+                {
+                  "o": "other",
+                  "alpha": "8298118fef2ed69b61655e3820ea4b9d6c225be7eb99d38d1018deaad7acc761",
+                  "beta": "a8b012d5d13a093105c36e8e0b76ac34bfbcf1fd62d1d5996c0d8438eade9875",
+                  "proof": [
+                    {
+                      "c": "582023ba8ac5e63b78fab199ce214a42f164075a20a00ec439c841fd4f64f809",
+                      "u": "77fdfe91f37345cd8c8a59814ebdd730b5775915f56034bfff750f57fdb22207"
+                    },
+                    {
+                      "c": "f549cac8482dd1c3efed31d7faceab0c4d9439a407c516d35ae485e00f56e30a",
+                      "u": "7527b9b6d7bae37233c05211cb4218b14b7d14213d4a5b4c2ad97af3fe6f670c"
+                    }
+                  ]
+                }
+              ],
+              "sumProof": [
+                {
+                  "c": "4f3f4dc3f0e406571dd3435d49fd3fef145b7f89d017dfc55a1747af3c59960c",
+                  "u": "f99f9010b3b09321e7ebc2dcaddbae501fb2799db07d359d9239c7a290db3604"
+                },
+                {
+                  "c": "9b87493198c0cd64c21329f2cbb2ef423969848aaf2e72a971b09c32fd4fdd0e",
+                  "u": "5648578d6c4f38a080af4fb976b289f02a4c07405980665f81b4edec0e8e460e"
+                }
+              ]
+            }
+          ],
+          "sig": "52aad9e5db6977a17292b8527345ab4013a2266a00cfb484411715e00e683c5b7ae5096b70b309af306eb67d76a226234b3c4941ae2fa40c06e351ea33d89b08"
+        }
+      },
+      {
+        "index": 10,
+        "entry": "eyJjIjoiZTU4MjIwOThhMDFkNThkNGIxZjUzZmVlOTY5NmRmMTNiNjYzYWM0NzY3YjNkM2I0MDJlOTJiZTBmNWI4NTUyOSIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
+        "body": {
+          "v": 1,
+          "election": "election-2026",
+          "credential": "b9d8e3bd235d76c92884a3e6f28ba6dfb76aff5983c0095dbeef78410f49b63e",
+          "prev": "b1d7faeecea91f9690638b97cace83ac576ee80ce80d7b50bbd8474351610fb7",
+          "answers": [
+            {
+              "q": "__proto__",
+              "choices": [
+                {
+                  "o": "constructor",
+                  "alpha": "787ac5c4a9406d466c95479d74d250e75b38e42b5e2e30f43ad4c9941495d96c",
+                  "beta": "b6bccdf3cf80877aaeced4d7891e4c8dc74512f039da2fb36fe4efd5e5807078",
+                  "proof": [
+                    {
+                      "c": "988ce2338e0ddee667bc8b48aace64d7ff1bb87e5b6627adafcfb3919fdac80b",
+                      "u": "8b881cd4a3b0c37e9c4f506bb9e54199d41ab97162f1fa560cb624c95f357c0f"
+                    },
+                    {
+                      "c": "4b07bdcd147551e8dba1aaab62880dbf301c9b1896f995e1fb1f0135c98f0a09",
+                      "u": "27b2486d60510332fe1fb865731775ad7042737d7c4adc0dea098878c90b9604"
+                    }
+                  ]
+                },
+                {
+                  "o": "other",
+                  "alpha": "185e468b8d8727a0a1150202a72722ee03ae327a03912e30f16a306a993e5c7e",
+                  "beta": "9061c84c1c17ac76df8bd2a72f92b8d7c9b0fae66cb8f604d76f80fdd3f0ad56",
+                  "proof": [
+                    {
+                      "c": "f5ee229ecc8b8a1ffeb2d4c1101c0f33723122057a2c473bf9d465001fe2b007",
+                      "u": "c70d6e5d2f8a7a6a59ccf79aa65fef8352906990370fca01f90629dba7762304"
+                    },
+                    {
+                      "c": "34150b3fb7ad32e6644bf77758ac7224a5b0a815a1a5600e26e0182a00693700",
+                      "u": "5907bcbf19f9f73537be1d9b3f8fc1c3458d891db2d80222ef3b5f6b3b4afb07"
+                    }
+                  ]
+                }
+              ],
+              "sumProof": [
+                {
+                  "c": "e222330c0fdc93e5f34d493d518c51f536a9100317101fe7bbc153a10038860c",
+                  "u": "8e38898ba5f4f61c002636cbbfd14fc17f3afb6abcb60c096e0ce10b149aa00b"
+                },
+                {
+                  "c": "6b09af9bac4278161dda6a3e8440ceea6b39e5f237b6fd19237f8e1c3b8c4706",
+                  "u": "756032b9afd9f18d3ffa0740894d3d394038c0074c5d5ad973098575b3b90408"
+                }
+              ]
+            }
+          ],
+          "sig": "1019fa56e7190f6a7d3323ad9cfa89080e57d8f0f1273d8b7846285ecf4614b2deb46027126d4d0044b3fac829714813c4bf179a6f5f1ac92ce3425714add406"
+        }
+      },
+      {
+        "index": 11,
+        "entry": "eyJjIjoiZmI3MWEwODdkYzFhNGExY2RiYjE0OTk0NWY0N2YyZGQ4Y2RjZGYxYWZlNTU3MWZlZjA3MWQyNjA2NmM4YzEyYyIsImtpbmQiOiJiYWxsb3QuY2xvc2UiLCJ0IjoyMDAsInYiOjF9",
+        "body": {
+          "election": "election-2026"
+        }
+      },
+      {
+        "index": 12,
+        "entry": "eyJjIjoiMTZiN2UwMzZlNDJmY2M1ZTE4YzM1ZDhjYzU5MDc0YWJlODk1YWFkYWVkNDVkOTM4ZWIyMTIxODlhOGMwNzMwYiIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjExLCJ2IjoxfQ==",
+        "body": {
+          "index": 1,
+          "decryptions": [
+            {
+              "q": "__proto__",
+              "o": "constructor",
+              "D": "e65506be0409dfba1463693635039ca9c372b3e5245509c0cdac73fd077e001a",
+              "proof": {
+                "c": "eb6e9e24ac2c26269aa7eea5da2ca9d1c4bda099a5e7579e60844ea50a0c350b",
+                "u": "3e76eddb6b56365bca969e8094d9c9d4fa4b8075be87e1848c22f6c54018aa0d"
+              }
+            },
+            {
+              "q": "__proto__",
+              "o": "other",
+              "D": "207b1e1056d230d623afcc8fc4e67adce9adb3b243940c086f76104e9349a32e",
+              "proof": {
+                "c": "9bce2c864ffb521c9de1b16e20c4db5164de45212290ad6b230400094dc2a80c",
+                "u": "be8dfb65391dc8fa0f8e5d4aec96cacf8a3b1f3a59abc5262204ddb86bbc2c0c"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "index": 13,
+        "entry": "eyJjIjoiN2ZkMmU1NjE5Nzk0NzNhNTc1N2UxOTQ4ZGM0MTYyOGRlMWVhZjEwZjNkNDVhMmQwNzI4ODUxNzZkZDc2OWM0NSIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjEyLCJ2IjoxfQ==",
+        "body": {
+          "index": 2,
+          "decryptions": [
+            {
+              "q": "__proto__",
+              "o": "constructor",
+              "D": "c0c9f92623af7e62c017077e5196ebfd2f504cae380217203527e4db5e516832",
+              "proof": {
+                "c": "4c6378e32a95e9416378a1f8f2e07827b847ad075de6ce2342f13f6e089f1f0f",
+                "u": "b891b0d4c11f3ae3aea1b6a18766dfe11632916de15f448f2e681ad42c06920c"
+              }
+            },
+            {
+              "q": "__proto__",
+              "o": "other",
+              "D": "ea87f23050e0d1eaba69e1720784e453452901781a367a76f22af1c7c2b63161",
+              "proof": {
+                "c": "a0fa255d20e35f89afe8aaa165a8c2ed0b7a869f3ca254e2653b0f1debad9901",
+                "u": "3f4fdc9f09a07b273f100158f2f80c24796790bd4c86806186c21e929d911601"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "index": 14,
+        "entry": "eyJjIjoiMjg5YTMxZTQ1ZjhjNzJkOGIwYjdmM2ExZjJiZDlhYTdhZWNhMTY5ODJlZmU1YmJhNGUyMmEzNTQ2ZDEzZTc1NCIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjEzLCJ2IjoxfQ==",
+        "body": {
+          "index": 3,
+          "decryptions": [
+            {
+              "q": "__proto__",
+              "o": "constructor",
+              "D": "64e7ee24c1ab4d715f65bba3baeeafa4d648f94012c7d3f3c5e4bf50a09f2f7f",
+              "proof": {
+                "c": "ec5331adb077046d855d9d95d5ba18a3d800219a89063ce2a5b7ba95a2ff7302",
+                "u": "749239b772fe55d11a60458740fa6b020cde2ec7914898a03cc698ab70fa7300"
+              }
+            },
+            {
+              "q": "__proto__",
+              "o": "other",
+              "D": "5c45b36bf84c03804d7c081c8e479913bb9772c8f33bdd3ad197c583e1f1043c",
+              "proof": {
+                "c": "21e815f4d08953873650e1e5cfa99167fe36820c5fd5a5ed5d6e77c9f5981701",
+                "u": "67713dacb1e754964556042fdf757fce759367e6bd32996b1d2322d1542d0f04"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "index": 15,
+        "entry": "eyJjIjoiZDYyMDc5ODk1YWJhZTc5YTg3ZDg2MGY5MDg1NmQ0YjgxNTcwNGY5MzczMzI2MWY2M2M4YWVjNjQ0MTNlYjQ3OSIsImtpbmQiOiJiYWxsb3QucmVzdWx0IiwidCI6MjIwLCJ2IjoxfQ==",
+        "body": {
+          "counted": 1,
+          "totals": {
+            "__proto__": {
+              "constructor": 1,
+              "other": 0
+            }
+          },
+          "trustees": [
+            1,
+            2
+          ]
+        }
+      }
+    ]
+  },
   "mutations": [
     {
       "name": "wrong-index",

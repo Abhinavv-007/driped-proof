@@ -284,8 +284,9 @@ export function verifyResultTotals(
   ) {
     return null;
   }
-  const totals: Record<string, Record<string, number>> = {};
+  const totals = new Map<string, Map<string, number>>();
   for (const question of manifest.questions) {
+    if (!Object.hasOwn(result.totals, question.id)) return null;
     const resultQuestion = result.totals[question.id];
     const aggregateQuestion = aggregate.values.get(question.id);
     const partialQuestion = partials.get(question.id);
@@ -302,8 +303,9 @@ export function verifyResultTotals(
       )
     )
       return null;
-    const row: Record<string, number> = {};
+    const row = new Map<string, number>();
     for (const option of question.options) {
+      if (!Object.hasOwn(resultQuestion, option.id)) return null;
       const item = aggregateQuestion.get(option.id);
       const optionPartials = partialQuestion.get(option.id);
       const claimed = resultQuestion[option.id];
@@ -316,9 +318,9 @@ export function verifyResultTotals(
         aggregate.counted
       );
       if (recovered === null || recovered !== claimed) return null;
-      row[option.id] = recovered;
+      row.set(option.id, recovered);
     }
-    totals[question.id] = row;
+    totals.set(question.id, row);
   }
   if (
     !exactKeys(
@@ -327,5 +329,7 @@ export function verifyResultTotals(
     )
   )
     return null;
-  return totals;
+  return Object.fromEntries(
+    [...totals].map(([questionId, row]) => [questionId, Object.fromEntries(row)])
+  );
 }

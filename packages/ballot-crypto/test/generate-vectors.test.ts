@@ -34,7 +34,12 @@ import {
   reduceWide
 } from "../src/group.js";
 import type { ElectionBundle } from "../src/verify.js";
-import { deterministicRandom, makeElectionFixture, type ElectionFixture } from "./fixture.js";
+import {
+  deterministicRandom,
+  fixtureManifest,
+  makeElectionFixture,
+  type ElectionFixture
+} from "./fixture.js";
 
 const generate = process.env.GENERATE_BALLOT_VECTORS === "1" ? it : it.skip;
 
@@ -396,6 +401,21 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
   });
   const validRevote = repack(revoteEvents);
 
+  const prototypeManifest = fixtureManifest(1);
+  prototypeManifest.questions = [
+    {
+      id: "__proto__",
+      title: "Prototype identifier",
+      min: 0,
+      max: 1,
+      options: [
+        { id: "constructor", label: "Constructor" },
+        { id: "other", label: "Other" }
+      ]
+    }
+  ];
+  const prototypeSafeFixture = await makeElectionFixture(1, prototypeManifest);
+
   const ristrettoMultiplications = [];
   for (let index = 0; index < 200; index += 1) {
     const seed = sha512(new TextEncoder().encode(`ballot-ristretto-vector-${index}`));
@@ -409,6 +429,7 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
     logKey: fixture.opts.logKey,
     valid: fixture.bundle,
     validRevote,
+    prototypeSafeIds: prototypeSafeFixture.bundle,
     mutations,
     ristrettoMultiplications
   };
