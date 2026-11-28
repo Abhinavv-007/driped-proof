@@ -1,9 +1,10 @@
 [extend]
 useDefault = true
 
-[allowlist]
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
 description = "Ballot vectors contain public credential keys"
-condition = "AND"
-paths = ['''(?:^|/)spec/vectors/ballot\.json$''']
 regexTarget = "line"
 regexes = ['''"credential":\s*"[0-9a-f]{64}"''']
