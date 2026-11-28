@@ -16,4 +16,5 @@ export interface Env {
   ENVIRONMENT?: string;
   TEST_NOW?: string;
   TEST_CREDENTIAL_CHUNK_LIMIT?: string;
+  TEST_PAGE_SIZE?: string;
 }

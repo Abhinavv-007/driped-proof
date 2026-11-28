@@ -192,7 +192,11 @@ app.all("/v1/elections/:id/board", async (context) => {
 app.all("/v1/elections/:id/export", async (context) => {
   if (context.req.method !== "GET") return methodNotAllowed(context, "GET, OPTIONS");
   const room = context.env.ROOMS.get(context.env.ROOMS.idFromName(context.req.param("id")));
-  return roomResponse(context, await room.exportBundle());
+  const exported = await room.exportBundle();
+  if (!exported.ok) return apiError(context, exported.status, exported.error);
+  return context.body(exported.value, 200, {
+    "content-type": "application/json; charset=utf-8"
+  });
 });
 
 app.all("/v1/elections/:id/aggregates", async (context) => {

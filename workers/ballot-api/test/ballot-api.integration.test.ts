@@ -214,7 +214,8 @@ describe("ballot-api HTTP Worker", () => {
               TURNSTILE_SECRET: "test-turnstile-secret",
               ENVIRONMENT: "test",
               TEST_NOW: "150",
-              TEST_CREDENTIAL_CHUNK_LIMIT: "20"
+              TEST_CREDENTIAL_CHUNK_LIMIT: "20",
+              TEST_PAGE_SIZE: "4"
             },
             durableObjects: {
               ROOMS: { className: "ElectionRoom", useSQLite: true }
@@ -577,6 +578,11 @@ describe("ballot-api HTTP Worker", () => {
 
     const exported = await request("/v1/elections/election-2026/export");
     expect(exported.response.status).toBe(200);
+    if (miniflare === undefined) throw new Error("Miniflare is not initialized");
+    const streamedResponse = await miniflare.dispatchFetch(
+      "https://ballot.test/v1/elections/election-2026/export"
+    );
+    expect(await streamedResponse.text()).toBe(JSON.stringify(exported.body));
     const verified = createElectionVerifier(
       exported.body as Parameters<typeof verifyElectionBundle>[0],
       summary.body.verifierKey

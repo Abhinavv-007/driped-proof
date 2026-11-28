@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  aggregateLastBallots,
+  createAggregateAccumulator,
   ballotTracker,
   ballotTrackerDigest,
   decodeElementHex,
@@ -44,6 +44,7 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const CREDENTIAL_PATTERN = /^[0-9a-f]{64}$/u;
 const MAX_BODY_BYTES = 65_536;
 const MAX_CREDENTIAL_CHUNK = 1_000;
+const ENTRY_PAGE_SIZE = 256;
 
 type TokenRole = "organizer" | "trustee" | "credential";
 
@@ -475,12 +476,17 @@ export class ElectionRoom extends DurableObject<Env> {
         ) {
           fail(422, "invalid_credentials");
         }
-        const chunks = this.entries("ballot.credentials");
-        const expectedChunk = chunks.length;
-        const previousOf =
-          chunks.length === 0
+        const expectedChunk = this.countKind("ballot.credentials");
+        const firstChunk =
+          expectedChunk === 0
             ? undefined
-            : (parseJson<{ of: number }>(chunks[0]?.body ?? "{}").of as number);
+            : this.ctx.storage.sql
+                .exec<EntryRow>(
+                  "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_digest FROM entries WHERE kind = 'ballot.credentials' ORDER BY idx LIMIT 1"
+                )
+                .toArray()[0];
+        const previousOf =
+          firstChunk === undefined ? undefined : parseJson<{ of: number }>(firstChunk.body).of;
         if (
           body.chunk !== expectedChunk ||
           (previousOf !== undefined && body.of !== previousOf) ||
@@ -551,9 +557,15 @@ export class ElectionRoom extends DurableObject<Env> {
         ) {
           fail(409, "state_conflict");
         }
-        const chunks = this.entries("ballot.credentials");
-        const expectedChunks = parseJson<{ of: number }>(chunks[0]?.body ?? "{}").of;
-        if (chunks.length !== expectedChunks) fail(409, "credentials_incomplete");
+        const chunkCount = this.countKind("ballot.credentials");
+        const firstChunk = this.ctx.storage.sql
+          .exec<EntryRow>(
+            "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_digest FROM entries WHERE kind = 'ballot.credentials' ORDER BY idx LIMIT 1"
+          )
+          .toArray()[0];
+        const expectedChunks =
+          firstChunk === undefined ? 0 : parseJson<{ of: number }>(firstChunk.body).of;
+        if (chunkCount !== expectedChunks) fail(409, "credentials_incomplete");
         const timestamp = this.now();
         if (timestamp < manifest.opens) fail(409, "election_not_open");
         return this.appendEvent(
@@ -656,7 +668,7 @@ export class ElectionRoom extends DurableObject<Env> {
         const commits = this.trusteeCommits();
         const key = jointElectionKey(commits);
         const digest = manifestHash(manifest);
-        const aggregate = aggregateLastBallots(manifest, this.ballots());
+        const aggregate = this.aggregateLastBallots(manifest);
         const verificationKey = trusteeVerificationKey(commits, trusteeIndex);
         let cursor = 0;
         for (const question of manifest.questions) {
@@ -731,28 +743,41 @@ export class ElectionRoom extends DurableObject<Env> {
     );
   }
 
-  exportBundle(): Promise<
-    RoomResult<{
-      v: 1;
-      origin: string;
-      checkpoint: string;
-      entries: Array<{ index: number; entry: string; body: unknown }>;
-    }>
-  > {
+  exportBundle(): Promise<RoomResult<ReadableStream<Uint8Array>>> {
     return this.execute(() =>
       this.withTransition(async () => {
         this.manifest();
-        const { rows, receipt } = await this.latestLog();
-        return {
-          v: 1,
-          origin: this.origin(),
-          checkpoint: receipt.checkpoint,
-          entries: rows.map((row) => ({
-            index: row.idx,
-            entry: encodeBase64(asBytes(row.entry)),
-            body: parseJson(row.body)
-          }))
-        };
+        const { receipt, count } = await this.latestLog();
+        const prefix = textEncoder.encode(
+          `{"v":1,"origin":${JSON.stringify(this.origin())},"checkpoint":${JSON.stringify(receipt.checkpoint)},"entries":[`
+        );
+        const pages = this.entryPages(undefined, count);
+        let first = true;
+        let started = false;
+        return new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (!started) {
+              controller.enqueue(prefix);
+              started = true;
+              return;
+            }
+            const next = pages.next();
+            if (next.done) {
+              controller.enqueue(textEncoder.encode("]}"));
+              controller.close();
+              return;
+            }
+            for (const row of next.value) {
+              const item = {
+                index: row.idx,
+                entry: encodeBase64(asBytes(row.entry)),
+                body: parseJson(row.body)
+              };
+              controller.enqueue(textEncoder.encode(`${first ? "" : ","}${JSON.stringify(item)}`));
+              first = false;
+            }
+          }
+        });
       })
     );
   }
@@ -798,7 +823,7 @@ export class ElectionRoom extends DurableObject<Env> {
         if (this.phase() !== "closed" && this.phase() !== "complete") {
           fail(409, "state_conflict");
         }
-        const aggregate = aggregateLastBallots(manifest, this.ballots());
+        const aggregate = this.aggregateLastBallots(manifest);
         const items: AggregateItem[] = [];
         for (const question of manifest.questions) {
           for (const option of question.options) {
@@ -940,7 +965,7 @@ export class ElectionRoom extends DurableObject<Env> {
   private async appendResultIfReady(): Promise<void> {
     const manifest = this.manifest();
     if (this.countKind("ballot.partial-decrypt") < manifest.trustees.k) return;
-    const aggregate = aggregateLastBallots(manifest, this.ballots());
+    const aggregate = this.aggregateLastBallots(manifest);
     const selected = this.entries("ballot.partial-decrypt")
       .map((row) => ({ row, body: parseJson<PartialDecryptionBody>(row.body) }))
       .sort((left, right) => left.body.index - right.body.index)
@@ -1207,20 +1232,20 @@ export class ElectionRoom extends DurableObject<Env> {
     }
   }
 
-  private async latestLog(): Promise<{ rows: EntryRow[]; receipt: Receipt }> {
+  private async latestLog(): Promise<{ receipt: Receipt; count: number }> {
     while (true) {
       await this.waitForCasts();
-      const rows = this.entries();
-      const last = rows.at(-1);
+      const last = this.lastEntry();
       if (last === undefined) fail(500, "internal_error");
       const receipt = await this.env.PROOF.receipt(this.origin(), last.idx);
       const size = parseCheckpoint(receipt.checkpoint).size;
-      if (size === BigInt(rows.length) && rows.every((row, index) => row.idx === index)) {
-        return { rows, receipt };
+      const count = this.countEntries();
+      if (size === BigInt(count) && last.idx === count - 1) {
+        return { receipt, count };
       }
-      if (size < BigInt(rows.length)) fail(500, "log_size_mismatch");
+      if (size < BigInt(count)) fail(500, "log_size_mismatch");
       await this.waitForCasts();
-      if (this.entries().length === rows.length) fail(500, "log_size_mismatch");
+      if (this.countEntries() === count) fail(500, "log_size_mismatch");
     }
   }
 
@@ -1299,26 +1324,62 @@ export class ElectionRoom extends DurableObject<Env> {
     };
   }
 
-  private entries(kind?: string): EntryRow[] {
-    if (kind === undefined) {
-      return this.ctx.storage.sql
-        .exec<EntryRow>(
-          "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries ORDER BY idx"
-        )
-        .toArray();
+  private pageSize(): number {
+    if (this.env.ENVIRONMENT !== "test" || this.env.TEST_PAGE_SIZE === undefined) {
+      return ENTRY_PAGE_SIZE;
     }
-    return this.ctx.storage.sql
-      .exec<EntryRow>(
-        "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries WHERE kind = ? ORDER BY idx",
-        kind
-      )
-      .toArray();
+    const size = Number(this.env.TEST_PAGE_SIZE);
+    return Number.isSafeInteger(size) && size > 0
+      ? Math.min(size, ENTRY_PAGE_SIZE)
+      : ENTRY_PAGE_SIZE;
+  }
+
+  private *entryPages(
+    kind?: string,
+    endExclusive = Number.MAX_SAFE_INTEGER
+  ): Generator<EntryRow[]> {
+    let cursor = -1;
+    while (true) {
+      const rows =
+        kind === undefined
+          ? this.ctx.storage.sql
+              .exec<EntryRow>(
+                "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_digest FROM entries WHERE idx > ? AND idx < ? ORDER BY idx LIMIT ?",
+                cursor,
+                endExclusive,
+                this.pageSize()
+              )
+              .toArray()
+          : this.ctx.storage.sql
+              .exec<EntryRow>(
+                "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_digest FROM entries WHERE kind = ? AND idx > ? AND idx < ? ORDER BY idx LIMIT ?",
+                kind,
+                cursor,
+                endExclusive,
+                this.pageSize()
+              )
+              .toArray();
+      if (rows.length === 0) return;
+      yield rows;
+      cursor = rows.at(-1)?.idx ?? cursor;
+    }
+  }
+
+  private entries(kind?: string): EntryRow[] {
+    return Array.from(this.entryPages(kind)).flat();
+  }
+
+  private countEntries(): number {
+    return (
+      this.ctx.storage.sql.exec<CountRow>("SELECT COUNT(*) AS count FROM entries").toArray()[0]
+        ?.count ?? 0
+    );
   }
 
   private lastEntry(): EntryRow | undefined {
     return this.ctx.storage.sql
       .exec<EntryRow>(
-        "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries ORDER BY idx DESC LIMIT 1"
+        "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_digest FROM entries ORDER BY idx DESC LIMIT 1"
       )
       .toArray()[0];
   }
@@ -1365,8 +1426,28 @@ export class ElectionRoom extends DurableObject<Env> {
       .sort((left, right) => left.index - right.index);
   }
 
-  private ballots(): Ballot[] {
-    return this.entries("ballot.cast").map((row) => parseJson<Ballot>(row.body));
+  private aggregateLastBallots(manifest: BallotManifest) {
+    const accumulator = createAggregateAccumulator(manifest);
+    let cursor = -1;
+    while (true) {
+      const rows = this.ctx.storage.sql
+        .exec<EntryRow>(
+          `SELECT idx, kind, entry, body, receipt, credential, tracker, raw_digest
+           FROM entries
+           WHERE kind = 'ballot.cast'
+             AND idx IN (
+               SELECT MAX(idx) FROM entries WHERE kind = 'ballot.cast' GROUP BY credential
+             )
+             AND idx > ?
+           ORDER BY idx LIMIT ?`,
+          cursor,
+          this.pageSize()
+        )
+        .toArray();
+      if (rows.length === 0) return accumulator.finish();
+      for (const row of rows) accumulator.add(parseJson<Ballot>(row.body));
+      cursor = rows.at(-1)?.idx ?? cursor;
+    }
   }
 
   private latestCast(credential: string): LastCastRow | undefined {

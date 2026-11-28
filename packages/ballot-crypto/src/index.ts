@@ -82,6 +82,7 @@ export {
   type BallotReveal
 } from "./ballot.js";
 export {
+  createAggregateAccumulator,
   aggregateLastBallots,
   createPartialDecryption,
   createPartialDecryptionBody,
@@ -91,6 +92,7 @@ export {
   recoverOptionTally,
   verifyResultTotals,
   type Aggregate,
+  type AggregateAccumulator,
   type PartialDecryption,
   type PartialDecryptionBody
 } from "./tally.js";
