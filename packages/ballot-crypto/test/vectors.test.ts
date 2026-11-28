@@ -8,6 +8,7 @@ import type { ElectionBundle, VerifyElectionOptions } from "../src/verify.js";
 interface BallotVectorFile {
   logKey: string;
   valid: ElectionBundle;
+  validRevote: ElectionBundle;
   mutations: Array<{ name: string; bundle: ElectionBundle; expected: string }>;
   ristrettoMultiplications: Array<{ scalar: string; element: string }>;
 }
@@ -28,6 +29,46 @@ describe("shared ballot vectors", () => {
     const resultBody = vectors.valid.entries.at(-1)?.body as
       { totals: Record<string, Record<string, number>> } | undefined;
     expect(result.totals).toEqual(resultBody?.totals);
+  });
+
+  it("uses the last ballot when a revote changes the winner", () => {
+    const base = verifyElectionBundle(vectors.valid, opts);
+    const revote = verifyElectionBundle(vectors.validRevote, opts);
+    expect(base.totals?.mayor).toEqual({ alice: 0, bob: 1, carol: 0 });
+    expect(revote).toMatchObject({ ok: true, errors: [] });
+    expect(revote.totals?.mayor).toEqual({ alice: 1, bob: 0, carol: 0 });
+  });
+
+  it("includes the required election-semantic mutation vectors", () => {
+    const names = new Set(vectors.mutations.map((mutation) => mutation.name));
+    expect([...names]).toEqual(
+      expect.arrayContaining([
+        "manifest-invalid-bounds",
+        "cast-extra-key",
+        "trustee-commit-flipped-k-pok-c",
+        "trustee-commit-flipped-e-pok-u",
+        "duplicate-trustee-commit-index",
+        "shares-before-all-commits",
+        "trustee-shares-n-minus-two",
+        "trustee-shares-unsorted-targets",
+        "credentials-not-ascending",
+        "credential-total-not-voters",
+        "cast-before-open",
+        "cast-after-close",
+        "cast-unknown-credential",
+        "cast-bad-signature",
+        "cast-range-proof-flipped-c",
+        "cast-sum-proof-flipped-u",
+        "cast-option-missing",
+        "cast-options-reordered",
+        "cast-noncanonical-alpha",
+        "partial-decrypt-flipped-u",
+        "fewer-than-threshold-partials",
+        "result-wrong-totals-cell",
+        "result-wrong-counted",
+        "result-trustees-not-backed-by-partials"
+      ])
+    );
   });
 
   it.each(vectors.mutations)("$name returns $expected", ({ bundle, expected }) => {

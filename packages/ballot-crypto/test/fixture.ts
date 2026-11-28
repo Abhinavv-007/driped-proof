@@ -39,7 +39,7 @@ function concatenate(...parts: Uint8Array[]): Uint8Array {
   return output;
 }
 
-function deterministicRandom(label: string): (length: number) => Uint8Array {
+export function deterministicRandom(label: string): (length: number) => Uint8Array {
   const seed = new TextEncoder().encode(label);
   let counter = 0;
   return (length) => {

@@ -347,6 +347,11 @@ It supports repeatable `--witness-key` and `--min-cosigners` options. It writes
 the verification report JSON to stdout and exits 0 when verified, 1 when
 verification fails, and 2 for usage or input parse errors.
 
+Regenerate the deterministic shared vectors from the repository root with:
+`GENERATE_BALLOT_VECTORS=1 pnpm --filter @driped/ballot-crypto exec vitest run test/generate-vectors.test.ts`.
+The generator rebuilds the body commitments, entry bytes, Merkle root, and
+signed checkpoint for each semantic mutation.
+
 ## 11. Canonical body schemas
 
 Encodings: group elements and scalars = lowercase hex, exactly 64 chars (32 bytes, canonical). Ed25519 sig = lowercase hex 128 chars.
@@ -371,6 +376,6 @@ Proofs are always sent compact as challenge/response; verifiers recompute commit
 
 - Ballot bundle and body numbers are restricted to safe JSON integers before JCS hashing. This keeps the ballot verifier's accepted JSON subset identical in TypeScript and Python, even though the shared Proof Core JCS helper also supports finite fractional numbers.
 - A manifest must have `opens < closes`; empty or reversed election windows are rejected.
-- The deterministic vector file uses a `valid` bundle, a `mutations` array of `{name,bundle,expected}`, and `ristrettoMultiplications` entries of `{scalar,element}`. The 25-voter end-to-end case is also built in the TypeScript test fixture.
+- The deterministic vector file uses `valid` and `validRevote` bundles, a `mutations` array of `{name,bundle,expected}`, and `ristrettoMultiplications` entries of `{scalar,element}`. The revote case proves last-ballot selection can change the winner. The 25-voter end-to-end case is also built in the TypeScript test fixture.
 - Trustee backup plaintext uses the spec's `{e_i,a_i,s_i}` fields. Its local encrypted envelope uses `{v:1,salt,nonce,ciphertext}` with padded Base64 salt, nonce, and ciphertext.
 - Oversized bodies map to `BODY_COMMITMENT`, the shared body-validation error; entries and bodies must each be smaller than 64 KiB.

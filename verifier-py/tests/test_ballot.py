@@ -22,6 +22,15 @@ def test_valid_bundle_matches_typescript_vector() -> None:
     assert result["totals"] == VECTORS["valid"]["entries"][-1]["body"]["totals"]
 
 
+def test_valid_revote_changes_the_winning_option() -> None:
+    base = verify_election_bundle(VECTORS["valid"], VECTORS["logKey"], **OPTIONS)
+    revote = verify_election_bundle(VECTORS["validRevote"], VECTORS["logKey"], **OPTIONS)
+    assert base["ok"] is True
+    assert base["totals"]["mayor"] == {"alice": 0, "bob": 1, "carol": 0}
+    assert revote["ok"] is True
+    assert revote["totals"]["mayor"] == {"alice": 1, "bob": 0, "carol": 0}
+
+
 @pytest.mark.parametrize(
     ("name", "bundle", "expected"),
     [
