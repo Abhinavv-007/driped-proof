@@ -790,12 +790,6 @@ export class ElectionRoom extends DurableObject<Env> {
     const prior = this.findTracker(tracker);
     const expectedPrev =
       latest === undefined ? "" : this.trackerDigestFromRaw(asBytes(latest.raw_body));
-    this.enforceCredentialRateLimit(credential, timestamp);
-    const commits = this.trusteeCommits();
-    if (!verifyBallot(manifest, jointElectionKey(commits), input, new Set(this.credentialKeys()))) {
-      fail(422, "invalid_ballot");
-    }
-    this.recordCredentialCast(credential, timestamp);
     if (prior !== undefined) {
       if (latest?.idx === prior.idx) {
         if (equalBytes(rawBody, asBytes(prior.raw_body))) {
@@ -811,6 +805,12 @@ export class ElectionRoom extends DurableObject<Env> {
       fail(409, "stale_prev");
     }
     if (input.prev !== expectedPrev) fail(409, "stale_prev");
+    this.enforceCredentialRateLimit(credential, timestamp);
+    const commits = this.trusteeCommits();
+    if (!verifyBallot(manifest, jointElectionKey(commits), input, new Set(this.credentialKeys()))) {
+      fail(422, "invalid_ballot");
+    }
+    this.recordCredentialCast(credential, timestamp);
     const response = await this.appendEvent(this.origin(), "ballot.cast", input, {
       timestamp,
       credential,

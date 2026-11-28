@@ -426,6 +426,16 @@ describe("ballot-api HTTP Worker", () => {
         );
         expect(idempotent.response.status).toBe(200);
         expect(idempotent.body).toEqual(cast.body);
+
+        const board = await request<Array<{ kind: string; body: unknown }>>(
+          "/v1/elections/election-2026/board?from=0&limit=200"
+        );
+        const publicBallot = board.body.find((entry) => entry.kind === "ballot.cast")?.body;
+        if (publicBallot === undefined) throw new Error("Missing public ballot");
+        for (let replay = 0; replay < 40; replay += 1) {
+          const repeated = await post("/v1/elections/election-2026/cast", publicBallot);
+          expect([200, 409]).toContain(repeated.response.status);
+        }
       }
       if (index === 1) {
         const stale = await post("/v1/elections/election-2026/cast", firstBallot);
