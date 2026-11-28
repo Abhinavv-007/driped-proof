@@ -420,12 +420,28 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
     boundarySelection,
     deterministicRandom("body-bound-ballot")
   );
+  const shortIdManifest = bodyBoundManifest([50, 50, 31], true);
+  const shortIdSelection = Object.create(null) as Record<string, string[]>;
+  for (const question of shortIdManifest.questions) shortIdSelection[question.id] = [];
+  const shortIdBallot = createBallot(
+    shortIdManifest,
+    boundaryPublicKey,
+    boundaryCredential.seed,
+    shortIdSelection,
+    deterministicRandom("short-id-body-bound-ballot")
+  );
   const bodySizeBoundary = {
     manifest: boundaryManifest,
     oversizedManifest: bodyBoundManifest([50, 50, 32]),
     publicKey: encodeElementHex(boundaryPublicKey),
     credential: encodeHex(boundaryCredential.publicKey),
-    ballot: boundaryBallot
+    ballot: boundaryBallot,
+    shortIdCase: {
+      manifest: shortIdManifest,
+      publicKey: encodeElementHex(boundaryPublicKey),
+      credential: encodeHex(boundaryCredential.publicKey),
+      ballot: shortIdBallot
+    }
   };
 
   const prototypeManifest = fixtureManifest(1);

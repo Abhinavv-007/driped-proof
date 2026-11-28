@@ -133,9 +133,10 @@ def _string(value: Any, label: str) -> str:
 
 
 def _maximum_body_sizes(
-    questions: list[tuple[int, int, int]], trustee_count: int
+    election_id: str,
+    questions: list[tuple[str, int, int, list[str]]],
+    trustee_count: int,
 ) -> tuple[int, int]:
-    identifier = "0" * 32
     encoded = "0" * 64
 
     def proof() -> dict[str, str]:
@@ -143,24 +144,24 @@ def _maximum_body_sizes(
 
     cast = {
         "v": 1,
-        "election": "0" * 63,
+        "election": election_id,
         "credential": encoded,
         "prev": encoded,
         "answers": [
             {
-                "q": identifier,
+                "q": question_id,
                 "choices": [
                     {
-                        "o": identifier,
+                        "o": option_id,
                         "alpha": encoded,
                         "beta": encoded,
                         "proof": [proof(), proof()],
                     }
-                    for _ in range(option_count)
+                    for option_id in option_ids
                 ],
                 "sumProof": [proof() for _ in range(maximum - minimum + 1)],
             }
-            for minimum, maximum, option_count in questions
+            for question_id, minimum, maximum, option_ids in questions
         ],
         "sig": "0" * 128,
     }
@@ -168,13 +169,13 @@ def _maximum_body_sizes(
         "index": trustee_count,
         "decryptions": [
             {
-                "q": identifier,
-                "o": identifier,
+                "q": question_id,
+                "o": option_id,
                 "D": encoded,
                 "proof": proof(),
             }
-            for _, _, option_count in questions
-            for _ in range(option_count)
+            for question_id, _, _, option_ids in questions
+            for option_id in option_ids
         ],
     }
     return len(jcs(cast)), len(jcs(partial_decrypt))
@@ -214,7 +215,7 @@ def _validate_manifest(value: Any) -> dict[str, Any]:
     if not isinstance(questions, list) or not 1 <= len(questions) <= 20:
         raise ValueError("invalid question count")
     ids: set[str] = set()
-    question_shapes: list[tuple[int, int, int]] = []
+    question_shapes: list[tuple[str, int, int, list[str]]] = []
     for q_index, raw_q in enumerate(questions):
         q = _object(raw_q, {"id", "title", "min", "max", "options"}, f"question {q_index}")
         qid = q["id"]
@@ -229,15 +230,17 @@ def _validate_manifest(value: Any) -> dict[str, Any]:
             raise ValueError("invalid option count")
         if minimum > maximum or maximum > len(options):
             raise ValueError("invalid question bounds")
-        question_shapes.append((minimum, maximum, len(options)))
+        option_ids: list[str] = []
         for o_index, raw_o in enumerate(options):
             option = _object(raw_o, {"id", "label"}, f"option {q_index}:{o_index}")
             oid = option["id"]
             if not isinstance(oid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", oid) or oid in ids:
                 raise ValueError("invalid or duplicate option id")
             ids.add(oid)
+            option_ids.append(oid)
             _string(option["label"], "option label")
-    cast_size, partial_decrypt_size = _maximum_body_sizes(question_shapes, n)
+        question_shapes.append((qid, minimum, maximum, option_ids))
+    cast_size, partial_decrypt_size = _maximum_body_sizes(m["id"], question_shapes, n)
     if cast_size >= 65_536 or partial_decrypt_size >= 65_536:
         raise ValueError("maximum cast or partial-decrypt body reaches 64 KiB")
     return m

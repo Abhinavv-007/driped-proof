@@ -21,6 +21,12 @@ interface BallotVectorFile {
     publicKey: string;
     credential: string;
     ballot: Ballot;
+    shortIdCase: {
+      manifest: BallotManifest;
+      publicKey: string;
+      credential: string;
+      ballot: Ballot;
+    };
   };
   mutations: Array<{ name: string; bundle: ElectionBundle; expected: string }>;
   ristrettoMultiplications: Array<{ scalar: string; element: string }>;
@@ -90,6 +96,18 @@ describe("shared ballot vectors", () => {
       )
     ).toBe(true);
     expect(() => validateManifest(boundary.oversizedManifest)).toThrow();
+
+    const shortIdCase = boundary.shortIdCase;
+    validateManifest(shortIdCase.manifest);
+    expect(jcsBytes(shortIdCase.ballot).length).toBeLessThan(65_536);
+    expect(
+      verifyBallot(
+        shortIdCase.manifest,
+        decodeElementHex(shortIdCase.publicKey),
+        shortIdCase.ballot,
+        new Set([shortIdCase.credential])
+      )
+    ).toBe(true);
   });
 
   it("matches the Proof Core election identifier grammar", () => {

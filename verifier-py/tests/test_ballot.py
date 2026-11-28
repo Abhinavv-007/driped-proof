@@ -52,6 +52,15 @@ def test_manifest_body_size_boundary_and_cast_verification() -> None:
         boundary["ballot"],
         {boundary["credential"]},
     )
+    short_id_case = boundary["shortIdCase"]
+    _validate_manifest(short_id_case["manifest"])
+    assert len(jcs(short_id_case["ballot"])) < 65_536
+    assert _verify_ballot(
+        short_id_case["manifest"],
+        _decode_element(short_id_case["publicKey"]),
+        short_id_case["ballot"],
+        {short_id_case["credential"]},
+    )
     with pytest.raises(ValueError, match="body reaches 64 KiB"):
         _validate_manifest(boundary["oversizedManifest"])
 

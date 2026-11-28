@@ -59,21 +59,21 @@ function validId(value: unknown): value is string {
 }
 
 function maximumBodySizes(
-  questions: readonly { min: number; max: number; optionCount: number }[],
+  electionId: string,
+  questions: readonly { id: string; min: number; max: number; optionIds: readonly string[] }[],
   trusteeCount: number
 ): [cast: number, partialDecrypt: number] {
-  const id = "0".repeat(32);
   const hex = "0".repeat(64);
   const proof = () => ({ c: hex, u: hex });
   const cast = {
     v: 1,
-    election: "0".repeat(63),
+    election: electionId,
     credential: hex,
     prev: hex,
     answers: questions.map((question) => ({
-      q: id,
-      choices: Array.from({ length: question.optionCount }, () => ({
-        o: id,
+      q: question.id,
+      choices: question.optionIds.map((optionId) => ({
+        o: optionId,
         alpha: hex,
         beta: hex,
         proof: [proof(), proof()]
@@ -85,9 +85,9 @@ function maximumBodySizes(
   const partialDecrypt = {
     index: trusteeCount,
     decryptions: questions.flatMap((question) =>
-      Array.from({ length: question.optionCount }, () => ({
-        q: id,
-        o: id,
+      question.optionIds.map((optionId) => ({
+        q: question.id,
+        o: optionId,
         D: hex,
         proof: proof()
       }))
@@ -154,7 +154,12 @@ export function validateManifest(value: unknown): asserts value is BallotManifes
     throw new TypeError("Manifest must have 1..20 questions");
   }
   const ids = new Set<string>();
-  const questionShapes: Array<{ min: number; max: number; optionCount: number }> = [];
+  const questionShapes: Array<{
+    id: string;
+    min: number;
+    max: number;
+    optionIds: string[];
+  }> = [];
   for (const [questionIndex, questionValue] of manifest.questions.entries()) {
     const question = exactObject(
       questionValue,
@@ -175,7 +180,7 @@ export function validateManifest(value: unknown): asserts value is BallotManifes
       throw new TypeError("Question must have 2..50 options");
     }
     if (min > max || max > question.options.length) throw new TypeError("Invalid question bounds");
-    questionShapes.push({ min, max, optionCount: question.options.length });
+    const optionIds: string[] = [];
     for (const [optionIndex, optionValue] of question.options.entries()) {
       const option = exactObject(
         optionValue,
@@ -185,10 +190,12 @@ export function validateManifest(value: unknown): asserts value is BallotManifes
       if (!validId(option.id) || ids.has(option.id))
         throw new TypeError("Invalid or duplicate option id");
       ids.add(option.id);
+      optionIds.push(option.id);
       if (typeof option.label !== "string") throw new TypeError("Option label must be a string");
     }
+    questionShapes.push({ id: question.id, min, max, optionIds });
   }
-  const [castSize, partialDecryptSize] = maximumBodySizes(questionShapes, n);
+  const [castSize, partialDecryptSize] = maximumBodySizes(manifest.id, questionShapes, n);
   if (castSize >= 65_536 || partialDecryptSize >= 65_536) {
     throw new TypeError("Maximum cast or partial-decrypt body reaches 64 KiB");
   }
