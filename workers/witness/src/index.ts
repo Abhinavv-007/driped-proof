@@ -1,7 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { Hono } from "hono";
 import type { WitnessRecord, WitnessStateStore } from "./protocol.js";
-import { handleAddCheckpoint, witnessVerifierKey } from "./protocol.js";
+import {
+  checkpointOriginFromBody,
+  handleAddCheckpoint,
+  readBoundedBody,
+  witnessVerifierKey
+} from "./protocol.js";
+import { withKeyedLock } from "./mutex.js";
 
 export interface Env {
   STORE: DurableObjectNamespace<WitnessStore>;
@@ -46,6 +52,34 @@ export class WitnessStore extends DurableObject<Env> implements WitnessStateStor
       record.root
     );
   }
+
+  async addCheckpoint(
+    body: string,
+    contentType: string | null
+  ): Promise<{ status: number; contentType: string; body: string }> {
+    if (new TextEncoder().encode(body).length > 65_536) {
+      return {
+        status: 413,
+        contentType: "text/plain; charset=utf-8",
+        body: "request body exceeds 64 KiB"
+      };
+    }
+    const request = new Request("https://witness.internal/add-checkpoint", {
+      method: "POST",
+      headers: contentType === null ? {} : { "content-type": contentType },
+      body
+    });
+    const operation = async (): Promise<{ status: number; contentType: string; body: string }> => {
+      const response = await handleAddCheckpoint(request, this.env, this);
+      return {
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? "text/plain; charset=utf-8",
+        body: await response.text()
+      };
+    };
+    const origin = checkpointOriginFromBody(body);
+    return origin === null ? operation() : withKeyedLock(origin, operation);
+  }
 }
 
 const app = new Hono<{ Bindings: Env }>();
@@ -54,7 +88,16 @@ app.get("/", (context) =>
 );
 app.post("/add-checkpoint", async (context) => {
   const id = context.env.STORE.idFromName("witness-state");
-  return handleAddCheckpoint(context.req.raw, context.env, context.env.STORE.get(id));
+  const body = await readBoundedBody(context.req.raw.body);
+  if (body === null) return context.text("request body exceeds 64 KiB", 413);
+  const result = await context.env.STORE.get(id).addCheckpoint(
+    body,
+    context.req.raw.headers.get("content-type")
+  );
+  return new Response(result.body, {
+    status: result.status,
+    headers: { "content-type": result.contentType }
+  });
 });
 app.get("/healthz", (context) => context.json({ ok: true }));
 app.all("/add-checkpoint", (context) => context.text("Method not allowed", 405));

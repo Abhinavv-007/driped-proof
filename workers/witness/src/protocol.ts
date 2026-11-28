@@ -77,6 +77,14 @@ function parseBody(body: string): ParsedRequest {
   };
 }
 
+export function checkpointOriginFromBody(body: string): string | null {
+  try {
+    return parseCheckpoint(parseBody(body).checkpoint).origin;
+  } catch {
+    return null;
+  }
+}
+
 function response(
   message: string,
   status: number,
@@ -85,8 +93,10 @@ function response(
   return new Response(message, { status, headers: { "content-type": contentType } });
 }
 
-async function readBody(request: Request): Promise<string | null> {
-  const reader = request.body?.getReader();
+export async function readBoundedBody(
+  body: ReadableStream<Uint8Array> | null
+): Promise<string | null> {
+  const reader = body?.getReader();
   if (reader === undefined) return "";
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -114,7 +124,7 @@ async function readBody(request: Request): Promise<string | null> {
 }
 
 export async function handleAddCheckpoint(
-  request: Request,
+  request: Pick<Request, "url" | "method" | "headers" | "body">,
   env: WitnessEnv,
   store: WitnessStateStore,
   now = Math.floor(Date.now() / 1000)
@@ -126,12 +136,12 @@ export async function handleAddCheckpoint(
   if (contentType !== null && contentType.split(";", 1)[0]?.trim().toLowerCase() !== "text/plain") {
     return response("unsupported content type", 415);
   }
-  const body = await readBody(request);
-  if (body === null) return response("request body exceeds 64 KiB", 413);
+  const bodyText = await readBoundedBody(request.body);
+  if (bodyText === null) return response("request body exceeds 64 KiB", 413);
 
   let parsed: ParsedRequest;
   try {
-    parsed = parseBody(body);
+    parsed = parseBody(bodyText);
   } catch {
     return response("invalid request", 422);
   }
