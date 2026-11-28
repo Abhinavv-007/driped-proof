@@ -7,6 +7,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   aggregateLastBallots,
+  ballotTracker,
   ballotTrackerDigest,
   createBallot,
   createPartialDecryptionBody,
@@ -416,10 +417,42 @@ describe("ballot-api HTTP Worker", () => {
     for (let index = 0; index < fixture.ballots.length; index += 1) {
       const ballot = fixture.ballots[index];
       if (ballot === undefined) throw new Error("Missing fixture ballot");
-      const cast = await post<{ index: number; tracker: string; receipt: unknown }>(
-        "/v1/elections/election-2026/cast",
-        ballot
-      );
+      let cast: ApiResponse<{
+        index: number;
+        tracker: string;
+        receipt: { checkpoint: string };
+        checkpoint: string;
+      }>;
+      if (index === 0) {
+        const interrupted = await request("/v1/elections/election-2026/cast", {
+          method: "POST",
+          body: ballot,
+          ip: "203.0.113.10",
+          headers: { "x-test-proof-fault": "publish-then-throw" }
+        });
+        expectError(interrupted, 503, "log_unavailable");
+        const board = await request<Array<{ kind: string; body: unknown }>>(
+          "/v1/elections/election-2026/board?from=0&limit=200"
+        );
+        expect(board.response.status).toBe(200);
+        expect(board.body.filter((entry) => entry.kind === "ballot.cast")).toHaveLength(1);
+        const tracker = ballotTracker(ballot);
+        const recovered = await request<{
+          index: number;
+          receipt: { checkpoint: string };
+        }>(`/v1/elections/election-2026/ballots/${encodeURIComponent(tracker)}`);
+        cast = {
+          response: recovered.response,
+          body: { ...recovered.body, tracker, checkpoint: recovered.body.receipt.checkpoint }
+        };
+      } else {
+        cast = await post<{
+          index: number;
+          tracker: string;
+          receipt: { checkpoint: string };
+          checkpoint: string;
+        }>("/v1/elections/election-2026/cast", ballot);
+      }
       expect(cast.response.status).toBe(200);
       responses.set(ballotTrackerDigest(ballot), cast.body);
       if (index === 0) {

@@ -247,7 +247,13 @@ app.all("/v1/elections/:id/cast", async (context) => {
   const room = context.env.ROOMS.get(context.env.ROOMS.idFromName(context.req.param("id")));
   return roomResponse(
     context,
-    await room.cast(value, bytes, context.req.header("cf-connecting-ip") ?? "unknown")
+    await room.cast(
+      value,
+      bytes,
+      context.req.header("cf-connecting-ip") ?? "unknown",
+      context.env.ENVIRONMENT === "test" &&
+        context.req.header("x-test-proof-fault") === "publish-then-throw"
+    )
   );
 });
 

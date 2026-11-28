@@ -126,14 +126,27 @@ interface EntryRow {
   receipt: string;
   credential: string | null;
   tracker: string | null;
-  raw_body: ArrayBuffer | null;
+  raw_digest: ArrayBuffer | null;
+}
+
+interface PendingRow {
+  [key: string]: SqlValue;
+  id: number;
+  kind: string;
+  entry: ArrayBuffer;
+  body: string;
+  credential: string | null;
+  tracker: string | null;
+  raw_digest: ArrayBuffer | null;
+  complete_phase: string | null;
 }
 
 interface LastCastRow {
   [key: string]: SqlValue;
   idx: number;
   tracker: string;
-  raw_body: ArrayBuffer;
+  body: string;
+  raw_digest: ArrayBuffer;
   receipt: string;
 }
 
@@ -141,7 +154,7 @@ interface TrackerRow {
   [key: string]: SqlValue;
   idx: number;
   credential: string;
-  raw_body: ArrayBuffer;
+  raw_digest: ArrayBuffer;
   receipt: string;
 }
 
@@ -269,6 +282,8 @@ function parseJson<T>(text: string): T {
 
 export class ElectionRoom extends DurableObject<Env> {
   private transitionQueue: Promise<unknown> = Promise.resolve();
+  private pendingQueue: Promise<unknown> = Promise.resolve();
+  private closingInProgress = false;
   private readonly credentialQueues = new Map<string, Promise<unknown>>();
   private readonly inFlightCasts = new Set<Promise<CastResponse>>();
 
@@ -297,9 +312,50 @@ export class ElectionRoom extends DurableObject<Env> {
         receipt TEXT NOT NULL,
         credential TEXT,
         tracker TEXT,
-        raw_body BLOB
+        raw_digest BLOB
       )
     `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS pending (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        entry BLOB NOT NULL,
+        body TEXT NOT NULL,
+        credential TEXT,
+        tracker TEXT,
+        raw_digest BLOB,
+        complete_phase TEXT
+      )
+    `);
+    const entryColumns = this.ctx.storage.sql
+      .exec<{ [key: string]: SqlValue; name: string }>("PRAGMA table_info(entries)")
+      .toArray()
+      .map((column) => column.name);
+    if (!entryColumns.includes("raw_digest")) {
+      this.ctx.storage.sql.exec("ALTER TABLE entries ADD COLUMN raw_digest BLOB");
+    }
+    if (entryColumns.includes("raw_body")) {
+      let cursor = -1;
+      while (true) {
+        const legacyRows = this.ctx.storage.sql
+          .exec<{ [key: string]: SqlValue; idx: number; raw_body: ArrayBuffer }>(
+            "SELECT idx, raw_body FROM entries WHERE idx > ? AND raw_body IS NOT NULL AND raw_digest IS NULL ORDER BY idx LIMIT 256",
+            cursor
+          )
+          .toArray();
+        if (legacyRows.length === 0) break;
+        this.ctx.storage.transactionSync(() => {
+          for (const row of legacyRows) {
+            this.ctx.storage.sql.exec(
+              "UPDATE entries SET raw_digest = ?, raw_body = NULL WHERE idx = ?",
+              sha256(asBytes(row.raw_body)),
+              row.idx
+            );
+          }
+        });
+        cursor = legacyRows.at(-1)?.idx ?? cursor;
+      }
+    }
     this.ctx.storage.sql.exec(
       "CREATE UNIQUE INDEX IF NOT EXISTS entries_tracker ON entries (tracker) WHERE tracker IS NOT NULL"
     );
@@ -319,6 +375,7 @@ export class ElectionRoom extends DurableObject<Env> {
   }
 
   async isInitialized(): Promise<boolean> {
+    await this.reconcilePending();
     return this.metaValue("manifest") !== undefined;
   }
 
@@ -506,12 +563,13 @@ export class ElectionRoom extends DurableObject<Env> {
     );
   }
 
-  cast(input: unknown, rawBody: Uint8Array, ip: string): Promise<RoomResult<CastResponse>> {
-    const credential =
-      isRecord(input) && typeof input.credential === "string" ? input.credential : "";
-    const operation = this.withCredentialLock(credential, () =>
-      this.processCast(input, rawBody, ip)
-    );
+  cast(
+    input: unknown,
+    rawBody: Uint8Array,
+    ip: string,
+    throwAfterPublish = false
+  ): Promise<RoomResult<CastResponse>> {
+    const operation = this.processCast(input, rawBody, ip, throwAfterPublish);
     this.inFlightCasts.add(operation);
     return operation
       .then(
@@ -636,7 +694,7 @@ export class ElectionRoom extends DurableObject<Env> {
         await this.waitForCasts();
         return this.ctx.storage.sql
           .exec<EntryRow>(
-            "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries WHERE idx >= ? ORDER BY idx LIMIT ?",
+            "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_digest FROM entries WHERE idx >= ? ORDER BY idx LIMIT ?",
             from,
             limit
           )
@@ -678,33 +736,37 @@ export class ElectionRoom extends DurableObject<Env> {
   }
 
   ballot(tracker: string): Promise<RoomResult<{ index: number; receipt: Receipt }>> {
-    return this.execute(() => {
-      this.manifest();
-      const row = this.ctx.storage.sql
-        .exec<EntryRow>(
-          "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries WHERE kind = 'ballot.cast' AND tracker = ?",
-          tracker
-        )
-        .toArray()[0];
-      if (row === undefined) fail(404, "not_found");
-      return { index: row.idx, receipt: parseJson<Receipt>(row.receipt) };
-    });
+    return this.execute(() =>
+      this.withTransition(async () => {
+        this.manifest();
+        const row = this.ctx.storage.sql
+          .exec<EntryRow>(
+            "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_digest FROM entries WHERE kind = 'ballot.cast' AND tracker = ?",
+            tracker
+          )
+          .toArray()[0];
+        if (row === undefined) fail(404, "not_found");
+        return { index: row.idx, receipt: parseJson<Receipt>(row.receipt) };
+      })
+    );
   }
 
   lastTracker(credential: string): Promise<RoomResult<{ lastTracker: string }>> {
-    return this.execute(() => {
-      this.manifest();
-      if (!CREDENTIAL_PATTERN.test(credential)) fail(404, "not_found");
-      const row = this.ctx.storage.sql
-        .exec<LastCastRow>(
-          "SELECT idx, tracker, raw_body, receipt FROM entries WHERE kind = 'ballot.cast' AND credential = ? ORDER BY idx DESC LIMIT 1",
-          credential
-        )
-        .toArray()[0];
-      return {
-        lastTracker: row === undefined ? "" : this.trackerDigestFromRaw(asBytes(row.raw_body))
-      };
-    });
+    return this.execute(() =>
+      this.withTransition(async () => {
+        this.manifest();
+        if (!CREDENTIAL_PATTERN.test(credential)) fail(404, "not_found");
+        const row = this.ctx.storage.sql
+          .exec<LastCastRow>(
+            "SELECT idx, tracker, body, raw_digest, receipt FROM entries WHERE kind = 'ballot.cast' AND credential = ? ORDER BY idx DESC LIMIT 1",
+            credential
+          )
+          .toArray()[0];
+        return {
+          lastTracker: row === undefined ? "" : ballotTrackerDigest(parseJson<Ballot>(row.body))
+        };
+      })
+    );
   }
 
   aggregates(): Promise<RoomResult<AggregateItem[]>> {
@@ -743,7 +805,11 @@ export class ElectionRoom extends DurableObject<Env> {
   }
 
   private withTransition<T>(operation: () => Promise<T>): Promise<T> {
-    const next = this.transitionQueue.then(operation, operation);
+    const run = async (): Promise<T> => {
+      await this.reconcilePending();
+      return operation();
+    };
+    const next = this.transitionQueue.then(run, run);
     this.transitionQueue = next.then(
       () => undefined,
       () => undefined
@@ -771,12 +837,11 @@ export class ElectionRoom extends DurableObject<Env> {
   private async processCast(
     input: unknown,
     rawBody: Uint8Array,
-    ip: string
+    ip: string,
+    throwAfterPublish: boolean
   ): Promise<CastResponse> {
     const timestamp = this.now();
     this.enforceIpRateLimit(ip, timestamp);
-    const manifest = this.manifest();
-    if (this.phase() !== "open") fail(409, "state_conflict");
     if (!isRecord(input) || typeof input.credential !== "string") fail(422, "invalid_ballot");
     const credential = input.credential;
     if (!CREDENTIAL_PATTERN.test(credential)) fail(422, "invalid_ballot");
@@ -790,38 +855,69 @@ export class ElectionRoom extends DurableObject<Env> {
     } catch {
       fail(422, "invalid_ballot");
     }
-    const latest = this.latestCast(credential);
-    const prior = this.findTracker(tracker);
-    const expectedPrev =
-      latest === undefined ? "" : this.trackerDigestFromRaw(asBytes(latest.raw_body));
-    if (prior !== undefined) {
-      if (latest?.idx === prior.idx) {
-        if (equalBytes(rawBody, asBytes(prior.raw_body))) {
-          return {
-            index: prior.idx,
-            tracker,
-            receipt: parseJson<Receipt>(prior.receipt),
-            checkpoint: parseJson<Receipt>(prior.receipt).checkpoint
-          };
-        }
-        fail(409, "duplicate");
+    return this.withCredentialLock(credential, async () => {
+      await this.reconcilePending();
+      const manifest = this.manifest();
+      if (this.phase() !== "open") fail(409, "state_conflict");
+      if (timestamp < manifest.opens || timestamp >= manifest.closes) {
+        fail(409, "outside_voting_window");
       }
-      fail(409, "stale_prev");
-    }
-    if (input.prev !== expectedPrev) fail(409, "stale_prev");
-    this.enforceCredentialRateLimit(credential, timestamp);
-    const commits = this.trusteeCommits();
-    if (!verifyBallot(manifest, jointElectionKey(commits), input, new Set(this.credentialKeys()))) {
-      fail(422, "invalid_ballot");
-    }
-    this.recordCredentialCast(credential, timestamp);
-    const response = await this.appendEvent(this.origin(), "ballot.cast", input, {
-      timestamp,
-      credential,
-      tracker,
-      rawBody
+      let tracker: string;
+      try {
+        tracker = ballotTracker(input as unknown as Ballot);
+      } catch {
+        fail(422, "invalid_ballot");
+      }
+      const latest = this.latestCast(credential);
+      const prior = this.findTracker(tracker);
+      const expectedPrev =
+        latest === undefined ? "" : ballotTrackerDigest(parseJson<Ballot>(latest.body));
+      if (prior !== undefined) {
+        if (latest?.idx === prior.idx) {
+          if (equalBytes(sha256(rawBody), asBytes(prior.raw_digest))) {
+            return {
+              index: prior.idx,
+              tracker,
+              receipt: parseJson<Receipt>(prior.receipt),
+              checkpoint: parseJson<Receipt>(prior.receipt).checkpoint
+            };
+          }
+          fail(409, "duplicate");
+        }
+        fail(409, "stale_prev");
+      }
+      if (input.prev !== expectedPrev) fail(409, "stale_prev");
+      this.enforceCredentialRateLimit(credential, timestamp);
+      const commits = this.trusteeCommits();
+      if (
+        !verifyBallot(manifest, jointElectionKey(commits), input, new Set(this.credentialKeys()))
+      ) {
+        fail(422, "invalid_ballot");
+      }
+      const response = await this.appendEvent(
+        this.origin(),
+        "ballot.cast",
+        input,
+        {
+          timestamp,
+          credential,
+          tracker,
+          rawDigest: sha256(rawBody),
+          throwAfterPublish
+        },
+        () => {
+          const current = this.latestCast(credential);
+          const currentPrev =
+            current === undefined ? "" : ballotTrackerDigest(parseJson<Ballot>(current.body));
+          if (this.findTracker(tracker) !== undefined || input.prev !== currentPrev) {
+            fail(409, "stale_prev");
+          }
+          this.enforceCredentialRateLimit(credential, timestamp);
+          this.recordCredentialCast(credential, timestamp);
+        }
+      );
+      return { ...response, tracker, checkpoint: response.receipt.checkpoint };
     });
-    return { ...response, tracker, checkpoint: response.receipt.checkpoint };
   }
 
   private async appendResultIfReady(): Promise<void> {
@@ -875,9 +971,7 @@ export class ElectionRoom extends DurableObject<Env> {
     if (verifyResultTotals(aggregate, manifest, partials, result) === null) {
       fail(500, "tally_failed");
     }
-    await this.appendEvent(this.origin(), "ballot.result", result, {}, () =>
-      this.setMeta("phase", "complete")
-    );
+    await this.appendEvent(this.origin(), "ballot.result", result, { completePhase: "complete" });
   }
 
   private async appendEvent(
@@ -888,9 +982,12 @@ export class ElectionRoom extends DurableObject<Env> {
       timestamp?: number;
       credential?: string;
       tracker?: string;
-      rawBody?: Uint8Array;
+      rawDigest?: Uint8Array;
+      completePhase?: string;
+      throwAfterPublish?: boolean;
+      beforePublish?: () => Promise<void>;
     } = {},
-    onSave?: (receipt: Receipt) => void
+    onPrepare?: () => void
   ): Promise<EntryResponse> {
     const bodyBytes = jcsBytes(body);
     if (bodyBytes.length >= MAX_BODY_BYTES) fail(413, "body_too_large");
@@ -898,31 +995,109 @@ export class ElectionRoom extends DurableObject<Env> {
     const commitment = encodeHex(sha256(bodyBytes));
     const entryBytes = encodeEntry({ v: 1, kind, t: timestamp, c: commitment });
     if (entryBytes.length >= MAX_BODY_BYTES) fail(413, "body_too_large");
-    const [receipt] = await this.env.PROOF.append(origin, [entryBytes]);
-    if (
-      receipt === undefined ||
-      receipt.origin !== origin ||
-      receipt.index < 0 ||
-      !equalBytes(decodeBase64(receipt.entry), entryBytes)
-    ) {
-      fail(500, "proof_core_error");
-    }
-    this.ctx.storage.transactionSync(() => {
-      this.ctx.storage.sql.exec(
-        `INSERT INTO entries (idx, kind, entry, body, receipt, credential, tracker, raw_body)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        receipt.index,
-        kind,
-        entryBytes,
-        jcs(body),
-        JSON.stringify(receipt),
-        options.credential ?? null,
-        options.tracker ?? null,
-        options.rawBody ?? null
-      );
-      onSave?.(receipt);
+    const pending = await this.withPendingQueue(async () => {
+      const id = this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec(
+          `INSERT INTO pending (kind, entry, body, credential, tracker, raw_digest, complete_phase)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          kind,
+          entryBytes,
+          jcs(body),
+          options.credential ?? null,
+          options.tracker ?? null,
+          options.rawDigest ?? null,
+          options.completePhase ?? null
+        );
+        const id =
+          this.ctx.storage.sql
+            .exec<{ [key: string]: SqlValue; id: number }>("SELECT last_insert_rowid() AS id")
+            .toArray()[0]?.id ?? fail(500, "internal_error");
+        onPrepare?.();
+        return id;
+      });
+      const pending = this.pendingById(id);
+      if (pending === undefined) fail(500, "internal_error");
+      return pending;
     });
-    return { index: receipt.index, receipt };
+    await options.beforePublish?.();
+    return this.withPendingQueue(() =>
+      this.publishPending(origin, pending, options.throwAfterPublish === true)
+    );
+  }
+
+  private withPendingQueue<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.pendingQueue.then(operation, operation);
+    this.pendingQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  private reconcilePending(): Promise<void> {
+    return this.withPendingQueue(() => this.reconcilePendingRows());
+  }
+
+  private async reconcilePendingRows(): Promise<void> {
+    const rows = this.ctx.storage.sql
+      .exec<PendingRow>(
+        "SELECT id, kind, entry, body, credential, tracker, raw_digest, complete_phase FROM pending ORDER BY CASE WHEN kind = 'ballot.close' THEN 1 ELSE 0 END, id"
+      )
+      .toArray();
+    for (const row of rows) {
+      if (this.closingInProgress && row.kind === "ballot.close") continue;
+      await this.publishPending(this.origin(), row, false);
+    }
+  }
+
+  private pendingById(id: number): PendingRow | undefined {
+    return this.ctx.storage.sql
+      .exec<PendingRow>(
+        "SELECT id, kind, entry, body, credential, tracker, raw_digest, complete_phase FROM pending WHERE id = ?",
+        id
+      )
+      .toArray()[0];
+  }
+
+  private async publishPending(
+    origin: string,
+    pending: PendingRow,
+    throwAfterPublish: boolean
+  ): Promise<EntryResponse> {
+    const entry = asBytes(pending.entry);
+    try {
+      const [receipt] = await this.env.PROOF.append(origin, [entry]);
+      if (receipt === undefined) throw new Error("Proof Core returned no receipt");
+      if (throwAfterPublish && this.env.ENVIRONMENT === "test") {
+        throw new Error("Injected publish-then-throw failure");
+      }
+      if (
+        receipt.origin !== origin ||
+        receipt.index < 0 ||
+        !equalBytes(decodeBase64(receipt.entry), entry)
+      ) {
+        throw new Error("Proof Core returned an invalid receipt");
+      }
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec(
+          `INSERT OR IGNORE INTO entries (idx, kind, entry, body, receipt, credential, tracker, raw_digest)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          receipt.index,
+          pending.kind,
+          entry,
+          pending.body,
+          JSON.stringify(receipt),
+          pending.credential,
+          pending.tracker,
+          pending.raw_digest
+        );
+        this.ctx.storage.sql.exec("DELETE FROM pending WHERE id = ?", pending.id);
+        if (pending.complete_phase !== null) this.setMeta("phase", pending.complete_phase);
+      });
+      return { index: receipt.index, receipt };
+    } catch {
+      fail(503, "log_unavailable");
+    }
   }
 
   private validateTokenDigests(tokens: TokenDigest[], trustees: number): void {
@@ -990,27 +1165,23 @@ export class ElectionRoom extends DurableObject<Env> {
   }
 
   private enforceCredentialRateLimit(credential: string, timestamp: number): void {
-    this.ctx.storage.transactionSync(() => {
-      const credentialCount =
-        this.ctx.storage.sql
-          .exec<CountRow>(
-            "SELECT COUNT(*) AS count FROM rate_events WHERE scope = 'credential' AND key = ? AND created_at >= ?",
-            credential,
-            timestamp - 59
-          )
-          .toArray()[0]?.count ?? 0;
-      if (credentialCount >= 30) fail(429, "rate_limited");
-    });
+    const credentialCount =
+      this.ctx.storage.sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) AS count FROM rate_events WHERE scope = 'credential' AND key = ? AND created_at >= ?",
+          credential,
+          timestamp - 59
+        )
+        .toArray()[0]?.count ?? 0;
+    if (credentialCount >= 30) fail(429, "rate_limited");
   }
 
   private recordCredentialCast(credential: string, timestamp: number): void {
-    this.ctx.storage.transactionSync(() => {
-      this.ctx.storage.sql.exec(
-        "INSERT INTO rate_events (scope, key, created_at) VALUES ('credential', ?, ?)",
-        credential,
-        timestamp
-      );
-    });
+    this.ctx.storage.sql.exec(
+      "INSERT INTO rate_events (scope, key, created_at) VALUES ('credential', ?, ?)",
+      credential,
+      timestamp
+    );
   }
 
   private async waitForCasts(): Promise<void> {
@@ -1171,17 +1342,6 @@ export class ElectionRoom extends DurableObject<Env> {
     );
   }
 
-  private trackerDigestFromRaw(rawBody: Uint8Array): string {
-    try {
-      const ballot = JSON.parse(
-        new TextDecoder("utf-8", { fatal: true }).decode(rawBody)
-      ) as Ballot;
-      return ballotTrackerDigest(ballot);
-    } catch {
-      fail(500, "invalid_stored_ballot");
-    }
-  }
-
   private trusteeCommits(): TrusteeCommit[] {
     return this.entries("ballot.trustee-commit")
       .map((row) => parseJson<TrusteeCommit>(row.body))
@@ -1195,7 +1355,7 @@ export class ElectionRoom extends DurableObject<Env> {
   private latestCast(credential: string): LastCastRow | undefined {
     return this.ctx.storage.sql
       .exec<LastCastRow>(
-        "SELECT idx, tracker, raw_body, receipt FROM entries WHERE kind = 'ballot.cast' AND credential = ? ORDER BY idx DESC LIMIT 1",
+        "SELECT idx, tracker, body, raw_digest, receipt FROM entries WHERE kind = 'ballot.cast' AND credential = ? ORDER BY idx DESC LIMIT 1",
         credential
       )
       .toArray()[0];
@@ -1204,7 +1364,7 @@ export class ElectionRoom extends DurableObject<Env> {
   private findTracker(tracker: string): TrackerRow | undefined {
     return this.ctx.storage.sql
       .exec<TrackerRow>(
-        "SELECT idx, credential, raw_body, receipt FROM entries WHERE kind = 'ballot.cast' AND tracker = ? LIMIT 1",
+        "SELECT idx, credential, raw_digest, receipt FROM entries WHERE kind = 'ballot.cast' AND tracker = ? LIMIT 1",
         tracker
       )
       .toArray()[0];
