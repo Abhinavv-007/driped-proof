@@ -1,0 +1,16 @@
+{
+  "name": "@driped/verify-cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "driped-verify": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/cli.js', 0o755))\"",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@driped/proof": "workspace:*"
+  }
+}

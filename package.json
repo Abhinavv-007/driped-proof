@@ -1,0 +1,25 @@
+{
+  "name": "driped-proof",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "test:deep": "DEEP=1 pnpm test",
+    "test:diff": "cd spec/gen && go run . -count=10000 -out ../vectors/differential.json && cd ../.. && node scripts/compare-vectors.mjs spec/vectors/differential.json",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r typecheck",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^22.19.1",
+    "eslint": "^9.39.1",
+    "fast-check": "^4.3.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.4",
+    "vitest": "^3.2.4"
+  }
+}

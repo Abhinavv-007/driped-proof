@@ -1,0 +1,77 @@
+import { invariant, ProofError } from "./errors.js";
+import { decodeBase64 } from "./encoding.js";
+import { verifyCheckpoint } from "./checkpoint.js";
+import { decodeEntry } from "./commit.js";
+import { leafHash, verifyInclusion } from "./merkle.js";
+import type { VerifierKey } from "./note.js";
+
+/** JSON receipt format returned for one committed log entry. */
+export interface Receipt {
+  v: 1;
+  origin: string;
+  index: number;
+  entry: string;
+  checkpoint: string;
+  proof: string[];
+}
+
+/** Optional witness threshold applied while verifying a receipt. */
+export interface VerifyReceiptOptions {
+  cosignerKeys?: readonly (VerifierKey | string)[];
+  minCosigners?: number;
+}
+
+/** Result returned by receipt verification. Failures are reported, not thrown. */
+export type VerifyReceiptResult = { ok: true } | { ok: false; reason: string };
+
+function parseReceipt(value: unknown): Receipt {
+  invariant(value !== null && typeof value === "object" && !Array.isArray(value), "Receipt must be an object");
+  const record = value as Record<string, unknown>;
+  invariant(
+    Object.keys(record).sort().join(",") === "checkpoint,entry,index,origin,proof,v",
+    "Receipt has missing or unknown fields"
+  );
+  invariant(record.v === 1, "Unsupported receipt version");
+  invariant(typeof record.origin === "string" && record.origin.length > 0, "Invalid receipt origin");
+  invariant(Number.isSafeInteger(record.index) && (record.index as number) >= 0, "Invalid receipt index");
+  invariant(typeof record.entry === "string", "Receipt entry must be base64");
+  invariant(typeof record.checkpoint === "string", "Receipt checkpoint must be a signed note");
+  invariant(Array.isArray(record.proof) && record.proof.every((hash) => typeof hash === "string"), "Receipt proof must be base64 hashes");
+  return record as unknown as Receipt;
+}
+
+/** Verify the signed checkpoint, optional witness threshold, entry bytes, and inclusion proof. */
+export function verifyReceipt(
+  input: unknown,
+  verifierKeys: readonly (VerifierKey | string)[],
+  options: VerifyReceiptOptions = {}
+): VerifyReceiptResult {
+  try {
+    const receipt = parseReceipt(input);
+    const minCosigners = options.minCosigners ?? 0;
+    invariant(Number.isSafeInteger(minCosigners) && minCosigners >= 0, "Invalid minimum cosigner count");
+    const cosignerKeys = options.cosignerKeys ?? [];
+    const verified = verifyCheckpoint(receipt.checkpoint, verifierKeys, cosignerKeys);
+    invariant(verified.checkpoint.origin === receipt.origin, "Receipt origin does not match checkpoint");
+    invariant(BigInt(receipt.index) < verified.checkpoint.size, "Receipt index is outside checkpoint tree");
+    invariant(verified.cosigners.length >= minCosigners, "Checkpoint does not have enough trusted cosignatures");
+    const entry = decodeBase64(receipt.entry);
+    decodeEntry(entry);
+    const proof = receipt.proof.map((hash) => {
+      invariant(typeof hash === "string", "Inclusion proof element must be base64");
+      const decoded = decodeBase64(hash);
+      invariant(decoded.length === 32, "Inclusion proof hash must be 32 bytes");
+      return decoded;
+    });
+    invariant(
+      verifyInclusion(leafHash(entry), receipt.index, verified.checkpoint.size, proof, verified.checkpoint.root),
+      "Receipt inclusion proof does not verify"
+    );
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      reason: error instanceof ProofError ? error.message : "Receipt verification failed"
+    };
+  }
+}
