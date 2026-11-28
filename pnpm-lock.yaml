@@ -59,6 +59,43 @@ importers:
         specifier: workspace:*
         version: link:../proof
 
+  workers/ballot-api:
+    dependencies:
+      "@driped/ballot-crypto":
+        specifier: workspace:*
+        version: link:../../packages/ballot-crypto
+      "@driped/proof":
+        specifier: workspace:*
+        version: link:../../packages/proof
+      "@noble/hashes":
+        specifier: ^2.0.1
+        version: 2.4.0
+      hono:
+        specifier: ^4.13.23
+        version: 4.13.23
+    devDependencies:
+      "@cloudflare/workers-types":
+        specifier: ^5.20261128.1
+        version: 5.20261128.1
+      "@driped/proof-core-worker":
+        specifier: workspace:*
+        version: link:../proof-core
+      "@types/node":
+        specifier: ^22.19.1
+        version: 22.20.7
+      miniflare:
+        specifier: 5.20261127.0-beta
+        version: 5.20261127.0-beta(@types/node@22.20.7)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7))
+      wrangler:
+        specifier: ^4.169.0
+        version: 4.169.0(@cloudflare/workers-types@5.20261128.1)(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)))
+
   workers/proof-core:
     dependencies:
       "@driped/proof":

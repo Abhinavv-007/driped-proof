@@ -1,0 +1,1192 @@
+import { DurableObject } from "cloudflare:workers";
+import {
+  aggregateLastBallots,
+  ballotTracker,
+  ballotTrackerDigest,
+  decodeElementHex,
+  encodeElementHex,
+  jointElectionKey,
+  manifestHash,
+  recoverOptionTally,
+  validateCredentialKeys,
+  validateManifest,
+  verifyBallot,
+  verifyPartialDecryption,
+  verifyResultTotals,
+  verifyTrusteeCommit,
+  trusteeVerificationKey
+} from "@driped/ballot-crypto";
+import type {
+  Ballot,
+  BallotManifest,
+  PartialDecryptionBody,
+  TrusteeCommit
+} from "@driped/ballot-crypto";
+import {
+  decodeBase64,
+  decodeEntry,
+  decodeHex,
+  encodeBase64,
+  encodeEntry,
+  encodeHex,
+  equalBytes,
+  jcs,
+  jcsBytes,
+  parseCheckpoint,
+  type Receipt
+} from "@driped/proof";
+import { sha256 } from "@noble/hashes/sha2.js";
+import type { Env } from "./types.js";
+import { hasExactKeys, integer, isRecord } from "./validation.js";
+
+const textEncoder = new TextEncoder();
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
+const CREDENTIAL_PATTERN = /^[0-9a-f]{64}$/u;
+const MAX_BODY_BYTES = 65_536;
+const MAX_CREDENTIAL_CHUNK = 1_000;
+
+type TokenRole = "organizer" | "trustee" | "credential";
+
+export interface TokenDigest {
+  role: TokenRole;
+  index: number;
+  digest: string;
+}
+
+export type RoomResult<T> =
+  { ok: true; status: number; value: T } | { ok: false; status: number; error: string };
+
+export interface EntryResponse {
+  index: number;
+  receipt: Receipt;
+}
+
+export interface CastResponse extends EntryResponse {
+  tracker: string;
+  checkpoint: string;
+}
+
+interface RoomCounts {
+  trusteeCommits: number;
+  trusteeShares: number;
+  credentialChunks: number;
+  credentials: number;
+  casts: number;
+  partialDecryptions: number;
+}
+
+interface ElectionSummary {
+  manifest: BallotManifest;
+  status: string;
+  counts: RoomCounts;
+  checkpoint: string;
+  origin: string;
+  verifierKey: string;
+}
+
+interface BoardEntry {
+  index: number;
+  kind: string;
+  t: number;
+  body: unknown;
+}
+
+interface AggregateItem {
+  q: string;
+  o: string;
+  A: string;
+  B: string;
+}
+
+type SqlValue = string | number | ArrayBuffer | null;
+
+interface MetaRow {
+  [key: string]: SqlValue;
+  value: string;
+}
+
+interface TokenRow {
+  [key: string]: SqlValue;
+  role: string;
+  idx: number;
+  digest: ArrayBuffer;
+}
+
+interface CountRow {
+  [key: string]: SqlValue;
+  count: number;
+}
+
+interface EntryRow {
+  [key: string]: SqlValue;
+  idx: number;
+  kind: string;
+  entry: ArrayBuffer;
+  body: string;
+  receipt: string;
+  credential: string | null;
+  tracker: string | null;
+  raw_body: ArrayBuffer | null;
+}
+
+interface LastCastRow {
+  [key: string]: SqlValue;
+  idx: number;
+  tracker: string;
+  raw_body: ArrayBuffer;
+  receipt: string;
+}
+
+interface TrackerRow {
+  [key: string]: SqlValue;
+  idx: number;
+  credential: string;
+  raw_body: ArrayBuffer;
+  receipt: string;
+}
+
+class RoomFailure extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string
+  ) {
+    super(code);
+  }
+}
+
+function fail(status: number, code: string): never {
+  throw new RoomFailure(status, code);
+}
+
+function resultOf<T>(value: T, status = 200): RoomResult<T> {
+  return { ok: true, status, value };
+}
+
+function failedResult<T>(error: unknown): RoomResult<T> {
+  if (error instanceof RoomFailure) {
+    return { ok: false, status: error.status, error: error.code };
+  }
+  return { ok: false, status: 500, error: "internal_error" };
+}
+
+function exactBody(value: unknown, keys: readonly string[], code = "invalid_body") {
+  if (!isRecord(value) || !hasExactKeys(value, keys)) fail(400, code);
+  return value;
+}
+
+function asBytes(value: Uint8Array | ArrayBuffer): Uint8Array {
+  return value instanceof Uint8Array ? value.slice() : new Uint8Array(value);
+}
+
+function originFor(id: string): string {
+  return `proof.driped.in/ballot/${id}`;
+}
+
+function verifyShareBody(value: unknown, manifest: BallotManifest, trusteeIndex: number): void {
+  const body = exactBody(value, ["index", "shares"], "invalid_shares");
+  if (
+    !integer(body.index, 1) ||
+    body.index !== trusteeIndex ||
+    !Array.isArray(body.shares) ||
+    body.shares.length !== manifest.trustees.n - 1
+  ) {
+    fail(422, "invalid_shares");
+  }
+  let previous = 0;
+  for (const share of body.shares) {
+    if (
+      !isRecord(share) ||
+      !hasExactKeys(share, ["to", "R", "ct"]) ||
+      !integer(share.to, 1) ||
+      share.to > manifest.trustees.n ||
+      share.to === trusteeIndex ||
+      share.to <= previous ||
+      typeof share.R !== "string" ||
+      typeof share.ct !== "string"
+    ) {
+      fail(422, "invalid_shares");
+    }
+    try {
+      decodeElementHex(share.R, true);
+      const ciphertext = decodeBase64(share.ct);
+      if (ciphertext.length !== 48 || encodeBase64(ciphertext) !== share.ct) {
+        fail(422, "invalid_shares");
+      }
+    } catch {
+      fail(422, "invalid_shares");
+    }
+    previous = share.to;
+  }
+}
+
+function verifyPartialShape(
+  value: unknown,
+  manifest: BallotManifest,
+  trusteeIndex: number
+): PartialDecryptionBody {
+  const body = exactBody(value, ["index", "decryptions"], "invalid_partial");
+  const expectedCount = manifest.questions.reduce(
+    (sum, question) => sum + question.options.length,
+    0
+  );
+  if (
+    !integer(body.index, 1) ||
+    body.index !== trusteeIndex ||
+    !Array.isArray(body.decryptions) ||
+    body.decryptions.length !== expectedCount
+  ) {
+    fail(422, "invalid_partial");
+  }
+  let cursor = 0;
+  for (const question of manifest.questions) {
+    for (const option of question.options) {
+      const item = body.decryptions[cursor];
+      if (
+        !isRecord(item) ||
+        !hasExactKeys(item, ["q", "o", "D", "proof"]) ||
+        item.q !== question.id ||
+        item.o !== option.id ||
+        typeof item.D !== "string" ||
+        !CREDENTIAL_PATTERN.test(item.D) ||
+        !isRecord(item.proof) ||
+        !hasExactKeys(item.proof, ["c", "u"]) ||
+        typeof item.proof.c !== "string" ||
+        !CREDENTIAL_PATTERN.test(item.proof.c) ||
+        typeof item.proof.u !== "string" ||
+        !CREDENTIAL_PATTERN.test(item.proof.u)
+      ) {
+        fail(422, "invalid_partial");
+      }
+      cursor += 1;
+    }
+  }
+  return body as unknown as PartialDecryptionBody;
+}
+
+function parseJson<T>(text: string): T {
+  return JSON.parse(text) as T;
+}
+
+export class ElectionRoom extends DurableObject<Env> {
+  private transitionQueue: Promise<unknown> = Promise.resolve();
+  private readonly credentialQueues = new Map<string, Promise<unknown>>();
+  private readonly inFlightCasts = new Set<Promise<CastResponse>>();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS tokens (
+        role TEXT NOT NULL,
+        idx INTEGER NOT NULL,
+        digest BLOB NOT NULL,
+        PRIMARY KEY (role, idx)
+      )
+    `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS entries (
+        idx INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        entry BLOB NOT NULL,
+        body TEXT NOT NULL,
+        receipt TEXT NOT NULL,
+        credential TEXT,
+        tracker TEXT,
+        raw_body BLOB
+      )
+    `);
+    this.ctx.storage.sql.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS entries_tracker ON entries (tracker) WHERE tracker IS NOT NULL"
+    );
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS credentials (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL UNIQUE,
+        chunk INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS rate_events (scope TEXT NOT NULL, key TEXT NOT NULL, created_at INTEGER NOT NULL)"
+    );
+    this.ctx.storage.sql.exec(
+      "CREATE INDEX IF NOT EXISTS rate_events_lookup ON rate_events (scope, key, created_at)"
+    );
+  }
+
+  async isInitialized(): Promise<boolean> {
+    return this.metaValue("manifest") !== undefined;
+  }
+
+  initialize(manifestInput: unknown, tokens: TokenDigest[]): Promise<RoomResult<null>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        if (this.metaValue("manifest") !== undefined) fail(409, "id_taken");
+        try {
+          validateManifest(manifestInput);
+        } catch {
+          fail(400, "invalid_manifest");
+        }
+        const manifest = manifestInput as BallotManifest;
+        this.validateTokenDigests(tokens, manifest.trustees.n);
+        const origin = originFor(manifest.id);
+        await this.appendEvent(origin, "ballot.manifest", manifest, {}, () => {
+          this.setMeta("manifest", jcs(manifest));
+          this.setMeta("origin", origin);
+          this.setMeta("phase", "setup");
+          for (const token of tokens) {
+            this.ctx.storage.sql.exec(
+              "INSERT INTO tokens (role, idx, digest) VALUES (?, ?, ?)",
+              token.role,
+              token.index,
+              decodeHex(token.digest)
+            );
+          }
+        });
+        return null;
+      })
+    );
+  }
+
+  trusteeCommit(token: string | null, input: unknown): Promise<RoomResult<EntryResponse>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        const manifest = this.manifest();
+        const trusteeIndex = this.authorize(token, "trustee");
+        const phase = this.phase();
+        if (phase !== "setup" || this.countKind("ballot.trustee-shares") > 0) {
+          fail(409, "state_conflict");
+        }
+        if (!verifyTrusteeCommit(manifest, input)) fail(422, "invalid_commitment");
+        if (input.index !== trusteeIndex) fail(409, "trustee_index");
+        if (this.findCommit(input.index) !== undefined) fail(409, "duplicate_commit");
+        return this.appendEvent(this.origin(), "ballot.trustee-commit", input);
+      })
+    );
+  }
+
+  trusteeShares(token: string | null, input: unknown): Promise<RoomResult<EntryResponse>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        const manifest = this.manifest();
+        const trusteeIndex = this.authorize(token, "trustee");
+        const phase = this.phase();
+        if (
+          phase !== "setup" ||
+          this.countKind("ballot.trustee-commit") !== manifest.trustees.n ||
+          this.countKind("ballot.credentials") > 0
+        ) {
+          fail(409, "state_conflict");
+        }
+        verifyShareBody(input, manifest, trusteeIndex);
+        if (this.findIndexed("ballot.trustee-shares", trusteeIndex) !== undefined) {
+          fail(409, "duplicate_shares");
+        }
+        return this.appendEvent(this.origin(), "ballot.trustee-shares", input);
+      })
+    );
+  }
+
+  credentials(token: string | null, input: unknown): Promise<RoomResult<EntryResponse>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        const manifest = this.manifest();
+        this.authorize(token, "credential");
+        if (
+          this.phase() !== "setup" ||
+          this.countKind("ballot.trustee-shares") !== manifest.trustees.n
+        ) {
+          fail(409, "state_conflict");
+        }
+        const body = exactBody(input, ["chunk", "of", "keys"], "invalid_credentials");
+        if (
+          !integer(body.chunk) ||
+          !integer(body.of, 1) ||
+          body.of > manifest.voters ||
+          !Array.isArray(body.keys) ||
+          body.keys.length < 1 ||
+          body.keys.length > this.credentialChunkLimit() ||
+          body.keys.some((key) => typeof key !== "string" || !CREDENTIAL_PATTERN.test(key))
+        ) {
+          fail(422, "invalid_credentials");
+        }
+        const chunks = this.entries("ballot.credentials");
+        const expectedChunk = chunks.length;
+        const previousOf =
+          chunks.length === 0
+            ? undefined
+            : (parseJson<{ of: number }>(chunks[0]?.body ?? "{}").of as number);
+        if (
+          body.chunk !== expectedChunk ||
+          (previousOf !== undefined && body.of !== previousOf) ||
+          body.chunk >= body.of
+        ) {
+          fail(409, "credential_chunk_order");
+        }
+        const keys = body.keys as string[];
+        for (let index = 1; index < keys.length; index += 1) {
+          if ((keys[index - 1] ?? "") >= (keys[index] ?? "")) {
+            fail(422, "invalid_credentials");
+          }
+        }
+        const previousKey = this.lastCredentialKey();
+        if (previousKey !== undefined && previousKey >= (keys[0] ?? "")) {
+          fail(422, "invalid_credentials");
+        }
+        const currentCount = this.countCredentials();
+        const nextCount = currentCount + keys.length;
+        if (nextCount > manifest.voters) fail(422, "invalid_credentials");
+        const finalChunk = body.chunk === body.of - 1;
+        if (
+          (finalChunk && nextCount !== manifest.voters) ||
+          (!finalChunk && nextCount >= manifest.voters)
+        ) {
+          fail(409, "credentials_incomplete");
+        }
+        const allKeys = [...this.credentialKeys(), ...keys];
+        if (finalChunk && !validateCredentialKeys(allKeys, manifest.voters)) {
+          fail(422, "invalid_credentials");
+        }
+        return this.appendEvent(this.origin(), "ballot.credentials", input, {}, () => {
+          for (const key of keys) {
+            this.ctx.storage.sql.exec(
+              "INSERT INTO credentials (key, chunk) VALUES (?, ?)",
+              key,
+              body.chunk as number
+            );
+          }
+        });
+      })
+    );
+  }
+
+  open(token: string | null, input: unknown): Promise<RoomResult<EntryResponse>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        const manifest = this.manifest();
+        this.authorize(token, "organizer");
+        const body = exactBody(input, ["election"]);
+        if (body.election !== manifest.id) fail(400, "election_mismatch");
+        if (
+          this.phase() !== "setup" ||
+          this.countKind("ballot.trustee-commit") !== manifest.trustees.n ||
+          this.countKind("ballot.trustee-shares") !== manifest.trustees.n ||
+          this.countCredentials() !== manifest.voters ||
+          this.countKind("ballot.credentials") === 0
+        ) {
+          fail(409, "state_conflict");
+        }
+        const chunks = this.entries("ballot.credentials");
+        const expectedChunks = parseJson<{ of: number }>(chunks[0]?.body ?? "{}").of;
+        if (chunks.length !== expectedChunks) fail(409, "credentials_incomplete");
+        const timestamp = this.now();
+        if (timestamp < manifest.opens) fail(409, "election_not_open");
+        this.setMeta("phase", "opening");
+        try {
+          return await this.appendEvent(
+            this.origin(),
+            "ballot.open",
+            { election: manifest.id },
+            { timestamp },
+            () => this.setMeta("phase", "open")
+          );
+        } catch (error) {
+          this.setMeta("phase", "setup");
+          throw error;
+        }
+      })
+    );
+  }
+
+  cast(input: unknown, rawBody: Uint8Array, ip: string): Promise<RoomResult<CastResponse>> {
+    const credential =
+      isRecord(input) && typeof input.credential === "string" ? input.credential : "";
+    const operation = this.withCredentialLock(credential, () =>
+      this.processCast(input, rawBody, ip)
+    );
+    this.inFlightCasts.add(operation);
+    return operation
+      .then(
+        (value) => resultOf(value),
+        (error: unknown) => failedResult<CastResponse>(error)
+      )
+      .finally(() => this.inFlightCasts.delete(operation));
+  }
+
+  close(token: string | null, input: unknown): Promise<RoomResult<EntryResponse>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        const manifest = this.manifest();
+        this.authorize(token, "organizer");
+        if (!isRecord(input)) fail(400, "invalid_body");
+        const keys = Object.keys(input).sort().join(",");
+        if (keys !== "election" && keys !== "election,force") fail(400, "invalid_body");
+        if (input.election !== manifest.id) fail(400, "election_mismatch");
+        if (input.force !== undefined && typeof input.force !== "boolean") {
+          fail(400, "invalid_body");
+        }
+        const phase = this.phase();
+        if (phase !== "open") fail(409, "state_conflict");
+        const timestamp = this.now();
+        const force = input.force === true;
+        if (!force && timestamp < manifest.closes) fail(409, "election_not_closed");
+        if (force && timestamp < manifest.opens) fail(409, "election_not_open");
+        this.setMeta("phase", "closing");
+        try {
+          await this.waitForCasts();
+          return await this.appendEvent(
+            this.origin(),
+            "ballot.close",
+            { election: manifest.id },
+            { timestamp },
+            () => this.setMeta("phase", "closed")
+          );
+        } catch (error) {
+          this.setMeta("phase", "open");
+          throw error;
+        }
+      })
+    );
+  }
+
+  partialDecrypt(token: string | null, input: unknown): Promise<RoomResult<EntryResponse>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        const manifest = this.manifest();
+        const trusteeIndex = this.authorize(token, "trustee");
+        if (this.phase() === "complete") fail(409, "result_exists");
+        if (this.phase() !== "closed") fail(409, "state_conflict");
+        const partialCount = this.countKind("ballot.partial-decrypt");
+        if (partialCount >= manifest.trustees.k) {
+          await this.appendResultIfReady();
+          fail(409, "result_exists");
+        }
+        if (this.findIndexed("ballot.partial-decrypt", trusteeIndex) !== undefined) {
+          fail(409, "duplicate_partial");
+        }
+        const body = verifyPartialShape(input, manifest, trusteeIndex);
+        const commits = this.trusteeCommits();
+        const key = jointElectionKey(commits);
+        const digest = manifestHash(manifest);
+        const aggregate = aggregateLastBallots(manifest, this.ballots());
+        const verificationKey = trusteeVerificationKey(commits, trusteeIndex);
+        let cursor = 0;
+        for (const question of manifest.questions) {
+          for (const option of question.options) {
+            const item = aggregate.values.get(question.id)?.get(option.id);
+            const partial = body.decryptions[cursor];
+            if (
+              item === undefined ||
+              partial === undefined ||
+              verifyPartialDecryption(
+                digest,
+                key,
+                trusteeIndex,
+                verificationKey,
+                question.id,
+                option.id,
+                item.A,
+                partial
+              ) === null
+            ) {
+              fail(422, "invalid_partial");
+            }
+            cursor += 1;
+          }
+        }
+        const response = await this.appendEvent(this.origin(), "ballot.partial-decrypt", input);
+        if (this.countKind("ballot.partial-decrypt") >= manifest.trustees.k) {
+          await this.appendResultIfReady();
+        }
+        return response;
+      })
+    );
+  }
+
+  election(): Promise<RoomResult<ElectionSummary>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        const manifest = this.manifest();
+        const { receipt } = await this.latestLog();
+        return {
+          manifest,
+          status: this.phase(),
+          counts: this.counts(),
+          checkpoint: receipt.checkpoint,
+          origin: this.origin(),
+          verifierKey: await this.env.PROOF.verifierKey(this.origin())
+        };
+      })
+    );
+  }
+
+  board(from: number, limit: number): Promise<RoomResult<BoardEntry[]>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        this.manifest();
+        if (!integer(from) || !integer(limit, 1) || limit > 200) fail(400, "invalid_pagination");
+        await this.waitForCasts();
+        return this.ctx.storage.sql
+          .exec<EntryRow>(
+            "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries WHERE idx >= ? ORDER BY idx LIMIT ?",
+            from,
+            limit
+          )
+          .toArray()
+          .map((row) => ({
+            index: row.idx,
+            kind: row.kind,
+            t: decodeEntry(asBytes(row.entry)).t,
+            body: parseJson(row.body)
+          }));
+      })
+    );
+  }
+
+  exportBundle(): Promise<
+    RoomResult<{
+      v: 1;
+      origin: string;
+      checkpoint: string;
+      entries: Array<{ index: number; entry: string; body: unknown }>;
+    }>
+  > {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        this.manifest();
+        const { rows, receipt } = await this.latestLog();
+        return {
+          v: 1,
+          origin: this.origin(),
+          checkpoint: receipt.checkpoint,
+          entries: rows.map((row) => ({
+            index: row.idx,
+            entry: encodeBase64(asBytes(row.entry)),
+            body: parseJson(row.body)
+          }))
+        };
+      })
+    );
+  }
+
+  ballot(tracker: string): Promise<RoomResult<{ index: number; receipt: Receipt }>> {
+    return this.execute(() => {
+      this.manifest();
+      const row = this.ctx.storage.sql
+        .exec<EntryRow>(
+          "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries WHERE kind = 'ballot.cast' AND tracker = ?",
+          tracker
+        )
+        .toArray()[0];
+      if (row === undefined) fail(404, "not_found");
+      return { index: row.idx, receipt: parseJson<Receipt>(row.receipt) };
+    });
+  }
+
+  lastTracker(credential: string): Promise<RoomResult<{ lastTracker: string }>> {
+    return this.execute(() => {
+      this.manifest();
+      if (!CREDENTIAL_PATTERN.test(credential)) fail(404, "not_found");
+      const row = this.ctx.storage.sql
+        .exec<LastCastRow>(
+          "SELECT idx, tracker, raw_body, receipt FROM entries WHERE kind = 'ballot.cast' AND credential = ? ORDER BY idx DESC LIMIT 1",
+          credential
+        )
+        .toArray()[0];
+      return {
+        lastTracker: row === undefined ? "" : this.trackerDigestFromRaw(asBytes(row.raw_body))
+      };
+    });
+  }
+
+  aggregates(): Promise<RoomResult<AggregateItem[]>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        const manifest = this.manifest();
+        if (this.phase() !== "closed" && this.phase() !== "complete") {
+          fail(409, "state_conflict");
+        }
+        const aggregate = aggregateLastBallots(manifest, this.ballots());
+        const items: AggregateItem[] = [];
+        for (const question of manifest.questions) {
+          for (const option of question.options) {
+            const value = aggregate.values.get(question.id)?.get(option.id);
+            if (value === undefined) fail(500, "internal_error");
+            items.push({
+              q: question.id,
+              o: option.id,
+              A: encodeElementHex(value.A),
+              B: encodeElementHex(value.B)
+            });
+          }
+        }
+        return items;
+      })
+    );
+  }
+
+  private execute<T>(operation: () => T | Promise<T>): Promise<RoomResult<T>> {
+    return Promise.resolve()
+      .then(operation)
+      .then(
+        (value) => resultOf(value),
+        (error: unknown) => failedResult<T>(error)
+      );
+  }
+
+  private withTransition<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.transitionQueue.then(operation, operation);
+    this.transitionQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  private withCredentialLock<T>(credential: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.credentialQueues.get(credential) ?? Promise.resolve();
+    const next = previous.then(operation, operation);
+    this.credentialQueues.set(credential, next);
+    void next.then(
+      () => {
+        if (this.credentialQueues.get(credential) === next)
+          this.credentialQueues.delete(credential);
+      },
+      () => {
+        if (this.credentialQueues.get(credential) === next)
+          this.credentialQueues.delete(credential);
+      }
+    );
+    return next;
+  }
+
+  private async processCast(
+    input: unknown,
+    rawBody: Uint8Array,
+    ip: string
+  ): Promise<CastResponse> {
+    const manifest = this.manifest();
+    if (this.phase() !== "open") fail(409, "state_conflict");
+    if (!isRecord(input) || typeof input.credential !== "string") fail(422, "invalid_ballot");
+    const credential = input.credential;
+    if (!CREDENTIAL_PATTERN.test(credential)) fail(422, "invalid_ballot");
+    if (!this.hasCredential(credential)) fail(422, "unknown_credential");
+    const timestamp = this.now();
+    if (timestamp < manifest.opens || timestamp >= manifest.closes) {
+      fail(409, "outside_voting_window");
+    }
+    let tracker: string;
+    try {
+      tracker = ballotTracker(input as unknown as Ballot);
+    } catch {
+      fail(422, "invalid_ballot");
+    }
+    const latest = this.latestCast(credential);
+    const prior = this.findTracker(tracker);
+    if (prior !== undefined) {
+      if (latest?.idx === prior.idx) {
+        if (equalBytes(rawBody, asBytes(prior.raw_body))) {
+          return {
+            index: prior.idx,
+            tracker,
+            receipt: parseJson<Receipt>(prior.receipt),
+            checkpoint: parseJson<Receipt>(prior.receipt).checkpoint
+          };
+        }
+        fail(409, "duplicate");
+      }
+      fail(409, "stale_prev");
+    }
+    const expectedPrev =
+      latest === undefined ? "" : this.trackerDigestFromRaw(asBytes(latest.raw_body));
+    this.enforceRateLimit(credential, ip, timestamp);
+    const commits = this.trusteeCommits();
+    if (!verifyBallot(manifest, jointElectionKey(commits), input, new Set(this.credentialKeys()))) {
+      fail(422, "invalid_ballot");
+    }
+    if (input.prev !== expectedPrev) fail(409, "stale_prev");
+    const response = await this.appendEvent(this.origin(), "ballot.cast", input, {
+      timestamp,
+      credential,
+      tracker,
+      rawBody
+    });
+    return { ...response, tracker, checkpoint: response.receipt.checkpoint };
+  }
+
+  private async appendResultIfReady(): Promise<void> {
+    const manifest = this.manifest();
+    if (this.countKind("ballot.partial-decrypt") < manifest.trustees.k) return;
+    const aggregate = aggregateLastBallots(manifest, this.ballots());
+    const selected = this.entries("ballot.partial-decrypt")
+      .map((row) => ({ row, body: parseJson<PartialDecryptionBody>(row.body) }))
+      .sort((left, right) => left.body.index - right.body.index)
+      .slice(0, manifest.trustees.k);
+    const trustees = selected.map(({ body }) => body.index);
+    const partials = new Map<
+      string,
+      Map<string, Map<number, ReturnType<typeof decodeElementHex>>>
+    >();
+    for (const question of manifest.questions) {
+      const row = new Map<string, Map<number, ReturnType<typeof decodeElementHex>>>();
+      for (const option of question.options) row.set(option.id, new Map());
+      partials.set(question.id, row);
+    }
+    for (const { body } of selected) {
+      for (const item of body.decryptions) {
+        partials.get(item.q)?.get(item.o)?.set(body.index, decodeElementHex(item.D));
+      }
+    }
+    const totals = new Map<string, Map<string, number>>();
+    for (const question of manifest.questions) {
+      const row = new Map<string, number>();
+      const aggregateQuestion = aggregate.values.get(question.id);
+      const partialQuestion = partials.get(question.id);
+      if (aggregateQuestion === undefined || partialQuestion === undefined) {
+        fail(500, "tally_failed");
+      }
+      for (const option of question.options) {
+        const item = aggregateQuestion.get(option.id);
+        const optionPartials = partialQuestion.get(option.id);
+        if (item === undefined || optionPartials === undefined) fail(500, "tally_failed");
+        const recovered = recoverOptionTally(item.B, optionPartials, trustees, aggregate.counted);
+        if (recovered === null) fail(500, "tally_failed");
+        row.set(option.id, recovered);
+      }
+      totals.set(question.id, row);
+    }
+    const result = {
+      counted: aggregate.counted,
+      totals: Object.fromEntries(
+        [...totals].map(([questionId, row]) => [questionId, Object.fromEntries(row)])
+      ),
+      trustees
+    };
+    if (verifyResultTotals(aggregate, manifest, partials, result) === null) {
+      fail(500, "tally_failed");
+    }
+    await this.appendEvent(this.origin(), "ballot.result", result, {}, () =>
+      this.setMeta("phase", "complete")
+    );
+  }
+
+  private async appendEvent(
+    origin: string,
+    kind: string,
+    body: unknown,
+    options: {
+      timestamp?: number;
+      credential?: string;
+      tracker?: string;
+      rawBody?: Uint8Array;
+    } = {},
+    onSave?: (receipt: Receipt) => void
+  ): Promise<EntryResponse> {
+    const bodyBytes = jcsBytes(body);
+    if (bodyBytes.length >= MAX_BODY_BYTES) fail(413, "body_too_large");
+    const timestamp = options.timestamp ?? this.now();
+    const commitment = encodeHex(sha256(bodyBytes));
+    const entryBytes = encodeEntry({ v: 1, kind, t: timestamp, c: commitment });
+    if (entryBytes.length >= MAX_BODY_BYTES) fail(413, "body_too_large");
+    const [receipt] = await this.env.PROOF.append(origin, [entryBytes]);
+    if (
+      receipt === undefined ||
+      receipt.origin !== origin ||
+      receipt.index < 0 ||
+      !equalBytes(decodeBase64(receipt.entry), entryBytes)
+    ) {
+      fail(500, "proof_core_error");
+    }
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO entries (idx, kind, entry, body, receipt, credential, tracker, raw_body)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        receipt.index,
+        kind,
+        entryBytes,
+        jcs(body),
+        JSON.stringify(receipt),
+        options.credential ?? null,
+        options.tracker ?? null,
+        options.rawBody ?? null
+      );
+      onSave?.(receipt);
+    });
+    return { index: receipt.index, receipt };
+  }
+
+  private validateTokenDigests(tokens: TokenDigest[], trustees: number): void {
+    if (!Array.isArray(tokens) || tokens.length !== trustees + 2) fail(400, "invalid_tokens");
+    const seen = new Set<string>();
+    for (const token of tokens) {
+      if (
+        !isRecord(token) ||
+        !["organizer", "trustee", "credential"].includes(token.role) ||
+        !integer(token.index) ||
+        typeof token.digest !== "string" ||
+        !CREDENTIAL_PATTERN.test(token.digest)
+      ) {
+        fail(400, "invalid_tokens");
+      }
+      const key = `${token.role}:${token.index}`;
+      if (seen.has(key)) fail(400, "invalid_tokens");
+      seen.add(key);
+    }
+    if (
+      !seen.has("organizer:0") ||
+      !seen.has("credential:0") ||
+      Array.from({ length: trustees }, (_, index) => seen.has(`trustee:${index + 1}`)).some(
+        (present) => !present
+      )
+    ) {
+      fail(400, "invalid_tokens");
+    }
+  }
+
+  private authorize(token: string | null, role: TokenRole): number {
+    const normalized = token !== null && TOKEN_PATTERN.test(token) ? token : "";
+    const digest = sha256(textEncoder.encode(normalized));
+    const rows = this.ctx.storage.sql
+      .exec<TokenRow>("SELECT role, idx, digest FROM tokens ORDER BY role, idx")
+      .toArray();
+    let authorizedIndex: number | undefined;
+    for (const row of rows) {
+      const matches = equalBytes(digest, asBytes(row.digest));
+      if (matches && row.role === role) authorizedIndex = row.idx;
+    }
+    if (authorizedIndex === undefined) fail(401, "unauthorized");
+    return authorizedIndex;
+  }
+
+  private enforceRateLimit(credential: string, ip: string, timestamp: number): void {
+    const ipKey = encodeHex(sha256(textEncoder.encode(ip || "unknown")));
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DELETE FROM rate_events WHERE created_at < ?", timestamp - 59);
+      const credentialCount =
+        this.ctx.storage.sql
+          .exec<CountRow>(
+            "SELECT COUNT(*) AS count FROM rate_events WHERE scope = 'credential' AND key = ? AND created_at >= ?",
+            credential,
+            timestamp - 59
+          )
+          .toArray()[0]?.count ?? 0;
+      const ipCount =
+        this.ctx.storage.sql
+          .exec<CountRow>(
+            "SELECT COUNT(*) AS count FROM rate_events WHERE scope = 'ip' AND key = ? AND created_at >= ?",
+            ipKey,
+            timestamp - 59
+          )
+          .toArray()[0]?.count ?? 0;
+      if (credentialCount >= 30 || ipCount >= 120) fail(429, "rate_limited");
+      this.ctx.storage.sql.exec(
+        "INSERT INTO rate_events (scope, key, created_at) VALUES ('credential', ?, ?), ('ip', ?, ?)",
+        credential,
+        timestamp,
+        ipKey,
+        timestamp
+      );
+    });
+  }
+
+  private async waitForCasts(): Promise<void> {
+    while (this.inFlightCasts.size > 0) {
+      await Promise.allSettled([...this.inFlightCasts]);
+    }
+  }
+
+  private async latestLog(): Promise<{ rows: EntryRow[]; receipt: Receipt }> {
+    while (true) {
+      await this.waitForCasts();
+      const rows = this.entries();
+      const last = rows.at(-1);
+      if (last === undefined) fail(500, "internal_error");
+      const receipt = await this.env.PROOF.receipt(this.origin(), last.idx);
+      const size = parseCheckpoint(receipt.checkpoint).size;
+      if (size === BigInt(rows.length) && rows.every((row, index) => row.idx === index)) {
+        return { rows, receipt };
+      }
+      if (size < BigInt(rows.length)) fail(500, "log_size_mismatch");
+      await this.waitForCasts();
+      if (this.entries().length === rows.length) fail(500, "log_size_mismatch");
+    }
+  }
+
+  private manifest(): BallotManifest {
+    const value = this.metaValue("manifest");
+    if (value === undefined) fail(404, "not_found");
+    return parseJson<BallotManifest>(value);
+  }
+
+  private phase(): string {
+    return this.metaValue("phase") ?? "setup";
+  }
+
+  private origin(): string {
+    const value = this.metaValue("origin");
+    if (value === undefined) fail(404, "not_found");
+    return value;
+  }
+
+  private now(): number {
+    if (this.env.ENVIRONMENT === "test" && this.env.TEST_NOW !== undefined) {
+      const value = Number(this.env.TEST_NOW);
+      if (Number.isSafeInteger(value) && value >= 0) return value;
+      fail(500, "invalid_test_clock");
+    }
+    return Math.floor(Date.now() / 1000);
+  }
+
+  private credentialChunkLimit(): number {
+    if (this.env.ENVIRONMENT !== "test" || this.env.TEST_CREDENTIAL_CHUNK_LIMIT === undefined) {
+      return MAX_CREDENTIAL_CHUNK;
+    }
+    const limit = Number(this.env.TEST_CREDENTIAL_CHUNK_LIMIT);
+    return Number.isSafeInteger(limit) && limit > 0
+      ? Math.min(limit, MAX_CREDENTIAL_CHUNK)
+      : MAX_CREDENTIAL_CHUNK;
+  }
+
+  private metaValue(key: string): string | undefined {
+    return this.ctx.storage.sql
+      .exec<MetaRow>("SELECT value FROM meta WHERE key = ?", key)
+      .toArray()[0]?.value;
+  }
+
+  private setMeta(key: string, value: string): void {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      key,
+      value
+    );
+  }
+
+  private countKind(kind: string): number {
+    return (
+      this.ctx.storage.sql
+        .exec<CountRow>("SELECT COUNT(*) AS count FROM entries WHERE kind = ?", kind)
+        .toArray()[0]?.count ?? 0
+    );
+  }
+
+  private countCredentials(): number {
+    return (
+      this.ctx.storage.sql.exec<CountRow>("SELECT COUNT(*) AS count FROM credentials").toArray()[0]
+        ?.count ?? 0
+    );
+  }
+
+  private counts(): RoomCounts {
+    return {
+      trusteeCommits: this.countKind("ballot.trustee-commit"),
+      trusteeShares: this.countKind("ballot.trustee-shares"),
+      credentialChunks: this.countKind("ballot.credentials"),
+      credentials: this.countCredentials(),
+      casts: this.countKind("ballot.cast"),
+      partialDecryptions: this.countKind("ballot.partial-decrypt")
+    };
+  }
+
+  private entries(kind?: string): EntryRow[] {
+    if (kind === undefined) {
+      return this.ctx.storage.sql
+        .exec<EntryRow>(
+          "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries ORDER BY idx"
+        )
+        .toArray();
+    }
+    return this.ctx.storage.sql
+      .exec<EntryRow>(
+        "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries WHERE kind = ? ORDER BY idx",
+        kind
+      )
+      .toArray();
+  }
+
+  private lastEntry(): EntryRow | undefined {
+    return this.ctx.storage.sql
+      .exec<EntryRow>(
+        "SELECT idx, kind, entry, body, receipt, credential, tracker, raw_body FROM entries ORDER BY idx DESC LIMIT 1"
+      )
+      .toArray()[0];
+  }
+
+  private findCommit(index: number): EntryRow | undefined {
+    return this.entries("ballot.trustee-commit").find(
+      (row) => parseJson<{ index: number }>(row.body).index === index
+    );
+  }
+
+  private findIndexed(kind: string, index: number): EntryRow | undefined {
+    return this.entries(kind).find((row) => parseJson<{ index: number }>(row.body).index === index);
+  }
+
+  private credentialKeys(): string[] {
+    return this.ctx.storage.sql
+      .exec<{ [key: string]: SqlValue; key: string }>("SELECT key FROM credentials ORDER BY seq")
+      .toArray()
+      .map((row) => row.key);
+  }
+
+  private lastCredentialKey(): string | undefined {
+    return this.ctx.storage.sql
+      .exec<{ [key: string]: SqlValue; key: string }>(
+        "SELECT key FROM credentials ORDER BY seq DESC LIMIT 1"
+      )
+      .toArray()[0]?.key;
+  }
+
+  private hasCredential(key: string): boolean {
+    return (
+      this.ctx.storage.sql
+        .exec<{ [key: string]: SqlValue; key: string }>(
+          "SELECT key FROM credentials WHERE key = ? LIMIT 1",
+          key
+        )
+        .toArray().length > 0
+    );
+  }
+
+  private trackerDigestFromRaw(rawBody: Uint8Array): string {
+    try {
+      const ballot = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(rawBody)
+      ) as Ballot;
+      return ballotTrackerDigest(ballot);
+    } catch {
+      fail(500, "invalid_stored_ballot");
+    }
+  }
+
+  private trusteeCommits(): TrusteeCommit[] {
+    return this.entries("ballot.trustee-commit")
+      .map((row) => parseJson<TrusteeCommit>(row.body))
+      .sort((left, right) => left.index - right.index);
+  }
+
+  private ballots(): Ballot[] {
+    return this.entries("ballot.cast").map((row) => parseJson<Ballot>(row.body));
+  }
+
+  private latestCast(credential: string): LastCastRow | undefined {
+    return this.ctx.storage.sql
+      .exec<LastCastRow>(
+        "SELECT idx, tracker, raw_body, receipt FROM entries WHERE kind = 'ballot.cast' AND credential = ? ORDER BY idx DESC LIMIT 1",
+        credential
+      )
+      .toArray()[0];
+  }
+
+  private findTracker(tracker: string): TrackerRow | undefined {
+    return this.ctx.storage.sql
+      .exec<TrackerRow>(
+        "SELECT idx, credential, raw_body, receipt FROM entries WHERE kind = 'ballot.cast' AND tracker = ? LIMIT 1",
+        tracker
+      )
+      .toArray()[0];
+  }
+}
