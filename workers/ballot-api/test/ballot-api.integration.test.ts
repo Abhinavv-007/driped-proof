@@ -369,6 +369,13 @@ describe("ballot-api HTTP Worker", () => {
     const prematureCast = await post("/v1/elections/election-2026/cast", fixture.ballots[0]);
     expectError(prematureCast, 409, "state_conflict");
 
+    const interruptedOpen = await request("/v1/elections/election-2026/open", {
+      method: "POST",
+      body: { election: fixture.manifest.id },
+      token: tokens.organizerToken,
+      headers: { "x-test-proof-fault": "publish-then-throw" }
+    });
+    expectError(interruptedOpen, 503, "log_unavailable");
     const opened = await post(
       "/v1/elections/election-2026/open",
       { election: fixture.manifest.id },
@@ -500,6 +507,15 @@ describe("ballot-api HTTP Worker", () => {
 
     const beforeClose = await request("/v1/elections/election-2026/aggregates");
     expectError(beforeClose, 409, "state_conflict");
+    const interruptedClose = await request("/v1/elections/election-2026/close", {
+      method: "POST",
+      body: { election: fixture.manifest.id, force: true },
+      token: tokens.organizerToken,
+      headers: { "x-test-proof-fault": "publish-then-throw" }
+    });
+    expectError(interruptedClose, 503, "log_unavailable");
+    const castWhileClosing = await post("/v1/elections/election-2026/cast", firstBallot);
+    expectError(castWhileClosing, 409, "state_conflict");
     const closed = await closeElection(fixture, tokens);
     expect(closed.response.status).toBe(200);
     const afterClose = await post("/v1/elections/election-2026/cast", firstBallot);

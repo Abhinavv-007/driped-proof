@@ -525,13 +525,23 @@ export class ElectionRoom extends DurableObject<Env> {
     );
   }
 
-  open(token: string | null, input: unknown): Promise<RoomResult<EntryResponse>> {
+  open(
+    token: string | null,
+    input: unknown,
+    throwAfterPublish = false
+  ): Promise<RoomResult<EntryResponse>> {
     return this.execute(() =>
       this.withTransition(async () => {
         const manifest = this.manifest();
         this.authorize(token, "organizer");
         const body = exactBody(input, ["election"]);
         if (body.election !== manifest.id) fail(400, "election_mismatch");
+        if (this.phase() === "open") {
+          const existing = this.entries("ballot.open").at(-1);
+          if (existing !== undefined) {
+            return { index: existing.idx, receipt: parseJson<Receipt>(existing.receipt) };
+          }
+        }
         if (
           this.phase() !== "setup" ||
           this.countKind("ballot.trustee-commit") !== manifest.trustees.n ||
@@ -546,19 +556,13 @@ export class ElectionRoom extends DurableObject<Env> {
         if (chunks.length !== expectedChunks) fail(409, "credentials_incomplete");
         const timestamp = this.now();
         if (timestamp < manifest.opens) fail(409, "election_not_open");
-        this.setMeta("phase", "opening");
-        try {
-          return await this.appendEvent(
-            this.origin(),
-            "ballot.open",
-            { election: manifest.id },
-            { timestamp },
-            () => this.setMeta("phase", "open")
-          );
-        } catch (error) {
-          this.setMeta("phase", "setup");
-          throw error;
-        }
+        return this.appendEvent(
+          this.origin(),
+          "ballot.open",
+          { election: manifest.id },
+          { timestamp, completePhase: "open", throwAfterPublish },
+          () => this.setMeta("phase", "opening")
+        );
       })
     );
   }
@@ -579,7 +583,11 @@ export class ElectionRoom extends DurableObject<Env> {
       .finally(() => this.inFlightCasts.delete(operation));
   }
 
-  close(token: string | null, input: unknown): Promise<RoomResult<EntryResponse>> {
+  close(
+    token: string | null,
+    input: unknown,
+    throwAfterPublish = false
+  ): Promise<RoomResult<EntryResponse>> {
     return this.execute(() =>
       this.withTransition(async () => {
         const manifest = this.manifest();
@@ -592,24 +600,38 @@ export class ElectionRoom extends DurableObject<Env> {
           fail(400, "invalid_body");
         }
         const phase = this.phase();
-        if (phase !== "open") fail(409, "state_conflict");
-        const timestamp = this.now();
+        if (phase === "closed") {
+          const existing = this.entries("ballot.close").at(-1);
+          if (existing !== undefined) {
+            return { index: existing.idx, receipt: parseJson<Receipt>(existing.receipt) };
+          }
+        }
+        if (phase !== "open" && phase !== "closing") fail(409, "state_conflict");
+        const timestamp =
+          phase === "closing" ? Number(this.metaValue("closing_timestamp")) : this.now();
+        if (!Number.isSafeInteger(timestamp) || timestamp < 0) fail(500, "invalid_close_time");
         const force = input.force === true;
         if (!force && timestamp < manifest.closes) fail(409, "election_not_closed");
         if (force && timestamp < manifest.opens) fail(409, "election_not_open");
-        this.setMeta("phase", "closing");
         try {
-          await this.waitForCasts();
           return await this.appendEvent(
             this.origin(),
             "ballot.close",
             { election: manifest.id },
-            { timestamp },
-            () => this.setMeta("phase", "closed")
+            {
+              timestamp,
+              completePhase: "closed",
+              throwAfterPublish,
+              beforePublish: this.waitForCasts.bind(this)
+            },
+            () => {
+              this.closingInProgress = true;
+              this.setMeta("phase", "closing");
+              this.setMeta("closing_timestamp", String(timestamp));
+            }
           );
-        } catch (error) {
-          this.setMeta("phase", "open");
-          throw error;
+        } finally {
+          this.closingInProgress = false;
         }
       })
     );
@@ -846,14 +868,9 @@ export class ElectionRoom extends DurableObject<Env> {
     const credential = input.credential;
     if (!CREDENTIAL_PATTERN.test(credential)) fail(422, "invalid_ballot");
     if (!this.hasCredential(credential)) fail(422, "unknown_credential");
-    if (timestamp < manifest.opens || timestamp >= manifest.closes) {
-      fail(409, "outside_voting_window");
-    }
-    let tracker: string;
-    try {
-      tracker = ballotTracker(input as unknown as Ballot);
-    } catch {
-      fail(422, "invalid_ballot");
+    if (this.phase() === "closing") {
+      if (!this.closingInProgress) await this.reconcilePending();
+      fail(409, "state_conflict");
     }
     return this.withCredentialLock(credential, async () => {
       await this.reconcilePending();

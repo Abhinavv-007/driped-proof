@@ -238,7 +238,15 @@ app.all("/v1/elections/:id/open", async (context) => {
   if (context.req.method !== "POST") return methodNotAllowed(context, "POST, OPTIONS");
   const { value } = await readPost(context);
   const room = context.env.ROOMS.get(context.env.ROOMS.idFromName(context.req.param("id")));
-  return roomResponse(context, await room.open(bearerToken(context.req.raw), value));
+  return roomResponse(
+    context,
+    await room.open(
+      bearerToken(context.req.raw),
+      value,
+      context.env.ENVIRONMENT === "test" &&
+        context.req.header("x-test-proof-fault") === "publish-then-throw"
+    )
+  );
 });
 
 app.all("/v1/elections/:id/cast", async (context) => {
@@ -261,7 +269,15 @@ app.all("/v1/elections/:id/close", async (context) => {
   if (context.req.method !== "POST") return methodNotAllowed(context, "POST, OPTIONS");
   const { value } = await readPost(context);
   const room = context.env.ROOMS.get(context.env.ROOMS.idFromName(context.req.param("id")));
-  return roomResponse(context, await room.close(bearerToken(context.req.raw), value));
+  return roomResponse(
+    context,
+    await room.close(
+      bearerToken(context.req.raw),
+      value,
+      context.env.ENVIRONMENT === "test" &&
+        context.req.header("x-test-proof-fault") === "publish-then-throw"
+    )
+  );
 });
 
 app.all("/v1/elections/:id/partial-decrypt", async (context) => {
