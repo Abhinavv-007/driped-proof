@@ -63,7 +63,15 @@ describe("shared ballot vectors", () => {
     const result = verifyElectionBundle(bundle, opts);
     expect(result).toMatchObject({ ok: true, errors: [] });
     expect(result.totals).toEqual(
-      Object.fromEntries([["__proto__", Object.fromEntries([["constructor", 1], ["other", 0]])]])
+      Object.fromEntries([
+        [
+          "__proto__",
+          Object.fromEntries([
+            ["constructor", 1],
+            ["other", 0]
+          ])
+        ]
+      ])
     );
   });
 

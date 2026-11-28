@@ -85,11 +85,7 @@
             "n": 3,
             "k": 2
           },
-          "trusteeNames": [
-            "trustee-1",
-            "trustee-2",
-            "trustee-3"
-          ],
+          "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
           "voters": 2,
           "clientBundleHash": "abababababababababababababababababababababababababababababababab"
         }
@@ -1439,10 +1435,7 @@
               "abstain": 0
             }
           },
-          "trustees": [
-            1,
-            2
-          ]
+          "trustees": [1, 2]
         }
       }
     ]
@@ -1532,11 +1525,7 @@
             "n": 3,
             "k": 2
           },
-          "trusteeNames": [
-            "trustee-1",
-            "trustee-2",
-            "trustee-3"
-          ],
+          "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
           "voters": 2,
           "clientBundleHash": "abababababababababababababababababababababababababababababababab"
         }
@@ -3102,10 +3091,7 @@
               "abstain": 0
             }
           },
-          "trustees": [
-            1,
-            2
-          ]
+          "trustees": [1, 2]
         }
       }
     ]
@@ -3147,11 +3133,7 @@
             "n": 3,
             "k": 2
           },
-          "trusteeNames": [
-            "trustee-1",
-            "trustee-2",
-            "trustee-3"
-          ],
+          "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
           "voters": 1,
           "clientBundleHash": "abababababababababababababababababababababababababababababababab"
         }
@@ -3297,9 +3279,7 @@
         "body": {
           "chunk": 0,
           "of": 1,
-          "keys": [
-            "b9d8e3bd235d76c92884a3e6f28ba6dfb76aff5983c0095dbeef78410f49b63e"
-          ]
+          "keys": ["b9d8e3bd235d76c92884a3e6f28ba6dfb76aff5983c0095dbeef78410f49b63e"]
         }
       },
       {
@@ -3524,10 +3504,7 @@
               "other": 0
             }
           },
-          "trustees": [
-            1,
-            2
-          ]
+          "trustees": [1, 2]
         }
       }
     ]
@@ -4094,11 +4071,7 @@
         "n": 3,
         "k": 2
       },
-      "trusteeNames": [
-        "trustee-1",
-        "trustee-2",
-        "trustee-3"
-      ],
+      "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
       "voters": 1,
       "clientBundleHash": "abababababababababababababababababababababababababababababababab"
     },
@@ -4667,11 +4640,7 @@
         "n": 3,
         "k": 2
       },
-      "trusteeNames": [
-        "trustee-1",
-        "trustee-2",
-        "trustee-3"
-      ],
+      "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
       "voters": 1,
       "clientBundleHash": "abababababababababababababababababababababababababababababababab"
     },
@@ -6785,11 +6754,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -8139,10 +8104,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -8236,11 +8198,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -9590,10 +9548,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -9687,11 +9642,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -11041,10 +10992,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -11138,11 +11086,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -12492,10 +12436,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -12589,11 +12530,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -13943,10 +13880,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -14040,11 +13974,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -15462,11 +15392,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -16816,10 +16742,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -16913,11 +16836,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -18267,10 +18186,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -18364,11 +18280,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -19718,10 +19630,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -20303,11 +20212,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 1,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -21657,10 +21562,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -21754,11 +21656,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -23109,10 +23007,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -23206,11 +23101,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -24560,10 +24451,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -24657,11 +24545,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -26011,10 +25895,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -26108,11 +25989,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -27462,10 +27339,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -27559,11 +27433,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -28913,10 +28783,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -29010,11 +28877,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -30359,10 +30222,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -30456,11 +30316,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -31810,10 +31666,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -31907,11 +31760,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -33261,10 +33110,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -33358,11 +33204,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -33508,9 +33350,7 @@
             "body": {
               "chunk": 0,
               "of": 1,
-              "keys": [
-                "2b4a145f2e87d9a2efcb24e036bee3fc06857a8113e76f4328abd76a4e543c61"
-              ]
+              "keys": ["2b4a145f2e87d9a2efcb24e036bee3fc06857a8113e76f4328abd76a4e543c61"]
             }
           },
           {
@@ -34711,10 +34551,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -34808,11 +34645,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -36162,10 +35995,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -36177,7 +36007,7 @@
       "bundle": {
         "v": 1,
         "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nx4BHftIGMlXsFS+NsiRga3xN8ByyCxiVv7YdQigX/AM=\n\n— log.example N49DvSMJB52dU1I1igtsn/uvEapI79yUBUC3eN6BtdO/rMT7N+0+nsf9der9wQNmPS4rjPZaB8vE4e32ESBjNqAQjAo=\n",
+        "checkpoint": "proof.driped.in/ballot/election-2026\n19\nX/PguQilrs3AzWRM+Lhy4/hdXnfvsq4EFRLXExLlZm4=\n\n— log.example N49DvbRsg86/jl1MChr/oQdwjPqOnBke5D+kxz6UGSGKTdkNPGZ+iocewZ0re9zeT2jvezIdN6lQWKw7zGliyBePBQk=\n",
         "entries": [
           {
             "index": 0,
@@ -36259,11 +36089,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -36424,958 +36250,6 @@
           },
           {
             "index": 9,
-            "entry": "eyJjIjoiNzMzNzIyYzRhNDQ1N2NlY2IxOWRjMTczNDgwNjBiNDQ0MzQ1YzIwZGQ2ZWNjOTM1N2I3YzM1MGIzN2IxNDE1OCIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
-            "body": {
-              "v": 1,
-              "election": "election-2026",
-              "credential": "2b4a145f2e87d9a2efcb24e036bee3fc06857a8113e76f4328abd76a4e543c61",
-              "prev": "f43d7d836cb642ddfba78bbc3d12046529b74f32e9d7a914a1fdde4fa9a65d55",
-              "answers": [
-                {
-                  "q": "mayor",
-                  "choices": [
-                    {
-                      "o": "alice",
-                      "alpha": "787ac5c4a9406d466c95479d74d250e75b38e42b5e2e30f43ad4c9941495d96c",
-                      "beta": "92e15e21e1705f6d4a64b5dc87f3f6153691daa5098ea0439295af736b377304",
-                      "proof": [
-                        {
-                          "c": "f85412d3b6ea5e3450a027af82983086037a1b073e94f54e833371a64aae3407",
-                          "u": "8ec7d13e96b0af2ed6efaaba42b22165e448473ec7926ef54d5abaa5b03d1206"
-                        },
-                        {
-                          "c": "988ce2338e0ddee667bc8b48aace64d7ff1bb87e5b6627adafcfb3919fdac80b",
-                          "u": "8b881cd4a3b0c37e9c4f506bb9e54199d41ab97162f1fa560cb624c95f357c0f"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "bob",
-                      "alpha": "185e468b8d8727a0a1150202a72722ee03ae327a03912e30f16a306a993e5c7e",
-                      "beta": "78fa9dae0f7767deaf653a8146d26933a7799b9ef1c4f81048e2544865539557",
-                      "proof": [
-                        {
-                          "c": "24eec356939ac5c3be3306e80f0b5be605dc9ea2132567b0b8ab4338e6722a04",
-                          "u": "61582fa6362d7f6d4edf73a57c2c77d831e2dccd0eeb8c1cfefd0beb80f6070f"
-                        },
-                        {
-                          "c": "34150b3fb7ad32e6644bf77758ac7224a5b0a815a1a5600e26e0182a00693700",
-                          "u": "5907bcbf19f9f73537be1d9b3f8fc1c3458d891db2d80222ef3b5f6b3b4afb07"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "carol",
-                      "alpha": "34836c6e34e70ecaa4ccaa3b8aca4037d2023e0a01a92ee285eb15b3fd0f9d2b",
-                      "beta": "b84303140f5fa5ec5518d80b5ac0fe9ea279e568529f19b8fd977ec0f4fd8658",
-                      "proof": [
-                        {
-                          "c": "f67b8757742ef0b574298de8a641f330d1aa9e9f3e052ad7564e5c5fcfa39e0f",
-                          "u": "9496089a631bb67b4ce34f1abf3a3aee88a33d903a8504403f1152c24d42560b"
-                        },
-                        {
-                          "c": "8e38898ba5f4f61c002636cbbfd14fc17f3afb6abcb60c096e0ce10b149aa00b",
-                          "u": "94bdc11dc1910be8b2f4c368cb004501abe68d60add481bb01ff7801e690c20b"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "b722faa2f538a2b605ae43d205c40294134cf13ae6d24d84135f4a5d798ca405",
-                      "u": "a69c7ff4db831e960407e9497d5f880e3af46325a8efc8673a0571068543520e"
-                    },
-                    {
-                      "c": "38a0156d7c45d02f8ee7a572190d596ebbe4e484f8a504b1ac391a9a8885b905",
-                      "u": "548575a1ad911c58d61d0536f0df35dacf622ff9f15994af12fb7fa0f6bca409"
-                    },
-                    {
-                      "c": "5afb47fcac1fb224ac60c5bc2add4b22057ba14f88f72db0da05588091029b0e",
-                      "u": "c69758adbbea248643f87f1d2de00f044d8a0be5b91da978321d70812324e804"
-                    }
-                  ]
-                },
-                {
-                  "q": "council",
-                  "choices": [
-                    {
-                      "o": "north",
-                      "alpha": "38a6e7750aef1bcc562eb7f83746df9bd39af809d20b1174d9e98865c21aa93d",
-                      "beta": "d425421f181194c8a439d145d2db7d229dd17a86090288cb0c4d2fc2022d7474",
-                      "proof": [
-                        {
-                          "c": "bbf4ef3f5c39deb61c8ce6ab9328552f116da593896d93567667991c2ce6e607",
-                          "u": "213d84e59623e460a9f53118eb292ad2af019faee162be7b53725ef2c4d6be07"
-                        },
-                        {
-                          "c": "dd2c56f983e5629d54fbee550d8094daaa9568f3f34cdb83cc05b6e1e3f09806",
-                          "u": "8ee8051c8ab28f868cafb60199a4ae6c3d0cbda1acf3a1290edfaeed40d89a0f"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "south",
-                      "alpha": "325f37a97144704fba6e4fe563a7d288dc007abe9284e1950a607f717ff02e50",
-                      "beta": "389ba15708d480aa84e3bedefc9e02ecf5da91f268611933a655c0f4a8cfa622",
-                      "proof": [
-                        {
-                          "c": "07c41ffb428a1cb9627522dd4a2ee1b63ec79673da23d3f3bbff605fb5447805",
-                          "u": "ee19f09d2689e219bffae3cf22355306d379d0c07c679ccf5d41d91bdc9b050f"
-                        },
-                        {
-                          "c": "01182401f4357bbd8b66779dc1a5c412d0dfc710b57abd66749b69e972a12104",
-                          "u": "355a7b7d4cca98aacabcde6f9b94c1a9d1e516faa752e0a11573d55766000901"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "east",
-                      "alpha": "56db4f959d206677de838d261955720685332e7b52e85af6fab787af25649c4e",
-                      "beta": "2a1345a7fe349b241b15d782fbc4ad3a55ad20c1b66397e0e6f43596d99a7d49",
-                      "proof": [
-                        {
-                          "c": "453feace95f964a42dfa397453684ca7293e08a6651382fb4e50f251422d7805",
-                          "u": "296f8b53f3a526573ba4d7b2517cccb2e9b60757550776071006f8f1bff4ce05"
-                        },
-                        {
-                          "c": "03a0acf37a7e8342b86de02080bd316330eaa303ead079b557aca6c8d9682c02",
-                          "u": "3f5390f822e735700ea906f072611b53cb4c1dc1de1e7382b4f0d7817b477d07"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "west",
-                      "alpha": "36d08b315a0f336bf37edc5ecfff4bbf41cd4817025e349a47e9f0a20bc71229",
-                      "beta": "ea2b7ca8e87e295f151eece2f4d6a4e217cc571aa8c352f78dd52984b9d38d0f",
-                      "proof": [
-                        {
-                          "c": "35c03ac6f342d637c8532bb7324e64a543f4e467836cbb6f7d1bad64bad21a0d",
-                          "u": "4640c5d9b80b0b27b8e4b32a87339b2418e35d8ec3e1fc32fa5319258096750c"
-                        },
-                        {
-                          "c": "154fcf1ddc657c24f2a465717f202ee1b39f67baab0a46d851e09370111e2503",
-                          "u": "fa64a8a73ae7ea4a51123b4152acc54f623d793d7b41f0a3e57d566434e26e0d"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "60653ee1f231cd5e4d6911f0c251fbd50f388471744342c6a835a04624797c0e",
-                      "u": "4165d97642c1bf8d6ca11fef8c058db7c33bb30eaee7d329d2c1bc820f5ad802"
-                    },
-                    {
-                      "c": "34312705ecbf4776458c926b5900871dc4943aaa68a643b55807a69c335e040c",
-                      "u": "b08357023774d451c866ce803e8933f35ea796d7a66a0cc96306cc24dcfd9601"
-                    },
-                    {
-                      "c": "600ad66b6b1b6fc12f245a335a3cd5f9b288cd33e717c626bc9b44e2fe5d450e",
-                      "u": "d3ab10d346e7d3b9e097f7c5dee570c8cce5dafde8a46c4210b17e0b4583e60e"
-                    }
-                  ]
-                },
-                {
-                  "q": "measure",
-                  "choices": [
-                    {
-                      "o": "yes",
-                      "alpha": "48675207007ea096abfae2bd075c8815e4c00a25531e220b17acd84c2da59411",
-                      "beta": "60d9a8bb8e2f72a481ef5d06db623476872a438349ad3dac0dd01d181e3b654f",
-                      "proof": [
-                        {
-                          "c": "7d3ce8bbdae8a17994a03adfe06e1ff6bbd7cbf03d25eb26e3c575ad26753d09",
-                          "u": "5be75118e129956c3919a68452650759cc864826dd57238ae593ef4c35f76701"
-                        },
-                        {
-                          "c": "26872c75d6a84f117274dcb08b858efcac81896e06eaca7adf58fbf749580108",
-                          "u": "47263bcc92d766bdd59c6177e376df25a4dfa6bf358725119462ea4155543b0e"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "no",
-                      "alpha": "36f2aae2b4b44f066dfa71d02d75500661b4fb0950f55b551d8c1e10c32ddb2b",
-                      "beta": "908c6b69f51749ad498600b880688972ec48f885dc275e94d86af45c1c763d1d",
-                      "proof": [
-                        {
-                          "c": "d917377714af26f93239be6bf14794f9d9972eb8257b0f5f4402177d0936de05",
-                          "u": "136de15f105c918498104e3ca9556c29b68a088887204a00c991cffe4f91aa0a"
-                        },
-                        {
-                          "c": "c05e15b6bbd004f789d357b290a739a6e44785f26acf9b2c9fb46a785c69ec0d",
-                          "u": "7b1b52ca698e40ba0e9dfeaad504a5e47c815070808cd5e5faecd8fd8c564b0e"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "abstain",
-                      "alpha": "8a6174b5f3211f8cd65fca39e0de7945120268919c41ae9e82489acb643c4c48",
-                      "beta": "34d419f337fc8a92c4ab34cb38b90f7815d38aabad5bfcab1181b82f5f247564",
-                      "proof": [
-                        {
-                          "c": "b8f04491b81e3c2faf9fa854a05a556c5345a376292495740684f8c281b25e0e",
-                          "u": "11da7d240ad7c57481a21bd084d4106deee9b3c4aa46221f489beced105ea30d"
-                        },
-                        {
-                          "c": "00c98e916d22f937ed63966e2c68cb628122df6786dd5c5763b5f3ec7bc45d03",
-                          "u": "984777104bd88e37e6d8d5385f41ff491a82dedba5df3621b0a3c6c79e7c030f"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "bf12462742c82eee8830bb0def7276dce70902744105958f4553dbe09a8fb20d",
-                      "u": "2c69dc8caf65456f116af42fdafe5a292a92f5807c5d554f154d94be03af630f"
-                    },
-                    {
-                      "c": "83d3b13b4cca1721897acc9b92804d6e9e6567fdb2d75c5f2750c8d2df87500e",
-                      "u": "22b521d4d80863677411d752c13be41073a5f960c0f90dacc62425eaf00ab605"
-                    }
-                  ]
-                }
-              ],
-              "sig": "3adfbcb76566902dd8956bd74e1e7db86718662218e9eccc5b07fbd15d7c116c774a774a96d7a63237536e8ae1be7e183a6d9af9d624a0cf21c08a3065557300"
-            }
-          },
-          {
-            "index": 10,
-            "entry": "eyJjIjoiZjIzOTFiOTUzODE1Y2E1MjczNWRlZWExZWVmYTlhYWE5M2Q5OWIyYzdmZTI1Y2E1OGZlNjQ2ZDNmNDM1Y2VmNyIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
-            "body": {
-              "v": 1,
-              "election": "election-2026",
-              "credential": "d637193ad3aaff6a6ea13bc2176f789e2580dbc269cc4e126b8644b352b8ae6c",
-              "prev": "",
-              "answers": [
-                {
-                  "q": "mayor",
-                  "choices": [
-                    {
-                      "o": "alice",
-                      "alpha": "1ed2a32682be923b42b032bc1b4063f956bca70e56533acc6d76761fa901bc35",
-                      "beta": "dae7fb5ff4ad49ec81f73182193d9f2d29b756353dc1b70e3d4b9d7f6294c74c",
-                      "proof": [
-                        {
-                          "c": "71bf974817115ed89a19a45a65742eaebe8a358f0988c4d0865e439c9a156601",
-                          "u": "329cf9f5a312a38dbf9c4c34e7f77515d142aa8e67fca675a5f5ec2743dbd007"
-                        },
-                        {
-                          "c": "1ac567010c7425ab6b23996ec8c0e680a2da6e847b0c8ce83fd112ffa987b20c",
-                          "u": "4acb384cadd9600799601f679025187c855b67f5ef7925f3f1b287f42f25b002"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "bob",
-                      "alpha": "34bcbff04fc37d8e66c6906a16d32ddb8de3c1cf3f14c304a96baaafbbc2b23a",
-                      "beta": "4ccd804b88f00fc9ee3e1f7d4e74277064af2c02a1fc33dce35ef75d8f953c4c",
-                      "proof": [
-                        {
-                          "c": "ba696a1db6c22bb9c91bcf031d215a59230b66f363e7952198f91693a6cff608",
-                          "u": "fe19c27c0b2a7a62bc4d5fb0e383899a0d929b7612aed608e8f00e28d71b3e0a"
-                        },
-                        {
-                          "c": "6295938c1a5d9c9a8830cdca8cd5214a5f411d94b19e5e991b1cdadf4956770f",
-                          "u": "8dff123698e1e9ba609c71accbb0156b72f6e61e69a9032c1cae81525d39180f"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "carol",
-                      "alpha": "668032bc6b3d4cf0ed20a40dc4027fd92f9f87c02ab6c7ebdb3911fa8e05850d",
-                      "beta": "e207d61c1de9486c0831fc2292f84ff3746e7d461dec34fec59b090024113036",
-                      "proof": [
-                        {
-                          "c": "0cb61bf203ddd8ea953f74a522db9348b811d099562174a8bd37122668ede705",
-                          "u": "2c72032b12378478ec0f8eb88e6c8365f0217e59100466b774057e8b800bd900"
-                        },
-                        {
-                          "c": "a36bb25b2a8f88752a189c70faa3a4784ec7210d7870fe8d6dc2f14e8a100604",
-                          "u": "6eca6c4f8fae606b41887e7a2c934b1232ba2c2ae169dd55d38504093f670304"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "2ccc6eea481c4edd80a3be8f95adaf59a661dc8978d8f316dfac9a50bc0bbb0d",
-                      "u": "f5781c3754421634f2be4ba6d8cb37a62ef7961165d00df1a10c207367171d03"
-                    },
-                    {
-                      "c": "0daa70f7e5d935f26efd66895e1dcb8b86661d981b6e6a0e919c720cbe83800e",
-                      "u": "9a036990922741182e298efa784387a8bf522940c13ab191a52ce7e9ff102a0d"
-                    },
-                    {
-                      "c": "ac3427972a08668e0aa6af3a2b3cc06d569bfff3127ae5e6767b324ba0f82a0a",
-                      "u": "3ed8c4acbec9ddef38b3b6993eced8fe991efcfe4d8814679da292cfd2232c03"
-                    }
-                  ]
-                },
-                {
-                  "q": "council",
-                  "choices": [
-                    {
-                      "o": "north",
-                      "alpha": "b292ad3b0983a978faa0bf26aced7adc6cb526b93eaa6710c20d2ddfd5407033",
-                      "beta": "0efd7a941c4e48f148d7c392e2cb0d1dc491839ac4be2251e06d3557dd64125b",
-                      "proof": [
-                        {
-                          "c": "a6ab178885c617eb7f52aad9143c128882ca3e4ab70d482a0f4cc7eb2451a506",
-                          "u": "13d6a1e64b1c4e9d9b6d7bd38d9cb96cabe17ee669cce102bbabb943efa08405"
-                        },
-                        {
-                          "c": "6bc72b808e762dc82650e51a6bcfb798f98e95ff5d3bce10ea7e417930fb3a08",
-                          "u": "144a6a3ef01dca6ccaff4365c7821a99ffe38d7039b1edb7049cd9e75d72a902"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "south",
-                      "alpha": "d6aa1f2a946e769499d7c0815157ebe5f944fca27133a27749d9ecefc748eb17",
-                      "beta": "2a823dbde1a7c9056708a85fe605341036bba410ab28ed74cffe5a37005d9c2b",
-                      "proof": [
-                        {
-                          "c": "9c8a4172f2b5497619be385a115327fd489f5b92f935f35774caa1e410b99f09",
-                          "u": "358a8d14fa8c1b5d814eb604166bf143e5c84a3852885a4dcffd0d6e07d92602"
-                        },
-                        {
-                          "c": "5ba15f46c939a69c11c6ca67fc5a5fd318c3c65b60afb4619289a8d3fbad0e09",
-                          "u": "9cec5593012bee671d1681324542fb3dbcd4018374b214e4d24b11e051208b0e"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "east",
-                      "alpha": "be0a3b9b7696da21cd4f7976687c565b14ef5974945a50e180936c6db8c33130",
-                      "beta": "e44f59dca312549f4d4ffd111b416b8c8e3e92af803d5e09ce10ee6f8a40f04b",
-                      "proof": [
-                        {
-                          "c": "1f47eb1e77c231e7f8b58c5b5a7ceea2b3c4c0d02748d94a45d0fbfa4de8980a",
-                          "u": "b63ad7dc882ccd110e973aa80234210be2df21fb6cbc9a5593c816795d55f60c"
-                        },
-                        {
-                          "c": "ee939cf4fb6c40d0a76e1688c13e9af60c72e3f19850ee4b3e5b4b55620af107",
-                          "u": "aa534bc012bf39ff72e3bef8bcf409e9126586a27a9048337738e48a55fe410c"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "west",
-                      "alpha": "e2be54100ac1a6da97e440649439f33937a8254838f1076974f34b67414e0748",
-                      "beta": "1805e67c07dc3eaa250407e5506de5d697a6ab390cfef43fab15f9bf2b7d1c6c",
-                      "proof": [
-                        {
-                          "c": "fa4f160a599ddcffa30e6ea0d52a34aab8df2047c18084e2dcb1ae4c6880b004",
-                          "u": "52fc537a83ac40adf9bf5a0c3831ca447ef061c79e069f0efdc2e8c123641d0a"
-                        },
-                        {
-                          "c": "3b017bfd224c1cada44937d72ae3267bd9d94f3d1a693b7d93545f106d6b0604",
-                          "u": "7ad38fe81be50d27daf994d683c6cdd9550561d25c33871197963f15d88e1600"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "578c2ef6e51ae4b824a3b023675be6eaccaa324dd2e8eb51dc6922b322e1b703",
-                      "u": "c51933367d327c7b3b37b6dc12404ea6f7c80e8376fc22c37e72eaad924eb40d"
-                    },
-                    {
-                      "c": "b9b4529838f5679e17cb317f0b4edff0a62bfb08ef6d46479e9bcce53fdfa902",
-                      "u": "7c516da7f5ce30fd9610b80b19e0e971dfc504c17c489e25490521d0eccfd808"
-                    },
-                    {
-                      "c": "b619933cf9e24e3338ae1fffdbe19f8c34d5949d316cfd96ba0c54e4cd5a7709",
-                      "u": "aa4ea99f8c42adfa1561a1cd7cdd7f991e389222e3f96908a088401cb60a830e"
-                    }
-                  ]
-                },
-                {
-                  "q": "measure",
-                  "choices": [
-                    {
-                      "o": "yes",
-                      "alpha": "d8b0cad48c807d4710f1c602f5d93ab357b93a55fbdd307cd0c3b6ae2dbdf02f",
-                      "beta": "aab52949227c6f0b7d6262d794754a9e435e69fbc9b051059bc473f441c4a056",
-                      "proof": [
-                        {
-                          "c": "104dfcd45f020e2af777e2695733911625fce7e8e81ffbd99e34bbc9f8d7ef09",
-                          "u": "e5d339c240aa9c058f4a0422ab73d3929c7088ca43fd2b93d851bafb6c06be06"
-                        },
-                        {
-                          "c": "f9b7714d12e33c5bf66a776b88e0c0746dbe2305d6069742b9e7111184e6370a",
-                          "u": "1267f6406327295cfe45c085cf31b36f2c6e1e54c2432bdb80cd819704bdc406"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "no",
-                      "alpha": "6a48d19a678ddb87313197fd9e7f24ef74e9837b8ba6695c5917c936ee074747",
-                      "beta": "665bf61c84f145c8151b87adb4f4a0d831819e111cdd3726161e14a519e6df17",
-                      "proof": [
-                        {
-                          "c": "9530aa00d6c12695a23c43098cac10b8df865e17833ec38ba864932ec082730c",
-                          "u": "6f3c903f2defd3807e4e4b1876dcb19485c11cc714852735a93927f792b8dc0e"
-                        },
-                        {
-                          "c": "891a11e27d4ef0f6929a3fb38c74911aa93912607cca8ce7f5d97e08877ed506",
-                          "u": "b8dfc8ef989058d6d77431e6bfcd9f06fdeac35dc5a562257029cdd6a7fdc50b"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "abstain",
-                      "alpha": "8eb3b82660e17ecb3581a33ed77de7c99483f61dfd9a79cbd905355311de2357",
-                      "beta": "7a3d7c381a19ab1b9077042f3d2e1696eaaf5732913886d038f75dcb242f5a44",
-                      "proof": [
-                        {
-                          "c": "11b5e14c1941f4fb05526398c7fc3b9a69569d0469d5aa845d1d673e5802a60f",
-                          "u": "c11507d41c6bbde6bca94663e07006bfb7eeb18c3ab84af6dad16e0f2f1edf01"
-                        },
-                        {
-                          "c": "c94ae553c07105e85162f7702062a277cb907cf62aa5fbadbac902f236f81b0c",
-                          "u": "c547a1bbc249c25b9974344ba46de60a878cf3478641a273e96f1f243e3b780f"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "27e6cf2f097d565b6d862dd351e2f2a0a0dc66741aa3f22ef468f4faaea3100c",
-                      "u": "a2ec97d2b77bbaae9f8c51f65942501701241377d1c68b5aeec0d41056d6be0a"
-                    },
-                    {
-                      "c": "b7321aee5604e8377b269054ee83536bbfa6c70ad6dda46e498dcfd722f4450e",
-                      "u": "b8ba670f0249f0a80f7a162fb5b8af0afa97a855c676c0c5659c7f2a1a141906"
-                    }
-                  ]
-                }
-              ],
-              "sig": "d1e39129b570b4d62ac038815c7adf79cf3bb78011ea3309b6386aa7478ac9768ca10c1e743561a8f98fd7bafc5ef1aee589147ade70027f6a567903bace9f0b"
-            }
-          },
-          {
-            "index": 11,
-            "entry": "eyJjIjoiMDg0YTQ2NDk4YmNjMjIyNzk5MDNlZTA0ZDI3MzAzNjhlNmE1ZDI3ZjQ0ZjUyMTg4MDQ3MGQ0NWJiNmE2MDMxYSIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
-            "body": {
-              "v": 1,
-              "election": "election-2026",
-              "credential": "d637193ad3aaff6a6ea13bc2176f789e2580dbc269cc4e126b8644b352b8ae6c",
-              "prev": "5cb3c2efdfa333bfdd41d8a19d3896e87da2aa7a3f42d9e355e45f7558602364",
-              "answers": [
-                {
-                  "q": "mayor",
-                  "choices": [
-                    {
-                      "o": "alice",
-                      "alpha": "06a56ac17c8efd61cd48f9b8bcc0f77cf6d9f5a4a5f29bd2d5172c63a0638664",
-                      "beta": "186b3302a9f72a53b2f3ada771b002f7cfe5da27d616a8ed8380c59b4958d020",
-                      "proof": [
-                        {
-                          "c": "46ea27b4e2201659f1c4882a072f0a4037f1690adafe38a98e280be61932a20b",
-                          "u": "bd9fa3d02efdfacd553f60d0651fd4f1fd1cd18657e6d83336aad92cd64d9106"
-                        },
-                        {
-                          "c": "e014a26b6e575da88e3487b7e9e3158cb47830ef19ed8eeecfbdbf3a3c407506",
-                          "u": "82e87617f96206af5d3317499083dd580f5c55e466e1bc3789ec18b94a581b09"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "bob",
-                      "alpha": "5ced34c8a06c0df43019de68a83f6c803843ce7176d1e542dac28d2b4804453b",
-                      "beta": "ea75c3f943c9124a4d959b3c6f2cc380d18558ea1bc5b3390f2ec02071a6cc3e",
-                      "proof": [
-                        {
-                          "c": "b72c93b414042505c03bf9d5a24e2ffdae741565bcce5fcf20cd742d25ae6c08",
-                          "u": "5d553421c749b782d375dcad1bbd281c29ab3522fe2bad0aa7c151b4c9a5ed0f"
-                        },
-                        {
-                          "c": "2f3361b213c7644b31c42fdfe137e873951fb2762de8ca7a6066cfb75fb2bb06",
-                          "u": "2a67c473444006e4f0f140cd68abfadcfaeb2be10b357f4a81ef9075d84b160c"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "carol",
-                      "alpha": "acc93a5475165e947ef8a9614742e39367a6feb91b41ca270f5c043b6d6e877d",
-                      "beta": "0ceda9c1d1c718c49caede8af0dd46261f2b125faaad16cff3a3f1db7e3b8a64",
-                      "proof": [
-                        {
-                          "c": "18bde9fb200df6a152d845250a2a6b8386b8e657145891f9f22d85e01aca5801",
-                          "u": "778a688699e94946083d527c7de2c02e56c4e6000e5e1fb478056e5523b12202"
-                        },
-                        {
-                          "c": "785a2088e9f672d182bc3e98939fa691d531c57dfbcd288d4dfac4dc5b153708",
-                          "u": "83daeb05d0c61fdeda108a6eefc7f374261e53712c1e10c3d0a21534a15b6607"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "0407357b8bd61c2b7a666b75a9b3cdbdfbd7dea12866ebc87a0b657da096480d",
-                      "u": "380ceca0d378522333a82b18cc3f2dda2804d02880ac2ddc84f140dc7d76db0a"
-                    },
-                    {
-                      "c": "fd1d89f1783009d1aeb99a524db9a64dab07a18a6c5919918ae21cc652879807",
-                      "u": "818b4b281133a6840dcf27c4e8200fa86ce1897349f12921f53d613139cf7703"
-                    },
-                    {
-                      "c": "763d66c63bcfb644ce88f45cf8d5bb1474e6ee6ed5437c7eb31df53257894302",
-                      "u": "4d0976ab6c726a418dd2b6ad98be2634d34cc5fb412089fab8538d31f50a850c"
-                    }
-                  ]
-                },
-                {
-                  "q": "council",
-                  "choices": [
-                    {
-                      "o": "north",
-                      "alpha": "38c2f168e6247b0d30dc602edcf2bcf64e1d3802f84a328f37df3cfffe79f966",
-                      "beta": "86491201790dfee8812cbac90561b9478ff54daf40efc4d5912dcc8044989242",
-                      "proof": [
-                        {
-                          "c": "004f69403ec4ecd7e8540d2e43893b5d1ad6e7fb779e079728d35081b6ccb007",
-                          "u": "f2efe7f6e8d7a3a1ab4fb3ae3d18a2eafbaefee67528abfacfb4359505804005"
-                        },
-                        {
-                          "c": "73044b020668a52b27839f05be1b2399d4daabc9ff187904c82bcee417932804",
-                          "u": "3d72272ff69cf3db4aa0a27ce09d45217618c6dfe1fcac3fb43cb27f0602d40a"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "south",
-                      "alpha": "9e3c54757e6fceb99e66883b74630eaa1ce37f28988858bc2874e99546ba6937",
-                      "beta": "dc0e4e525811909bb2b182a3c068e857d4e7a001bbc031d05b31edb07c3e760b",
-                      "proof": [
-                        {
-                          "c": "dbc9bbfd92d20e91e55d28e9bfea7043ea069f5765dfce5bdca8161cb654d608",
-                          "u": "fc144d15be7baa669ac39bc7ed0c4f3d337e0913dc9ba75f2a45d68f0141280f"
-                        },
-                        {
-                          "c": "d10f91ab094431bf6913d6b5636aceee531a1eb471c5e47397643f59dd50730a",
-                          "u": "15229265cb65b00d638b0b3da38baf7a8cb09633299d945ef08f6b77c84bda08"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "east",
-                      "alpha": "be53e675586b81e4d96da58f41df11fc513b3a6bd9fbcf372e77dcdd8a5aa92a",
-                      "beta": "0055b61647afc37baaea7f87cae710ab4bc822e1caea7dcb4c668da122af424c",
-                      "proof": [
-                        {
-                          "c": "3c4c50589b62bc7d3b6507dfb780d97e2352ca650e5bba47479dade4c19ddc09",
-                          "u": "604c26e25daa58f9f3f0034419f66370bbc74ff482d34242b673b97f94eb540a"
-                        },
-                        {
-                          "c": "5ac99053f227d3a628d5d0b53eda980a5c8702339c98c04aea27d9b7b86c2c03",
-                          "u": "f6ec5836e9bb671e910abe65f25440b2d17a3757d244a40447fbbf582e906708"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "west",
-                      "alpha": "a2f71d7710d09bcc9d1155c1555fe12c035ffe78ec531fcbdc6945a4f9546c75",
-                      "beta": "12bd3b3b41c4089ede6bb7155fb799bbb74adcceb129032309657f7a5ff22411",
-                      "proof": [
-                        {
-                          "c": "5661806046f714e553f206b014a29aa645a51659b98356f654233607e66f9f0f",
-                          "u": "efd831d7cbe1fc6003a6450765380660ec7fe38a3be4fac1b675e73748aaba07"
-                        },
-                        {
-                          "c": "e5bf4982c2dcd1b9ffb4f0e51741bfb72790d60657d647b40992958141efb802",
-                          "u": "7bf803cff1c5ae9546091beb94355ab8ada5db203abfe9557f2bb61094cdd706"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "0a9e124b978633d51047f12c48ddccfe3db099a6ef3944a1cf9add9795a61707",
-                      "u": "81275b2759ceaefa7d7cae46ddbd8b92b57d0195497bd1909fd7e4f57ad03203"
-                    },
-                    {
-                      "c": "a4bd9fe351958c475f083d7b07ecad9c3a25d41a9fdbfa426cf9d6dab7826d06",
-                      "u": "6bef9ad0a16f9d71acfe6b74d4919fa3654e951627ae2158d85f79f4a6948c07"
-                    },
-                    {
-                      "c": "d148ea65ffba39bd88f693400e24a8838e69279ecd27502729b8ca2da392550d",
-                      "u": "616e84468e10d3c9a229fb304b120eaf09bbf50d7b1a0adb8f9270faecb76301"
-                    }
-                  ]
-                },
-                {
-                  "q": "measure",
-                  "choices": [
-                    {
-                      "o": "yes",
-                      "alpha": "c8a799d98297a2f35bc16142b0db09533f7990b62114ae57cfe0dfaa86a56d41",
-                      "beta": "a8b227bc16c757c8297f41c1b65d84618794b292a2d1a27e47a951bcbaadd40c",
-                      "proof": [
-                        {
-                          "c": "a7c59b7c96858289daf2d3f487e1d4dfe783a6f5c7bf9a886ddb4c63933b960b",
-                          "u": "41907e0de329b98d3dc3a1c3c914e754e5784900286acc05bdf9d75a5e97eb0e"
-                        },
-                        {
-                          "c": "d3eabb955a2e7877351ac4053af195798afbd9de0cd0127a7521ab5b5f662f05",
-                          "u": "85d5365c6174fecc7b4f783f00a6054a489697adae137f425300810dbfc30b0b"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "no",
-                      "alpha": "94bebe5f06db8e65cccaf362d309d4c5263f9ecf43e5d974e3913b461b912c66",
-                      "beta": "0a4faa95229242410fe767afa3b6078c97297a510a1027fe9fbc65047e2b2073",
-                      "proof": [
-                        {
-                          "c": "435bbc9c5241dc79e9631fabc324d44247147fbfdaf2bb0783dcaf0c82b8830f",
-                          "u": "12dbca8a56baeca7f17fde0d39ff0a4822c56113fd5d63d1414a841895541b01"
-                        },
-                        {
-                          "c": "b0fb3f26b7aa95d2122505564f79f214b93be4d28ec4b89a759df13612ac9307",
-                          "u": "7bf1b3246307cf5dbd480b1fa6c228a7b0d8db0dbb7e3abdb33b178ff19b6104"
-                        }
-                      ]
-                    },
-                    {
-                      "o": "abstain",
-                      "alpha": "ced6e9a7a4087f8d201e163deb5abf7e3331fa11156e2dddf7ce39b34f22e933",
-                      "beta": "ded23a8055e725428e15cb9a63075a896ed85c4c1b7a91b080fe93fb730af814",
-                      "proof": [
-                        {
-                          "c": "a1d81303c4df929a1afef52b9a3de5027a3a64a9b023acd9ae6cc747756eea0d",
-                          "u": "50014266d0c982d42dae67debd3f4a49f9a11ca1abeeccabceed90dd4465ca08"
-                        },
-                        {
-                          "c": "c8567445031e7f6c7727fe838f8cbea51ab92c0f743c867e77abdb79e97fec0c",
-                          "u": "a09742b69a804dec66b1480830a28b0acf79300c9b72649c71b88237bca73b02"
-                        }
-                      ]
-                    }
-                  ],
-                  "sumProof": [
-                    {
-                      "c": "98566f68b988ee1285ce31ebde76e92a9e36a3882642748f4d326a907d413909",
-                      "u": "bc3ad04c742bcd9d6cf88661e3d741367dc8ecfc604553cf06cece38a9d7df0d"
-                    },
-                    {
-                      "c": "042b2e60021c59c56667abd39f774d77b4b4204a52d3a33b15761fae2698ce06",
-                      "u": "b39b878eca4c8e4d40bed923e861d7b0834427cd996a35447b441f4b3233df02"
-                    }
-                  ]
-                }
-              ],
-              "sig": "c086c3e317c7e310dfd854a7fba0b897a00c33314980756b54cfc29f57fdadf83dd968348d6dd55f639a4438cc183491b418d35b3defc0b6164a99d05af6590e"
-            }
-          },
-          {
-            "index": 12,
-            "entry": "eyJjIjoiZmI3MWEwODdkYzFhNGExY2RiYjE0OTk0NWY0N2YyZGQ4Y2RjZGYxYWZlNTU3MWZlZjA3MWQyNjA2NmM4YzEyYyIsImtpbmQiOiJiYWxsb3QuY2xvc2UiLCJ0IjoyMDAsInYiOjF9",
-            "body": {
-              "election": "election-2026"
-            }
-          },
-          {
-            "index": 13,
-            "entry": "eyJjIjoiYjk5N2YyNDQ2OGU5YTIxOWJhOWRmZmY5NjkzYzczNDdiOWMxN2M2MDA0ODJjN2Q0ZTVhZWUxNjNjMzhmNDQwOCIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjExLCJ2IjoxfQ==",
-            "body": {
-              "index": 1,
-              "decryptions": [
-                {
-                  "q": "mayor",
-                  "o": "alice",
-                  "D": "a4e51c781d438a836af280bd83f7d76023db1d40e754863d5b580a958f54507b",
-                  "proof": {
-                    "c": "24bc18c93286fa2e8952b644e70120da03a7f3141645c75b1de8d524b280a40c",
-                    "u": "84c9c625b3203ae3fc6036e89509e3cd46320fbccff6b70dd6ec31d8bfe60203"
-                  }
-                },
-                {
-                  "q": "mayor",
-                  "o": "bob",
-                  "D": "6a013f693c6db2037089482896c4a3d03eeb5eb59513e255100c7c95c21b3069",
-                  "proof": {
-                    "c": "45323f9335252c5203ee2738af8f311ee63a5fd4834ce06ca8c92c1ce8899909",
-                    "u": "ac10f45882a1b8f9fb727502fb979df3233ca659af16ef2b166b432196b12c0e"
-                  }
-                },
-                {
-                  "q": "mayor",
-                  "o": "carol",
-                  "D": "c0b3136bbcf957c508f7b27bcedf1aad6d475f1d36445a80b24e0712c5f1187c",
-                  "proof": {
-                    "c": "98b7a3893d28f8d5c461063ddc70aade307a0d62ec76d9a69ac1db0a50cdff0c",
-                    "u": "c1eb2860862207ede8902ddceb223310de292e64c701a3980ed4164d6a210900"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "north",
-                  "D": "507c2a679f07bdc9076ff8760595aa2d85995a99c9efb61e05690366020ab939",
-                  "proof": {
-                    "c": "14f6985571aad57153a0e15e9d92423f25b9d4c33628b75118f3c41ec1b4b206",
-                    "u": "525e951b5b436f564d13a2b16789a07e535bcd3d18a99bf8fc5e790cdb445508"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "south",
-                  "D": "2279048b0cf4830a7a77c77ba76bcca0b5a95e663a914eaef923a7af7eb44305",
-                  "proof": {
-                    "c": "74df83967d1e10d824ab1bb48394b6991d6e4f6f6311c4221312065fb894200c",
-                    "u": "d2bbc01b2d065088bd253ac6df406ae952639b21018f9359e5fe4a73d827b10d"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "east",
-                  "D": "1ac03a78c1e58120dacbada485ffb3b927b0f97c20ea8bcd8b9788b64c4fa542",
-                  "proof": {
-                    "c": "60c2298c724f1975e74fc540d7f59244c540d068bf85ca68fe5fddbcebdc980f",
-                    "u": "9fc7796cc7ad878101008f91081970332872b7cfd8976cbfeecdec69ea99300b"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "west",
-                  "D": "c2654cd746d9ed0f578231d0d4e2bc9c0e285576da4d42e3311a01f445b9b62d",
-                  "proof": {
-                    "c": "90c45443aafb0a4b1f22855190a18421118fdd4fdfef8a7dcd536a9a87f6e002",
-                    "u": "ddea887929e1ec7d2cd50c249f6ae73548fa14969d142e1adf16485e66141d0e"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "yes",
-                  "D": "8c1b7c4e85051ea757639b100c807ec09b3c1ee69e07550f8ffdc80e45fd395c",
-                  "proof": {
-                    "c": "5c985454492f62b07732097d85c509bf68a5495764b6b1225447470676b6910e",
-                    "u": "5814b9d8e050afeb842051351c38f66fd28bfa104afb0512156d3fd0366cf705"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "no",
-                  "D": "9c2a441beb97d4da5581c5d571ccf5655243b4acd25ed6a77e90809d6ed44b32",
-                  "proof": {
-                    "c": "167109968f1973ea17a15b31e8a3ec2d1440593ef34ef35b4c8a56de231b7a00",
-                    "u": "4fc6b6d3f2853c3fb6d221a9f7ab8791be850bb02d399ffe0de671d71e8da30a"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "abstain",
-                  "D": "8a366c7f4b1c1ab1d994f51c940cdf3cacf99d1d447ca6212e363c59f0d7da1a",
-                  "proof": {
-                    "c": "7b3ec35e896d3dabd8160d3793c87387324b9df31612ec32a23b8346097bd700",
-                    "u": "c30ddc07ef621e865c1dd6f4d1d4e270afa5ff87dbe2420c31227d88e1e1070c"
-                  }
-                }
-              ]
-            }
-          },
-          {
-            "index": 14,
-            "entry": "eyJjIjoiYTFhNmY1OTZmNGQ5M2NhNjI1Y2MzMzllZGEzNmFjOTRiNjhhNTJhNjRkYmFhNWEzY2FkMTUwNzQ5YjYyYTQyNyIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjEyLCJ2IjoxfQ==",
-            "body": {
-              "index": 2,
-              "decryptions": [
-                {
-                  "q": "mayor",
-                  "o": "alice",
-                  "D": "60a5e11fc811e714ea45956898f751f757e41092dd794228ba21c7bffb165318",
-                  "proof": {
-                    "c": "66467290f032c14c4b5e1e094f7fafee2025477ea56bf4071f518fb73f08280e",
-                    "u": "a4d9d872d3266fea2db6efc4bad0701912b2e0f59cc66804d59b3c721e966f07"
-                  }
-                },
-                {
-                  "q": "mayor",
-                  "o": "bob",
-                  "D": "1a6ca413f885652be38822f90b9eb3b8f3e4ee2725679846d6f37070fea37938",
-                  "proof": {
-                    "c": "9214ab7be38e2a6eadc14937d3d08007ab8a8eed498d64a05524b5b56400a700",
-                    "u": "aaf270c0fe33971509693d8fe4ef126d279261253932734db8cac0ad4dca0809"
-                  }
-                },
-                {
-                  "q": "mayor",
-                  "o": "carol",
-                  "D": "ceedc7d7ac56cac587795d97287fbb809ce619aabeefd02affb4e1b8645c521b",
-                  "proof": {
-                    "c": "938c99cd95e473cd0c505d1ac296d3fa1e408e59df61df78dbf62c8bb0d30d01",
-                    "u": "6c983d89de0121432f1eaa4c80c5655b47903b4e93c7fa9c17dd5c75a6df8503"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "north",
-                  "D": "ba498497defec52179c5936ad8106e842aa312e05cb8d819e8736bc7a9c52b6d",
-                  "proof": {
-                    "c": "a7c43eadd0e97bde195334a1909c0d151cbe2c6a4343085d29552c971cf53006",
-                    "u": "27f7562e7986b1fb3c30614230b210348247e5e1ef62a215421ad5ad5b03e606"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "south",
-                  "D": "244f6dc1ce39cc7cef761a153d8520d445c9ca3b169c6d85fdb8ad9f0a8a0e73",
-                  "proof": {
-                    "c": "e86985adcea8fb72c18332ad31cac2bcfa5a5e6f2215036764899b2057d00c07",
-                    "u": "e4cdf92f552d41407c3137aa5b49da6f54dff9445b92f2b8ac6cad32e82f0a0b"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "east",
-                  "D": "b0aa3203d4b0e5f8a8edf77d63d6c2fd8b766376e65aec41704e232a1a5e4a25",
-                  "proof": {
-                    "c": "45c61e7bce3736408049f381fcea8c47bf79d4ec4c0484a077dc3c92058eee06",
-                    "u": "4b7a35aac4733473280c573f21cacbc119f18c4c0e03919f3ede9d896145d90e"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "west",
-                  "D": "ce63bac70e656db6bd2bfe7aca2beb024777febea2ddf43a29bc6a89b353247e",
-                  "proof": {
-                    "c": "1a80f7b1d6690bcf8303c156f16871b388e1e28e4cfedd5a533ac9e0762be309",
-                    "u": "3694d11d64904dedbeee0401f7a72cd7013edd19f86f05b31f95ec662cda8809"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "yes",
-                  "D": "5ebc649e9ac005405358ac1f0b1d6b81d8319993572fc6e6482645666407dd17",
-                  "proof": {
-                    "c": "58ef70886662264bf75f7f72dae20a5c5a59a61c19854a8d824939e5b823dd08",
-                    "u": "c4f4efe73ad208734d94e1e27fa5abf5699bfd3494957e1e953dc556789d0402"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "no",
-                  "D": "f6ab01c3a14c06fd99516fd30ca62582f7c6b8a00b75f07ca89c2aeeea0c2b50",
-                  "proof": {
-                    "c": "a0922b0e81a6cc4bedba82dbaec3db83c974ace73ce4731f780d74ebb64b4503",
-                    "u": "9da8f05bfa17fc53aade4c349e4304a4a3bdbbc6dd42652ec96ffa09369c100b"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "abstain",
-                  "D": "ea637b69a1eac973727473698085692938868f28feb7608dfe7e8043019dc002",
-                  "proof": {
-                    "c": "1b6d3d48551b2c82b0fee049e39b19fd1d175c7bd2c687dc2ef16b2ed8a3b501",
-                    "u": "7a2c17a48592b667ff9a4f0e12ef269344084a5d15f91dde71d8a806cd966c05"
-                  }
-                }
-              ]
-            }
-          },
-          {
-            "index": 15,
-            "entry": "eyJjIjoiNzI1ZWQ0M2FhYTk1Yzg1YzBlZTY3NjZlOGJkNWM5NjFhMzdhM2VlYjQ1OWE2MTdlYzczOTBmZmJhNTkxZTQ1NyIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjEzLCJ2IjoxfQ==",
-            "body": {
-              "index": 3,
-              "decryptions": [
-                {
-                  "q": "mayor",
-                  "o": "alice",
-                  "D": "843a1593726d4adc70153c38fd48e780952a5752297bedda5ee6408e9a589345",
-                  "proof": {
-                    "c": "f49bd876b9c5904eb426a1632497e071cd609fe16fd89afa94db0a0a8a85180a",
-                    "u": "04679b4fdd5e39d5558af5e94a33206b99c004becb8b7e1aefbb8a8d9eb59a01"
-                  }
-                },
-                {
-                  "q": "mayor",
-                  "o": "bob",
-                  "D": "26e65fc1c34ee4cd7aeb5c4589b929fa54f937fa2a39176aef273d6a12523c13",
-                  "proof": {
-                    "c": "a612b1af5443ef129402c9415ceddeae4887decd90d0b049e6d2b0eb34bf5601",
-                    "u": "c605940bc0e41d9ad27d8cb0ca47fe9c73e28d8b494000638bf30a8ee7318b07"
-                  }
-                },
-                {
-                  "q": "mayor",
-                  "o": "carol",
-                  "D": "924975ffd768540f97de74b231d020d3317a78d86f15fa86a80f413e908e5e3b",
-                  "proof": {
-                    "c": "d97eb92691ede45c702510582d9014dc0f92d0029d79fe14df03719377f65307",
-                    "u": "0c32569988d5b74b6e283c3a84e27f304cfef193a67072b77faa8bf4966be504"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "north",
-                  "D": "92266d0e879b7db90409ed9067187070bc819d844a2d4155dc18dc2cb3a9c262",
-                  "proof": {
-                    "c": "e8efea1bd1cce3ec4e95ec61a0ebac9eddf0ac96450c059f5322340fa3c4eb02",
-                    "u": "0dc852d5336b1d7f87fb4c4e8e7dac350249888fe5fe4b3e408953ee87df2801"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "south",
-                  "D": "ecda488d814a2388fb06fef82624f440daf758edd2c2864413f4b1f3bfea644a",
-                  "proof": {
-                    "c": "0ff9755771f52f4da07bf7c9d7687bc587f71d718415a7dc11cba53503d82409",
-                    "u": "6e88acdfdca85a6ee4336ef1fce66d49486f59dc51cb9d232c891f58f651c306"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "east",
-                  "D": "2a9cf3006f0308e01601912371ae0569b7f79bb7dfe32e4b8722831aec24cb0a",
-                  "proof": {
-                    "c": "06ba9129d8acc409e00f549c4129da5ce0e7d5d75ef1c8f3de2acc65c102d20f",
-                    "u": "fca0812f9907c1789ab5b949818f731f5e86368d2dfb6ec47748681b5531ab0a"
-                  }
-                },
-                {
-                  "q": "council",
-                  "o": "west",
-                  "D": "868117825492ec895fbb597349ed7cb464768ff8d984e3c1fb9015ae6af31061",
-                  "proof": {
-                    "c": "0ac6c8017f02bb99d7c52659a2ccec057dfcdb4653a037196ae656df50e91300",
-                    "u": "80c240270559d81850b21993cf712ecbbc548285b8adb94e7ee9188ccb7e2a05"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "yes",
-                  "D": "56335d1aa74e4847b24a506f4c4245625c4f44724b2c5c00def7f07fdb1e7e1c",
-                  "proof": {
-                    "c": "8f0ecd1fd9a26ae9215e1f5123825dcb0fd76714222d7d1faff17d01542ac506",
-                    "u": "0355b1516627a01a5604c824aeddb248c94df4a03ae9ab9bc8f7c0acbeba4f08"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "no",
-                  "D": "4c49e4405b98f2ce02f5e79832f8ac37c524ec61bc8bb455bec1ca0b101d8c20",
-                  "proof": {
-                    "c": "c698c82c0ea149ef48036f51ef9bafb6379b35bfd7cdadc778f80fb8a6cea703",
-                    "u": "d89aafc8c984932851dc0c3fd48d6bce9c99dc8244912742858bca8ac5e02408"
-                  }
-                },
-                {
-                  "q": "measure",
-                  "o": "abstain",
-                  "D": "ae171b4f5f6b9b06aeeaa1ff1d84483e382cb618aef467eae4e386bf319a5e1c",
-                  "proof": {
-                    "c": "6c612072c18c16d790602033fe7cb646838c49f00f195c30307d8917c330750b",
-                    "u": "15295236755a570ccbbbbef760ed1637fae8500a67600606446103bd9a753700"
-                  }
-                }
-              ]
-            }
-          },
-          {
-            "index": 16,
             "entry": "eyJjIjoiMmNmYmI2NjM0ZDM2M2UxMjVlOTJjNzZhMjU2NTY3ZWM0ZGVhNDY3MjQ5OTc2OTIwNWJlYjU0ZDYxNDE0YTE2ZCIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
             "body": {
               "v": 1,
@@ -37591,6 +36465,958 @@
             }
           },
           {
+            "index": 10,
+            "entry": "eyJjIjoiNzMzNzIyYzRhNDQ1N2NlY2IxOWRjMTczNDgwNjBiNDQ0MzQ1YzIwZGQ2ZWNjOTM1N2I3YzM1MGIzN2IxNDE1OCIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
+            "body": {
+              "v": 1,
+              "election": "election-2026",
+              "credential": "2b4a145f2e87d9a2efcb24e036bee3fc06857a8113e76f4328abd76a4e543c61",
+              "prev": "f43d7d836cb642ddfba78bbc3d12046529b74f32e9d7a914a1fdde4fa9a65d55",
+              "answers": [
+                {
+                  "q": "mayor",
+                  "choices": [
+                    {
+                      "o": "alice",
+                      "alpha": "787ac5c4a9406d466c95479d74d250e75b38e42b5e2e30f43ad4c9941495d96c",
+                      "beta": "92e15e21e1705f6d4a64b5dc87f3f6153691daa5098ea0439295af736b377304",
+                      "proof": [
+                        {
+                          "c": "f85412d3b6ea5e3450a027af82983086037a1b073e94f54e833371a64aae3407",
+                          "u": "8ec7d13e96b0af2ed6efaaba42b22165e448473ec7926ef54d5abaa5b03d1206"
+                        },
+                        {
+                          "c": "988ce2338e0ddee667bc8b48aace64d7ff1bb87e5b6627adafcfb3919fdac80b",
+                          "u": "8b881cd4a3b0c37e9c4f506bb9e54199d41ab97162f1fa560cb624c95f357c0f"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "bob",
+                      "alpha": "185e468b8d8727a0a1150202a72722ee03ae327a03912e30f16a306a993e5c7e",
+                      "beta": "78fa9dae0f7767deaf653a8146d26933a7799b9ef1c4f81048e2544865539557",
+                      "proof": [
+                        {
+                          "c": "24eec356939ac5c3be3306e80f0b5be605dc9ea2132567b0b8ab4338e6722a04",
+                          "u": "61582fa6362d7f6d4edf73a57c2c77d831e2dccd0eeb8c1cfefd0beb80f6070f"
+                        },
+                        {
+                          "c": "34150b3fb7ad32e6644bf77758ac7224a5b0a815a1a5600e26e0182a00693700",
+                          "u": "5907bcbf19f9f73537be1d9b3f8fc1c3458d891db2d80222ef3b5f6b3b4afb07"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "carol",
+                      "alpha": "34836c6e34e70ecaa4ccaa3b8aca4037d2023e0a01a92ee285eb15b3fd0f9d2b",
+                      "beta": "b84303140f5fa5ec5518d80b5ac0fe9ea279e568529f19b8fd977ec0f4fd8658",
+                      "proof": [
+                        {
+                          "c": "f67b8757742ef0b574298de8a641f330d1aa9e9f3e052ad7564e5c5fcfa39e0f",
+                          "u": "9496089a631bb67b4ce34f1abf3a3aee88a33d903a8504403f1152c24d42560b"
+                        },
+                        {
+                          "c": "8e38898ba5f4f61c002636cbbfd14fc17f3afb6abcb60c096e0ce10b149aa00b",
+                          "u": "94bdc11dc1910be8b2f4c368cb004501abe68d60add481bb01ff7801e690c20b"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "b722faa2f538a2b605ae43d205c40294134cf13ae6d24d84135f4a5d798ca405",
+                      "u": "a69c7ff4db831e960407e9497d5f880e3af46325a8efc8673a0571068543520e"
+                    },
+                    {
+                      "c": "38a0156d7c45d02f8ee7a572190d596ebbe4e484f8a504b1ac391a9a8885b905",
+                      "u": "548575a1ad911c58d61d0536f0df35dacf622ff9f15994af12fb7fa0f6bca409"
+                    },
+                    {
+                      "c": "5afb47fcac1fb224ac60c5bc2add4b22057ba14f88f72db0da05588091029b0e",
+                      "u": "c69758adbbea248643f87f1d2de00f044d8a0be5b91da978321d70812324e804"
+                    }
+                  ]
+                },
+                {
+                  "q": "council",
+                  "choices": [
+                    {
+                      "o": "north",
+                      "alpha": "38a6e7750aef1bcc562eb7f83746df9bd39af809d20b1174d9e98865c21aa93d",
+                      "beta": "d425421f181194c8a439d145d2db7d229dd17a86090288cb0c4d2fc2022d7474",
+                      "proof": [
+                        {
+                          "c": "bbf4ef3f5c39deb61c8ce6ab9328552f116da593896d93567667991c2ce6e607",
+                          "u": "213d84e59623e460a9f53118eb292ad2af019faee162be7b53725ef2c4d6be07"
+                        },
+                        {
+                          "c": "dd2c56f983e5629d54fbee550d8094daaa9568f3f34cdb83cc05b6e1e3f09806",
+                          "u": "8ee8051c8ab28f868cafb60199a4ae6c3d0cbda1acf3a1290edfaeed40d89a0f"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "south",
+                      "alpha": "325f37a97144704fba6e4fe563a7d288dc007abe9284e1950a607f717ff02e50",
+                      "beta": "389ba15708d480aa84e3bedefc9e02ecf5da91f268611933a655c0f4a8cfa622",
+                      "proof": [
+                        {
+                          "c": "07c41ffb428a1cb9627522dd4a2ee1b63ec79673da23d3f3bbff605fb5447805",
+                          "u": "ee19f09d2689e219bffae3cf22355306d379d0c07c679ccf5d41d91bdc9b050f"
+                        },
+                        {
+                          "c": "01182401f4357bbd8b66779dc1a5c412d0dfc710b57abd66749b69e972a12104",
+                          "u": "355a7b7d4cca98aacabcde6f9b94c1a9d1e516faa752e0a11573d55766000901"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "east",
+                      "alpha": "56db4f959d206677de838d261955720685332e7b52e85af6fab787af25649c4e",
+                      "beta": "2a1345a7fe349b241b15d782fbc4ad3a55ad20c1b66397e0e6f43596d99a7d49",
+                      "proof": [
+                        {
+                          "c": "453feace95f964a42dfa397453684ca7293e08a6651382fb4e50f251422d7805",
+                          "u": "296f8b53f3a526573ba4d7b2517cccb2e9b60757550776071006f8f1bff4ce05"
+                        },
+                        {
+                          "c": "03a0acf37a7e8342b86de02080bd316330eaa303ead079b557aca6c8d9682c02",
+                          "u": "3f5390f822e735700ea906f072611b53cb4c1dc1de1e7382b4f0d7817b477d07"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "west",
+                      "alpha": "36d08b315a0f336bf37edc5ecfff4bbf41cd4817025e349a47e9f0a20bc71229",
+                      "beta": "ea2b7ca8e87e295f151eece2f4d6a4e217cc571aa8c352f78dd52984b9d38d0f",
+                      "proof": [
+                        {
+                          "c": "35c03ac6f342d637c8532bb7324e64a543f4e467836cbb6f7d1bad64bad21a0d",
+                          "u": "4640c5d9b80b0b27b8e4b32a87339b2418e35d8ec3e1fc32fa5319258096750c"
+                        },
+                        {
+                          "c": "154fcf1ddc657c24f2a465717f202ee1b39f67baab0a46d851e09370111e2503",
+                          "u": "fa64a8a73ae7ea4a51123b4152acc54f623d793d7b41f0a3e57d566434e26e0d"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "60653ee1f231cd5e4d6911f0c251fbd50f388471744342c6a835a04624797c0e",
+                      "u": "4165d97642c1bf8d6ca11fef8c058db7c33bb30eaee7d329d2c1bc820f5ad802"
+                    },
+                    {
+                      "c": "34312705ecbf4776458c926b5900871dc4943aaa68a643b55807a69c335e040c",
+                      "u": "b08357023774d451c866ce803e8933f35ea796d7a66a0cc96306cc24dcfd9601"
+                    },
+                    {
+                      "c": "600ad66b6b1b6fc12f245a335a3cd5f9b288cd33e717c626bc9b44e2fe5d450e",
+                      "u": "d3ab10d346e7d3b9e097f7c5dee570c8cce5dafde8a46c4210b17e0b4583e60e"
+                    }
+                  ]
+                },
+                {
+                  "q": "measure",
+                  "choices": [
+                    {
+                      "o": "yes",
+                      "alpha": "48675207007ea096abfae2bd075c8815e4c00a25531e220b17acd84c2da59411",
+                      "beta": "60d9a8bb8e2f72a481ef5d06db623476872a438349ad3dac0dd01d181e3b654f",
+                      "proof": [
+                        {
+                          "c": "7d3ce8bbdae8a17994a03adfe06e1ff6bbd7cbf03d25eb26e3c575ad26753d09",
+                          "u": "5be75118e129956c3919a68452650759cc864826dd57238ae593ef4c35f76701"
+                        },
+                        {
+                          "c": "26872c75d6a84f117274dcb08b858efcac81896e06eaca7adf58fbf749580108",
+                          "u": "47263bcc92d766bdd59c6177e376df25a4dfa6bf358725119462ea4155543b0e"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "no",
+                      "alpha": "36f2aae2b4b44f066dfa71d02d75500661b4fb0950f55b551d8c1e10c32ddb2b",
+                      "beta": "908c6b69f51749ad498600b880688972ec48f885dc275e94d86af45c1c763d1d",
+                      "proof": [
+                        {
+                          "c": "d917377714af26f93239be6bf14794f9d9972eb8257b0f5f4402177d0936de05",
+                          "u": "136de15f105c918498104e3ca9556c29b68a088887204a00c991cffe4f91aa0a"
+                        },
+                        {
+                          "c": "c05e15b6bbd004f789d357b290a739a6e44785f26acf9b2c9fb46a785c69ec0d",
+                          "u": "7b1b52ca698e40ba0e9dfeaad504a5e47c815070808cd5e5faecd8fd8c564b0e"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "abstain",
+                      "alpha": "8a6174b5f3211f8cd65fca39e0de7945120268919c41ae9e82489acb643c4c48",
+                      "beta": "34d419f337fc8a92c4ab34cb38b90f7815d38aabad5bfcab1181b82f5f247564",
+                      "proof": [
+                        {
+                          "c": "b8f04491b81e3c2faf9fa854a05a556c5345a376292495740684f8c281b25e0e",
+                          "u": "11da7d240ad7c57481a21bd084d4106deee9b3c4aa46221f489beced105ea30d"
+                        },
+                        {
+                          "c": "00c98e916d22f937ed63966e2c68cb628122df6786dd5c5763b5f3ec7bc45d03",
+                          "u": "984777104bd88e37e6d8d5385f41ff491a82dedba5df3621b0a3c6c79e7c030f"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "bf12462742c82eee8830bb0def7276dce70902744105958f4553dbe09a8fb20d",
+                      "u": "2c69dc8caf65456f116af42fdafe5a292a92f5807c5d554f154d94be03af630f"
+                    },
+                    {
+                      "c": "83d3b13b4cca1721897acc9b92804d6e9e6567fdb2d75c5f2750c8d2df87500e",
+                      "u": "22b521d4d80863677411d752c13be41073a5f960c0f90dacc62425eaf00ab605"
+                    }
+                  ]
+                }
+              ],
+              "sig": "3adfbcb76566902dd8956bd74e1e7db86718662218e9eccc5b07fbd15d7c116c774a774a96d7a63237536e8ae1be7e183a6d9af9d624a0cf21c08a3065557300"
+            }
+          },
+          {
+            "index": 11,
+            "entry": "eyJjIjoiZjIzOTFiOTUzODE1Y2E1MjczNWRlZWExZWVmYTlhYWE5M2Q5OWIyYzdmZTI1Y2E1OGZlNjQ2ZDNmNDM1Y2VmNyIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
+            "body": {
+              "v": 1,
+              "election": "election-2026",
+              "credential": "d637193ad3aaff6a6ea13bc2176f789e2580dbc269cc4e126b8644b352b8ae6c",
+              "prev": "",
+              "answers": [
+                {
+                  "q": "mayor",
+                  "choices": [
+                    {
+                      "o": "alice",
+                      "alpha": "1ed2a32682be923b42b032bc1b4063f956bca70e56533acc6d76761fa901bc35",
+                      "beta": "dae7fb5ff4ad49ec81f73182193d9f2d29b756353dc1b70e3d4b9d7f6294c74c",
+                      "proof": [
+                        {
+                          "c": "71bf974817115ed89a19a45a65742eaebe8a358f0988c4d0865e439c9a156601",
+                          "u": "329cf9f5a312a38dbf9c4c34e7f77515d142aa8e67fca675a5f5ec2743dbd007"
+                        },
+                        {
+                          "c": "1ac567010c7425ab6b23996ec8c0e680a2da6e847b0c8ce83fd112ffa987b20c",
+                          "u": "4acb384cadd9600799601f679025187c855b67f5ef7925f3f1b287f42f25b002"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "bob",
+                      "alpha": "34bcbff04fc37d8e66c6906a16d32ddb8de3c1cf3f14c304a96baaafbbc2b23a",
+                      "beta": "4ccd804b88f00fc9ee3e1f7d4e74277064af2c02a1fc33dce35ef75d8f953c4c",
+                      "proof": [
+                        {
+                          "c": "ba696a1db6c22bb9c91bcf031d215a59230b66f363e7952198f91693a6cff608",
+                          "u": "fe19c27c0b2a7a62bc4d5fb0e383899a0d929b7612aed608e8f00e28d71b3e0a"
+                        },
+                        {
+                          "c": "6295938c1a5d9c9a8830cdca8cd5214a5f411d94b19e5e991b1cdadf4956770f",
+                          "u": "8dff123698e1e9ba609c71accbb0156b72f6e61e69a9032c1cae81525d39180f"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "carol",
+                      "alpha": "668032bc6b3d4cf0ed20a40dc4027fd92f9f87c02ab6c7ebdb3911fa8e05850d",
+                      "beta": "e207d61c1de9486c0831fc2292f84ff3746e7d461dec34fec59b090024113036",
+                      "proof": [
+                        {
+                          "c": "0cb61bf203ddd8ea953f74a522db9348b811d099562174a8bd37122668ede705",
+                          "u": "2c72032b12378478ec0f8eb88e6c8365f0217e59100466b774057e8b800bd900"
+                        },
+                        {
+                          "c": "a36bb25b2a8f88752a189c70faa3a4784ec7210d7870fe8d6dc2f14e8a100604",
+                          "u": "6eca6c4f8fae606b41887e7a2c934b1232ba2c2ae169dd55d38504093f670304"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "2ccc6eea481c4edd80a3be8f95adaf59a661dc8978d8f316dfac9a50bc0bbb0d",
+                      "u": "f5781c3754421634f2be4ba6d8cb37a62ef7961165d00df1a10c207367171d03"
+                    },
+                    {
+                      "c": "0daa70f7e5d935f26efd66895e1dcb8b86661d981b6e6a0e919c720cbe83800e",
+                      "u": "9a036990922741182e298efa784387a8bf522940c13ab191a52ce7e9ff102a0d"
+                    },
+                    {
+                      "c": "ac3427972a08668e0aa6af3a2b3cc06d569bfff3127ae5e6767b324ba0f82a0a",
+                      "u": "3ed8c4acbec9ddef38b3b6993eced8fe991efcfe4d8814679da292cfd2232c03"
+                    }
+                  ]
+                },
+                {
+                  "q": "council",
+                  "choices": [
+                    {
+                      "o": "north",
+                      "alpha": "b292ad3b0983a978faa0bf26aced7adc6cb526b93eaa6710c20d2ddfd5407033",
+                      "beta": "0efd7a941c4e48f148d7c392e2cb0d1dc491839ac4be2251e06d3557dd64125b",
+                      "proof": [
+                        {
+                          "c": "a6ab178885c617eb7f52aad9143c128882ca3e4ab70d482a0f4cc7eb2451a506",
+                          "u": "13d6a1e64b1c4e9d9b6d7bd38d9cb96cabe17ee669cce102bbabb943efa08405"
+                        },
+                        {
+                          "c": "6bc72b808e762dc82650e51a6bcfb798f98e95ff5d3bce10ea7e417930fb3a08",
+                          "u": "144a6a3ef01dca6ccaff4365c7821a99ffe38d7039b1edb7049cd9e75d72a902"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "south",
+                      "alpha": "d6aa1f2a946e769499d7c0815157ebe5f944fca27133a27749d9ecefc748eb17",
+                      "beta": "2a823dbde1a7c9056708a85fe605341036bba410ab28ed74cffe5a37005d9c2b",
+                      "proof": [
+                        {
+                          "c": "9c8a4172f2b5497619be385a115327fd489f5b92f935f35774caa1e410b99f09",
+                          "u": "358a8d14fa8c1b5d814eb604166bf143e5c84a3852885a4dcffd0d6e07d92602"
+                        },
+                        {
+                          "c": "5ba15f46c939a69c11c6ca67fc5a5fd318c3c65b60afb4619289a8d3fbad0e09",
+                          "u": "9cec5593012bee671d1681324542fb3dbcd4018374b214e4d24b11e051208b0e"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "east",
+                      "alpha": "be0a3b9b7696da21cd4f7976687c565b14ef5974945a50e180936c6db8c33130",
+                      "beta": "e44f59dca312549f4d4ffd111b416b8c8e3e92af803d5e09ce10ee6f8a40f04b",
+                      "proof": [
+                        {
+                          "c": "1f47eb1e77c231e7f8b58c5b5a7ceea2b3c4c0d02748d94a45d0fbfa4de8980a",
+                          "u": "b63ad7dc882ccd110e973aa80234210be2df21fb6cbc9a5593c816795d55f60c"
+                        },
+                        {
+                          "c": "ee939cf4fb6c40d0a76e1688c13e9af60c72e3f19850ee4b3e5b4b55620af107",
+                          "u": "aa534bc012bf39ff72e3bef8bcf409e9126586a27a9048337738e48a55fe410c"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "west",
+                      "alpha": "e2be54100ac1a6da97e440649439f33937a8254838f1076974f34b67414e0748",
+                      "beta": "1805e67c07dc3eaa250407e5506de5d697a6ab390cfef43fab15f9bf2b7d1c6c",
+                      "proof": [
+                        {
+                          "c": "fa4f160a599ddcffa30e6ea0d52a34aab8df2047c18084e2dcb1ae4c6880b004",
+                          "u": "52fc537a83ac40adf9bf5a0c3831ca447ef061c79e069f0efdc2e8c123641d0a"
+                        },
+                        {
+                          "c": "3b017bfd224c1cada44937d72ae3267bd9d94f3d1a693b7d93545f106d6b0604",
+                          "u": "7ad38fe81be50d27daf994d683c6cdd9550561d25c33871197963f15d88e1600"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "578c2ef6e51ae4b824a3b023675be6eaccaa324dd2e8eb51dc6922b322e1b703",
+                      "u": "c51933367d327c7b3b37b6dc12404ea6f7c80e8376fc22c37e72eaad924eb40d"
+                    },
+                    {
+                      "c": "b9b4529838f5679e17cb317f0b4edff0a62bfb08ef6d46479e9bcce53fdfa902",
+                      "u": "7c516da7f5ce30fd9610b80b19e0e971dfc504c17c489e25490521d0eccfd808"
+                    },
+                    {
+                      "c": "b619933cf9e24e3338ae1fffdbe19f8c34d5949d316cfd96ba0c54e4cd5a7709",
+                      "u": "aa4ea99f8c42adfa1561a1cd7cdd7f991e389222e3f96908a088401cb60a830e"
+                    }
+                  ]
+                },
+                {
+                  "q": "measure",
+                  "choices": [
+                    {
+                      "o": "yes",
+                      "alpha": "d8b0cad48c807d4710f1c602f5d93ab357b93a55fbdd307cd0c3b6ae2dbdf02f",
+                      "beta": "aab52949227c6f0b7d6262d794754a9e435e69fbc9b051059bc473f441c4a056",
+                      "proof": [
+                        {
+                          "c": "104dfcd45f020e2af777e2695733911625fce7e8e81ffbd99e34bbc9f8d7ef09",
+                          "u": "e5d339c240aa9c058f4a0422ab73d3929c7088ca43fd2b93d851bafb6c06be06"
+                        },
+                        {
+                          "c": "f9b7714d12e33c5bf66a776b88e0c0746dbe2305d6069742b9e7111184e6370a",
+                          "u": "1267f6406327295cfe45c085cf31b36f2c6e1e54c2432bdb80cd819704bdc406"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "no",
+                      "alpha": "6a48d19a678ddb87313197fd9e7f24ef74e9837b8ba6695c5917c936ee074747",
+                      "beta": "665bf61c84f145c8151b87adb4f4a0d831819e111cdd3726161e14a519e6df17",
+                      "proof": [
+                        {
+                          "c": "9530aa00d6c12695a23c43098cac10b8df865e17833ec38ba864932ec082730c",
+                          "u": "6f3c903f2defd3807e4e4b1876dcb19485c11cc714852735a93927f792b8dc0e"
+                        },
+                        {
+                          "c": "891a11e27d4ef0f6929a3fb38c74911aa93912607cca8ce7f5d97e08877ed506",
+                          "u": "b8dfc8ef989058d6d77431e6bfcd9f06fdeac35dc5a562257029cdd6a7fdc50b"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "abstain",
+                      "alpha": "8eb3b82660e17ecb3581a33ed77de7c99483f61dfd9a79cbd905355311de2357",
+                      "beta": "7a3d7c381a19ab1b9077042f3d2e1696eaaf5732913886d038f75dcb242f5a44",
+                      "proof": [
+                        {
+                          "c": "11b5e14c1941f4fb05526398c7fc3b9a69569d0469d5aa845d1d673e5802a60f",
+                          "u": "c11507d41c6bbde6bca94663e07006bfb7eeb18c3ab84af6dad16e0f2f1edf01"
+                        },
+                        {
+                          "c": "c94ae553c07105e85162f7702062a277cb907cf62aa5fbadbac902f236f81b0c",
+                          "u": "c547a1bbc249c25b9974344ba46de60a878cf3478641a273e96f1f243e3b780f"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "27e6cf2f097d565b6d862dd351e2f2a0a0dc66741aa3f22ef468f4faaea3100c",
+                      "u": "a2ec97d2b77bbaae9f8c51f65942501701241377d1c68b5aeec0d41056d6be0a"
+                    },
+                    {
+                      "c": "b7321aee5604e8377b269054ee83536bbfa6c70ad6dda46e498dcfd722f4450e",
+                      "u": "b8ba670f0249f0a80f7a162fb5b8af0afa97a855c676c0c5659c7f2a1a141906"
+                    }
+                  ]
+                }
+              ],
+              "sig": "d1e39129b570b4d62ac038815c7adf79cf3bb78011ea3309b6386aa7478ac9768ca10c1e743561a8f98fd7bafc5ef1aee589147ade70027f6a567903bace9f0b"
+            }
+          },
+          {
+            "index": 12,
+            "entry": "eyJjIjoiMDg0YTQ2NDk4YmNjMjIyNzk5MDNlZTA0ZDI3MzAzNjhlNmE1ZDI3ZjQ0ZjUyMTg4MDQ3MGQ0NWJiNmE2MDMxYSIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
+            "body": {
+              "v": 1,
+              "election": "election-2026",
+              "credential": "d637193ad3aaff6a6ea13bc2176f789e2580dbc269cc4e126b8644b352b8ae6c",
+              "prev": "5cb3c2efdfa333bfdd41d8a19d3896e87da2aa7a3f42d9e355e45f7558602364",
+              "answers": [
+                {
+                  "q": "mayor",
+                  "choices": [
+                    {
+                      "o": "alice",
+                      "alpha": "06a56ac17c8efd61cd48f9b8bcc0f77cf6d9f5a4a5f29bd2d5172c63a0638664",
+                      "beta": "186b3302a9f72a53b2f3ada771b002f7cfe5da27d616a8ed8380c59b4958d020",
+                      "proof": [
+                        {
+                          "c": "46ea27b4e2201659f1c4882a072f0a4037f1690adafe38a98e280be61932a20b",
+                          "u": "bd9fa3d02efdfacd553f60d0651fd4f1fd1cd18657e6d83336aad92cd64d9106"
+                        },
+                        {
+                          "c": "e014a26b6e575da88e3487b7e9e3158cb47830ef19ed8eeecfbdbf3a3c407506",
+                          "u": "82e87617f96206af5d3317499083dd580f5c55e466e1bc3789ec18b94a581b09"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "bob",
+                      "alpha": "5ced34c8a06c0df43019de68a83f6c803843ce7176d1e542dac28d2b4804453b",
+                      "beta": "ea75c3f943c9124a4d959b3c6f2cc380d18558ea1bc5b3390f2ec02071a6cc3e",
+                      "proof": [
+                        {
+                          "c": "b72c93b414042505c03bf9d5a24e2ffdae741565bcce5fcf20cd742d25ae6c08",
+                          "u": "5d553421c749b782d375dcad1bbd281c29ab3522fe2bad0aa7c151b4c9a5ed0f"
+                        },
+                        {
+                          "c": "2f3361b213c7644b31c42fdfe137e873951fb2762de8ca7a6066cfb75fb2bb06",
+                          "u": "2a67c473444006e4f0f140cd68abfadcfaeb2be10b357f4a81ef9075d84b160c"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "carol",
+                      "alpha": "acc93a5475165e947ef8a9614742e39367a6feb91b41ca270f5c043b6d6e877d",
+                      "beta": "0ceda9c1d1c718c49caede8af0dd46261f2b125faaad16cff3a3f1db7e3b8a64",
+                      "proof": [
+                        {
+                          "c": "18bde9fb200df6a152d845250a2a6b8386b8e657145891f9f22d85e01aca5801",
+                          "u": "778a688699e94946083d527c7de2c02e56c4e6000e5e1fb478056e5523b12202"
+                        },
+                        {
+                          "c": "785a2088e9f672d182bc3e98939fa691d531c57dfbcd288d4dfac4dc5b153708",
+                          "u": "83daeb05d0c61fdeda108a6eefc7f374261e53712c1e10c3d0a21534a15b6607"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "0407357b8bd61c2b7a666b75a9b3cdbdfbd7dea12866ebc87a0b657da096480d",
+                      "u": "380ceca0d378522333a82b18cc3f2dda2804d02880ac2ddc84f140dc7d76db0a"
+                    },
+                    {
+                      "c": "fd1d89f1783009d1aeb99a524db9a64dab07a18a6c5919918ae21cc652879807",
+                      "u": "818b4b281133a6840dcf27c4e8200fa86ce1897349f12921f53d613139cf7703"
+                    },
+                    {
+                      "c": "763d66c63bcfb644ce88f45cf8d5bb1474e6ee6ed5437c7eb31df53257894302",
+                      "u": "4d0976ab6c726a418dd2b6ad98be2634d34cc5fb412089fab8538d31f50a850c"
+                    }
+                  ]
+                },
+                {
+                  "q": "council",
+                  "choices": [
+                    {
+                      "o": "north",
+                      "alpha": "38c2f168e6247b0d30dc602edcf2bcf64e1d3802f84a328f37df3cfffe79f966",
+                      "beta": "86491201790dfee8812cbac90561b9478ff54daf40efc4d5912dcc8044989242",
+                      "proof": [
+                        {
+                          "c": "004f69403ec4ecd7e8540d2e43893b5d1ad6e7fb779e079728d35081b6ccb007",
+                          "u": "f2efe7f6e8d7a3a1ab4fb3ae3d18a2eafbaefee67528abfacfb4359505804005"
+                        },
+                        {
+                          "c": "73044b020668a52b27839f05be1b2399d4daabc9ff187904c82bcee417932804",
+                          "u": "3d72272ff69cf3db4aa0a27ce09d45217618c6dfe1fcac3fb43cb27f0602d40a"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "south",
+                      "alpha": "9e3c54757e6fceb99e66883b74630eaa1ce37f28988858bc2874e99546ba6937",
+                      "beta": "dc0e4e525811909bb2b182a3c068e857d4e7a001bbc031d05b31edb07c3e760b",
+                      "proof": [
+                        {
+                          "c": "dbc9bbfd92d20e91e55d28e9bfea7043ea069f5765dfce5bdca8161cb654d608",
+                          "u": "fc144d15be7baa669ac39bc7ed0c4f3d337e0913dc9ba75f2a45d68f0141280f"
+                        },
+                        {
+                          "c": "d10f91ab094431bf6913d6b5636aceee531a1eb471c5e47397643f59dd50730a",
+                          "u": "15229265cb65b00d638b0b3da38baf7a8cb09633299d945ef08f6b77c84bda08"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "east",
+                      "alpha": "be53e675586b81e4d96da58f41df11fc513b3a6bd9fbcf372e77dcdd8a5aa92a",
+                      "beta": "0055b61647afc37baaea7f87cae710ab4bc822e1caea7dcb4c668da122af424c",
+                      "proof": [
+                        {
+                          "c": "3c4c50589b62bc7d3b6507dfb780d97e2352ca650e5bba47479dade4c19ddc09",
+                          "u": "604c26e25daa58f9f3f0034419f66370bbc74ff482d34242b673b97f94eb540a"
+                        },
+                        {
+                          "c": "5ac99053f227d3a628d5d0b53eda980a5c8702339c98c04aea27d9b7b86c2c03",
+                          "u": "f6ec5836e9bb671e910abe65f25440b2d17a3757d244a40447fbbf582e906708"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "west",
+                      "alpha": "a2f71d7710d09bcc9d1155c1555fe12c035ffe78ec531fcbdc6945a4f9546c75",
+                      "beta": "12bd3b3b41c4089ede6bb7155fb799bbb74adcceb129032309657f7a5ff22411",
+                      "proof": [
+                        {
+                          "c": "5661806046f714e553f206b014a29aa645a51659b98356f654233607e66f9f0f",
+                          "u": "efd831d7cbe1fc6003a6450765380660ec7fe38a3be4fac1b675e73748aaba07"
+                        },
+                        {
+                          "c": "e5bf4982c2dcd1b9ffb4f0e51741bfb72790d60657d647b40992958141efb802",
+                          "u": "7bf803cff1c5ae9546091beb94355ab8ada5db203abfe9557f2bb61094cdd706"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "0a9e124b978633d51047f12c48ddccfe3db099a6ef3944a1cf9add9795a61707",
+                      "u": "81275b2759ceaefa7d7cae46ddbd8b92b57d0195497bd1909fd7e4f57ad03203"
+                    },
+                    {
+                      "c": "a4bd9fe351958c475f083d7b07ecad9c3a25d41a9fdbfa426cf9d6dab7826d06",
+                      "u": "6bef9ad0a16f9d71acfe6b74d4919fa3654e951627ae2158d85f79f4a6948c07"
+                    },
+                    {
+                      "c": "d148ea65ffba39bd88f693400e24a8838e69279ecd27502729b8ca2da392550d",
+                      "u": "616e84468e10d3c9a229fb304b120eaf09bbf50d7b1a0adb8f9270faecb76301"
+                    }
+                  ]
+                },
+                {
+                  "q": "measure",
+                  "choices": [
+                    {
+                      "o": "yes",
+                      "alpha": "c8a799d98297a2f35bc16142b0db09533f7990b62114ae57cfe0dfaa86a56d41",
+                      "beta": "a8b227bc16c757c8297f41c1b65d84618794b292a2d1a27e47a951bcbaadd40c",
+                      "proof": [
+                        {
+                          "c": "a7c59b7c96858289daf2d3f487e1d4dfe783a6f5c7bf9a886ddb4c63933b960b",
+                          "u": "41907e0de329b98d3dc3a1c3c914e754e5784900286acc05bdf9d75a5e97eb0e"
+                        },
+                        {
+                          "c": "d3eabb955a2e7877351ac4053af195798afbd9de0cd0127a7521ab5b5f662f05",
+                          "u": "85d5365c6174fecc7b4f783f00a6054a489697adae137f425300810dbfc30b0b"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "no",
+                      "alpha": "94bebe5f06db8e65cccaf362d309d4c5263f9ecf43e5d974e3913b461b912c66",
+                      "beta": "0a4faa95229242410fe767afa3b6078c97297a510a1027fe9fbc65047e2b2073",
+                      "proof": [
+                        {
+                          "c": "435bbc9c5241dc79e9631fabc324d44247147fbfdaf2bb0783dcaf0c82b8830f",
+                          "u": "12dbca8a56baeca7f17fde0d39ff0a4822c56113fd5d63d1414a841895541b01"
+                        },
+                        {
+                          "c": "b0fb3f26b7aa95d2122505564f79f214b93be4d28ec4b89a759df13612ac9307",
+                          "u": "7bf1b3246307cf5dbd480b1fa6c228a7b0d8db0dbb7e3abdb33b178ff19b6104"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "abstain",
+                      "alpha": "ced6e9a7a4087f8d201e163deb5abf7e3331fa11156e2dddf7ce39b34f22e933",
+                      "beta": "ded23a8055e725428e15cb9a63075a896ed85c4c1b7a91b080fe93fb730af814",
+                      "proof": [
+                        {
+                          "c": "a1d81303c4df929a1afef52b9a3de5027a3a64a9b023acd9ae6cc747756eea0d",
+                          "u": "50014266d0c982d42dae67debd3f4a49f9a11ca1abeeccabceed90dd4465ca08"
+                        },
+                        {
+                          "c": "c8567445031e7f6c7727fe838f8cbea51ab92c0f743c867e77abdb79e97fec0c",
+                          "u": "a09742b69a804dec66b1480830a28b0acf79300c9b72649c71b88237bca73b02"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "98566f68b988ee1285ce31ebde76e92a9e36a3882642748f4d326a907d413909",
+                      "u": "bc3ad04c742bcd9d6cf88661e3d741367dc8ecfc604553cf06cece38a9d7df0d"
+                    },
+                    {
+                      "c": "042b2e60021c59c56667abd39f774d77b4b4204a52d3a33b15761fae2698ce06",
+                      "u": "b39b878eca4c8e4d40bed923e861d7b0834427cd996a35447b441f4b3233df02"
+                    }
+                  ]
+                }
+              ],
+              "sig": "c086c3e317c7e310dfd854a7fba0b897a00c33314980756b54cfc29f57fdadf83dd968348d6dd55f639a4438cc183491b418d35b3defc0b6164a99d05af6590e"
+            }
+          },
+          {
+            "index": 13,
+            "entry": "eyJjIjoiZmI3MWEwODdkYzFhNGExY2RiYjE0OTk0NWY0N2YyZGQ4Y2RjZGYxYWZlNTU3MWZlZjA3MWQyNjA2NmM4YzEyYyIsImtpbmQiOiJiYWxsb3QuY2xvc2UiLCJ0IjoyMDAsInYiOjF9",
+            "body": {
+              "election": "election-2026"
+            }
+          },
+          {
+            "index": 14,
+            "entry": "eyJjIjoiYjk5N2YyNDQ2OGU5YTIxOWJhOWRmZmY5NjkzYzczNDdiOWMxN2M2MDA0ODJjN2Q0ZTVhZWUxNjNjMzhmNDQwOCIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjExLCJ2IjoxfQ==",
+            "body": {
+              "index": 1,
+              "decryptions": [
+                {
+                  "q": "mayor",
+                  "o": "alice",
+                  "D": "a4e51c781d438a836af280bd83f7d76023db1d40e754863d5b580a958f54507b",
+                  "proof": {
+                    "c": "24bc18c93286fa2e8952b644e70120da03a7f3141645c75b1de8d524b280a40c",
+                    "u": "84c9c625b3203ae3fc6036e89509e3cd46320fbccff6b70dd6ec31d8bfe60203"
+                  }
+                },
+                {
+                  "q": "mayor",
+                  "o": "bob",
+                  "D": "6a013f693c6db2037089482896c4a3d03eeb5eb59513e255100c7c95c21b3069",
+                  "proof": {
+                    "c": "45323f9335252c5203ee2738af8f311ee63a5fd4834ce06ca8c92c1ce8899909",
+                    "u": "ac10f45882a1b8f9fb727502fb979df3233ca659af16ef2b166b432196b12c0e"
+                  }
+                },
+                {
+                  "q": "mayor",
+                  "o": "carol",
+                  "D": "c0b3136bbcf957c508f7b27bcedf1aad6d475f1d36445a80b24e0712c5f1187c",
+                  "proof": {
+                    "c": "98b7a3893d28f8d5c461063ddc70aade307a0d62ec76d9a69ac1db0a50cdff0c",
+                    "u": "c1eb2860862207ede8902ddceb223310de292e64c701a3980ed4164d6a210900"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "north",
+                  "D": "507c2a679f07bdc9076ff8760595aa2d85995a99c9efb61e05690366020ab939",
+                  "proof": {
+                    "c": "14f6985571aad57153a0e15e9d92423f25b9d4c33628b75118f3c41ec1b4b206",
+                    "u": "525e951b5b436f564d13a2b16789a07e535bcd3d18a99bf8fc5e790cdb445508"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "south",
+                  "D": "2279048b0cf4830a7a77c77ba76bcca0b5a95e663a914eaef923a7af7eb44305",
+                  "proof": {
+                    "c": "74df83967d1e10d824ab1bb48394b6991d6e4f6f6311c4221312065fb894200c",
+                    "u": "d2bbc01b2d065088bd253ac6df406ae952639b21018f9359e5fe4a73d827b10d"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "east",
+                  "D": "1ac03a78c1e58120dacbada485ffb3b927b0f97c20ea8bcd8b9788b64c4fa542",
+                  "proof": {
+                    "c": "60c2298c724f1975e74fc540d7f59244c540d068bf85ca68fe5fddbcebdc980f",
+                    "u": "9fc7796cc7ad878101008f91081970332872b7cfd8976cbfeecdec69ea99300b"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "west",
+                  "D": "c2654cd746d9ed0f578231d0d4e2bc9c0e285576da4d42e3311a01f445b9b62d",
+                  "proof": {
+                    "c": "90c45443aafb0a4b1f22855190a18421118fdd4fdfef8a7dcd536a9a87f6e002",
+                    "u": "ddea887929e1ec7d2cd50c249f6ae73548fa14969d142e1adf16485e66141d0e"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "yes",
+                  "D": "8c1b7c4e85051ea757639b100c807ec09b3c1ee69e07550f8ffdc80e45fd395c",
+                  "proof": {
+                    "c": "5c985454492f62b07732097d85c509bf68a5495764b6b1225447470676b6910e",
+                    "u": "5814b9d8e050afeb842051351c38f66fd28bfa104afb0512156d3fd0366cf705"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "no",
+                  "D": "9c2a441beb97d4da5581c5d571ccf5655243b4acd25ed6a77e90809d6ed44b32",
+                  "proof": {
+                    "c": "167109968f1973ea17a15b31e8a3ec2d1440593ef34ef35b4c8a56de231b7a00",
+                    "u": "4fc6b6d3f2853c3fb6d221a9f7ab8791be850bb02d399ffe0de671d71e8da30a"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "abstain",
+                  "D": "8a366c7f4b1c1ab1d994f51c940cdf3cacf99d1d447ca6212e363c59f0d7da1a",
+                  "proof": {
+                    "c": "7b3ec35e896d3dabd8160d3793c87387324b9df31612ec32a23b8346097bd700",
+                    "u": "c30ddc07ef621e865c1dd6f4d1d4e270afa5ff87dbe2420c31227d88e1e1070c"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "index": 15,
+            "entry": "eyJjIjoiYTFhNmY1OTZmNGQ5M2NhNjI1Y2MzMzllZGEzNmFjOTRiNjhhNTJhNjRkYmFhNWEzY2FkMTUwNzQ5YjYyYTQyNyIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjEyLCJ2IjoxfQ==",
+            "body": {
+              "index": 2,
+              "decryptions": [
+                {
+                  "q": "mayor",
+                  "o": "alice",
+                  "D": "60a5e11fc811e714ea45956898f751f757e41092dd794228ba21c7bffb165318",
+                  "proof": {
+                    "c": "66467290f032c14c4b5e1e094f7fafee2025477ea56bf4071f518fb73f08280e",
+                    "u": "a4d9d872d3266fea2db6efc4bad0701912b2e0f59cc66804d59b3c721e966f07"
+                  }
+                },
+                {
+                  "q": "mayor",
+                  "o": "bob",
+                  "D": "1a6ca413f885652be38822f90b9eb3b8f3e4ee2725679846d6f37070fea37938",
+                  "proof": {
+                    "c": "9214ab7be38e2a6eadc14937d3d08007ab8a8eed498d64a05524b5b56400a700",
+                    "u": "aaf270c0fe33971509693d8fe4ef126d279261253932734db8cac0ad4dca0809"
+                  }
+                },
+                {
+                  "q": "mayor",
+                  "o": "carol",
+                  "D": "ceedc7d7ac56cac587795d97287fbb809ce619aabeefd02affb4e1b8645c521b",
+                  "proof": {
+                    "c": "938c99cd95e473cd0c505d1ac296d3fa1e408e59df61df78dbf62c8bb0d30d01",
+                    "u": "6c983d89de0121432f1eaa4c80c5655b47903b4e93c7fa9c17dd5c75a6df8503"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "north",
+                  "D": "ba498497defec52179c5936ad8106e842aa312e05cb8d819e8736bc7a9c52b6d",
+                  "proof": {
+                    "c": "a7c43eadd0e97bde195334a1909c0d151cbe2c6a4343085d29552c971cf53006",
+                    "u": "27f7562e7986b1fb3c30614230b210348247e5e1ef62a215421ad5ad5b03e606"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "south",
+                  "D": "244f6dc1ce39cc7cef761a153d8520d445c9ca3b169c6d85fdb8ad9f0a8a0e73",
+                  "proof": {
+                    "c": "e86985adcea8fb72c18332ad31cac2bcfa5a5e6f2215036764899b2057d00c07",
+                    "u": "e4cdf92f552d41407c3137aa5b49da6f54dff9445b92f2b8ac6cad32e82f0a0b"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "east",
+                  "D": "b0aa3203d4b0e5f8a8edf77d63d6c2fd8b766376e65aec41704e232a1a5e4a25",
+                  "proof": {
+                    "c": "45c61e7bce3736408049f381fcea8c47bf79d4ec4c0484a077dc3c92058eee06",
+                    "u": "4b7a35aac4733473280c573f21cacbc119f18c4c0e03919f3ede9d896145d90e"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "west",
+                  "D": "ce63bac70e656db6bd2bfe7aca2beb024777febea2ddf43a29bc6a89b353247e",
+                  "proof": {
+                    "c": "1a80f7b1d6690bcf8303c156f16871b388e1e28e4cfedd5a533ac9e0762be309",
+                    "u": "3694d11d64904dedbeee0401f7a72cd7013edd19f86f05b31f95ec662cda8809"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "yes",
+                  "D": "5ebc649e9ac005405358ac1f0b1d6b81d8319993572fc6e6482645666407dd17",
+                  "proof": {
+                    "c": "58ef70886662264bf75f7f72dae20a5c5a59a61c19854a8d824939e5b823dd08",
+                    "u": "c4f4efe73ad208734d94e1e27fa5abf5699bfd3494957e1e953dc556789d0402"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "no",
+                  "D": "f6ab01c3a14c06fd99516fd30ca62582f7c6b8a00b75f07ca89c2aeeea0c2b50",
+                  "proof": {
+                    "c": "a0922b0e81a6cc4bedba82dbaec3db83c974ace73ce4731f780d74ebb64b4503",
+                    "u": "9da8f05bfa17fc53aade4c349e4304a4a3bdbbc6dd42652ec96ffa09369c100b"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "abstain",
+                  "D": "ea637b69a1eac973727473698085692938868f28feb7608dfe7e8043019dc002",
+                  "proof": {
+                    "c": "1b6d3d48551b2c82b0fee049e39b19fd1d175c7bd2c687dc2ef16b2ed8a3b501",
+                    "u": "7a2c17a48592b667ff9a4f0e12ef269344084a5d15f91dde71d8a806cd966c05"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "index": 16,
+            "entry": "eyJjIjoiNzI1ZWQ0M2FhYTk1Yzg1YzBlZTY3NjZlOGJkNWM5NjFhMzdhM2VlYjQ1OWE2MTdlYzczOTBmZmJhNTkxZTQ1NyIsImtpbmQiOiJiYWxsb3QucGFydGlhbC1kZWNyeXB0IiwidCI6MjEzLCJ2IjoxfQ==",
+            "body": {
+              "index": 3,
+              "decryptions": [
+                {
+                  "q": "mayor",
+                  "o": "alice",
+                  "D": "843a1593726d4adc70153c38fd48e780952a5752297bedda5ee6408e9a589345",
+                  "proof": {
+                    "c": "f49bd876b9c5904eb426a1632497e071cd609fe16fd89afa94db0a0a8a85180a",
+                    "u": "04679b4fdd5e39d5558af5e94a33206b99c004becb8b7e1aefbb8a8d9eb59a01"
+                  }
+                },
+                {
+                  "q": "mayor",
+                  "o": "bob",
+                  "D": "26e65fc1c34ee4cd7aeb5c4589b929fa54f937fa2a39176aef273d6a12523c13",
+                  "proof": {
+                    "c": "a612b1af5443ef129402c9415ceddeae4887decd90d0b049e6d2b0eb34bf5601",
+                    "u": "c605940bc0e41d9ad27d8cb0ca47fe9c73e28d8b494000638bf30a8ee7318b07"
+                  }
+                },
+                {
+                  "q": "mayor",
+                  "o": "carol",
+                  "D": "924975ffd768540f97de74b231d020d3317a78d86f15fa86a80f413e908e5e3b",
+                  "proof": {
+                    "c": "d97eb92691ede45c702510582d9014dc0f92d0029d79fe14df03719377f65307",
+                    "u": "0c32569988d5b74b6e283c3a84e27f304cfef193a67072b77faa8bf4966be504"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "north",
+                  "D": "92266d0e879b7db90409ed9067187070bc819d844a2d4155dc18dc2cb3a9c262",
+                  "proof": {
+                    "c": "e8efea1bd1cce3ec4e95ec61a0ebac9eddf0ac96450c059f5322340fa3c4eb02",
+                    "u": "0dc852d5336b1d7f87fb4c4e8e7dac350249888fe5fe4b3e408953ee87df2801"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "south",
+                  "D": "ecda488d814a2388fb06fef82624f440daf758edd2c2864413f4b1f3bfea644a",
+                  "proof": {
+                    "c": "0ff9755771f52f4da07bf7c9d7687bc587f71d718415a7dc11cba53503d82409",
+                    "u": "6e88acdfdca85a6ee4336ef1fce66d49486f59dc51cb9d232c891f58f651c306"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "east",
+                  "D": "2a9cf3006f0308e01601912371ae0569b7f79bb7dfe32e4b8722831aec24cb0a",
+                  "proof": {
+                    "c": "06ba9129d8acc409e00f549c4129da5ce0e7d5d75ef1c8f3de2acc65c102d20f",
+                    "u": "fca0812f9907c1789ab5b949818f731f5e86368d2dfb6ec47748681b5531ab0a"
+                  }
+                },
+                {
+                  "q": "council",
+                  "o": "west",
+                  "D": "868117825492ec895fbb597349ed7cb464768ff8d984e3c1fb9015ae6af31061",
+                  "proof": {
+                    "c": "0ac6c8017f02bb99d7c52659a2ccec057dfcdb4653a037196ae656df50e91300",
+                    "u": "80c240270559d81850b21993cf712ecbbc548285b8adb94e7ee9188ccb7e2a05"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "yes",
+                  "D": "56335d1aa74e4847b24a506f4c4245625c4f44724b2c5c00def7f07fdb1e7e1c",
+                  "proof": {
+                    "c": "8f0ecd1fd9a26ae9215e1f5123825dcb0fd76714222d7d1faff17d01542ac506",
+                    "u": "0355b1516627a01a5604c824aeddb248c94df4a03ae9ab9bc8f7c0acbeba4f08"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "no",
+                  "D": "4c49e4405b98f2ce02f5e79832f8ac37c524ec61bc8bb455bec1ca0b101d8c20",
+                  "proof": {
+                    "c": "c698c82c0ea149ef48036f51ef9bafb6379b35bfd7cdadc778f80fb8a6cea703",
+                    "u": "d89aafc8c984932851dc0c3fd48d6bce9c99dc8244912742858bca8ac5e02408"
+                  }
+                },
+                {
+                  "q": "measure",
+                  "o": "abstain",
+                  "D": "ae171b4f5f6b9b06aeeaa1ff1d84483e382cb618aef467eae4e386bf319a5e1c",
+                  "proof": {
+                    "c": "6c612072c18c16d790602033fe7cb646838c49f00f195c30307d8917c330750b",
+                    "u": "15295236755a570ccbbbbef760ed1637fae8500a67600606446103bd9a753700"
+                  }
+                }
+              ]
+            }
+          },
+          {
             "index": 17,
             "entry": "eyJjIjoiMDQwMTEyMTg4MzljYTIzMWUwNjQ4ZmNkM2NjMjEwNDk1YzkzMDU3NDk1MzhiN2EyZmI0NTdhMTY1YmU3MDc0YSIsImtpbmQiOiJiYWxsb3QucmVzdWx0IiwidCI6MjIwLCJ2IjoxfQ==",
             "body": {
@@ -37613,10 +37439,223 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
+            }
+          },
+          {
+            "index": 18,
+            "entry": "eyJjIjoiMmNmYmI2NjM0ZDM2M2UxMjVlOTJjNzZhMjU2NTY3ZWM0ZGVhNDY3MjQ5OTc2OTIwNWJlYjU0ZDYxNDE0YTE2ZCIsImtpbmQiOiJiYWxsb3QuY2FzdCIsInQiOjE1MCwidiI6MX0=",
+            "body": {
+              "v": 1,
+              "election": "election-2026",
+              "credential": "2b4a145f2e87d9a2efcb24e036bee3fc06857a8113e76f4328abd76a4e543c61",
+              "prev": "",
+              "answers": [
+                {
+                  "q": "mayor",
+                  "choices": [
+                    {
+                      "o": "alice",
+                      "alpha": "ba99054419e21c977e113400fae3cd27f2aaa860af00edbb592b47280cfd3210",
+                      "beta": "989a8dfc847cba55b62084dbc7726bd4c097bf10663917663d0d5b11f03a9d54",
+                      "proof": [
+                        {
+                          "c": "a220122d69b86f94a659669280441db6554ec14d11f8eb4393efdca534663f0d",
+                          "u": "0b068b81c8194c64ddd3a5b6eb421d8bdcf9758ead2334da7d5cf84bb160fd00"
+                        },
+                        {
+                          "c": "e43bc1d6eedaf301af9a05859cf0eb894fc9d7700c074720e2cd96bc555f960c",
+                          "u": "adea7a9e468f861680452322025aa9b621db06cdc0a49785afe55acb65d20e00"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "bob",
+                      "alpha": "8298118fef2ed69b61655e3820ea4b9d6c225be7eb99d38d1018deaad7acc761",
+                      "beta": "66bf7cbc99b1c94ed5a9573dfc3c2340ce1c436481e09e65bdfc7edaa944fe3e",
+                      "proof": [
+                        {
+                          "c": "99ecfc6ae9be2b047b63b23b70d256e5988760b1aef41395de5a3899307f310b",
+                          "u": "105087177dec153b43da5ae6763a87ca29b3a98f8d6345dc676f40d6ca177f03"
+                        },
+                        {
+                          "c": "f549cac8482dd1c3efed31d7faceab0c4d9439a407c516d35ae485e00f56e30a",
+                          "u": "7527b9b6d7bae37233c05211cb4218b14b7d14213d4a5b4c2ad97af3fe6f670c"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "carol",
+                      "alpha": "82a51ce7c45c4b4fbf9b7277d961731ac254e00695dfbfd845380be43e2c4134",
+                      "beta": "4ccfab7dfbbab992b92daf3dca2a123fe7b219e6f85732096c5c6e29f1647a2b",
+                      "proof": [
+                        {
+                          "c": "2b3cd3237ed0dae32a41ffd6b50da6ede454733f2862258584f70b1970453302",
+                          "u": "a2d59f3a3cfd95277d609d3bf7f70b8bdf2eea6d054f4fae9a7c6d3bda7dfd01"
+                        },
+                        {
+                          "c": "f99f9010b3b09321e7ebc2dcaddbae501fb2799db07d359d9239c7a290db3604",
+                          "u": "44802359706c924bc44de3ffd3a646a283a2242b7f6e6e2103db208966b9470e"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "af65be8631d43da972b4fa874546cf99576af0ca0e090311e844d06c96cff704",
+                      "u": "c6d335e940b82dd21c93e554d19bbfb63106211545314138a23217c443f2ad04"
+                    },
+                    {
+                      "c": "2c4327b83d284549b123498399e2ee54e79387d12f1405c92f17f0604f207402",
+                      "u": "562ed78e141687df5666126f73320af6a8f08103c193909b840f3308d2175404"
+                    },
+                    {
+                      "c": "c520a8808527434318702414ce05a044efe6c1ce103535e907a7e8a7f023b301",
+                      "u": "eeb540b457526d8b5bad29d6cca5f12ee6d233224f3bb8f9401f36828208ae06"
+                    }
+                  ]
+                },
+                {
+                  "q": "council",
+                  "choices": [
+                    {
+                      "o": "north",
+                      "alpha": "443b0be798d53ae7ae25fed1ac91eca9f6a49d29ac78fe85c3d7875386d9e217",
+                      "beta": "2248f371258f967f9113193b32c4ae19539e6ba1da16b764f45cee248d8a6e49",
+                      "proof": [
+                        {
+                          "c": "6e7d7af9edb6aef1f77e6f8e566a6668bc6d95cf06db244e2d0a939fd03b620c",
+                          "u": "29de631fab8a146ffa48b31b1773b724b14b54bf47e86002d4548deb377b3a03"
+                        },
+                        {
+                          "c": "1d55d1af22ec82207cfb3329ffb029036c5db2f23ea6a046f1df4f38cc1abc0b",
+                          "u": "6ba52492656510d2bfe5ecf5c014a12182cd8d845381a607a4c6dbd045c87507"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "south",
+                      "alpha": "ac25bda0dd76d3338944d8a0e11294ec8f82e7e26d13d6d35de911c56fbc4f48",
+                      "beta": "4280c50a42a1a2e1ee4b826f0bbd9485c79498805eb0be656ca7e29ce8f68162",
+                      "proof": [
+                        {
+                          "c": "3b7a1771c811f69b20e4a02318e1272f2cf8c564ca7acf379b3526ed60215b08",
+                          "u": "03b23e95210c89eefeca0fed014e2f63a5b24a7352f53483278001cd703e1b09"
+                        },
+                        {
+                          "c": "40faf97a1392e92ea35e8ff10d9cbbd8df9470b075c560a852524f0724c99d00",
+                          "u": "03ff1ca491b0f0a6923c38a865ec2f4ca0bab15906b08830fcff82b50dd21b0c"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "east",
+                      "alpha": "b8fe39eba5fc703bc92a063e2dce9157edaf82671b95dd4b76bc9d51c34ec91c",
+                      "beta": "fc662335320a681c2d78d292c85242c09ae8c0b6be56586c6728a606d6f4a51c",
+                      "proof": [
+                        {
+                          "c": "8b1f37aa108c92e9e0b913a6cbde2b7586f9096a481d4cbc78c83a94a6ff0e00",
+                          "u": "5810251ed8f386000ea92b7fa40222335f5843abe5e9a6f2872b3d1ff3b22e04"
+                        },
+                        {
+                          "c": "96fb42f89ec22e10a5238113a98e1685e10642ccde496bb87557ea0b863d0008",
+                          "u": "08a78464b3222edde7b8836ec8524dfe0591871de834be137c0bf861a28c1b0a"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "west",
+                      "alpha": "aa6fe534bfbfaed11ccdb322d5c024d6b912f3a5221b9c53c1057360fe15b42b",
+                      "beta": "70a227c00a9d7399df8554836c7adf5258215e61b15ee4e82969876f0fe97210",
+                      "proof": [
+                        {
+                          "c": "3875881a1005d7efabd4ca855406005b9fea758138d67fbf3c5daa318f8d730b",
+                          "u": "db4f3e4a8e6bd5071e04f5ab566f876371ad15f966a0e3a4913b9ad1c382d900"
+                        },
+                        {
+                          "c": "de8c1fc3b00520fe478089552dccfb608735c1e2e365e30723e7c0ab40f32c08",
+                          "u": "119a2be77baeb6a202664e05ad147fae47898eb8141e096a696c86c3fcd76f0c"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "907e427a20d4090143d48b973e82a1296497f9e537374869d9f6082120eb5401",
+                      "u": "62114be875ca9b161b9eee12c6d43dca3b39ca7c82fe607c3da380f7117b170e"
+                    },
+                    {
+                      "c": "19ffa7e40aec787f5bb09f25bf304a595745eae0d5375477616e63615de6cd0e",
+                      "u": "6154c02ca42d587a9660e9face408608fb8f1c06470ff94063f85abfad212704"
+                    },
+                    {
+                      "c": "8c1946ef7623e6dca7ea564451a2bb5dfb6edf7c9acf337f800fb5adfac4c005",
+                      "u": "7510704afee126e0651a205afcf61a7c834f1524c1ba622242267296d44d7509"
+                    }
+                  ]
+                },
+                {
+                  "q": "measure",
+                  "choices": [
+                    {
+                      "o": "yes",
+                      "alpha": "28b62cb3c01d2d81e59e30b02f6017e943af0776d0dee5d59130568d9246cf43",
+                      "beta": "6c144cb7ca5bbfad6fdbc2a1defd4b683ecfaca0da05ed0d3bb9aa384907d933",
+                      "proof": [
+                        {
+                          "c": "e01088efaa5df12b498a87c34149714b1216c7bd6b011b826df65f9ea69de803",
+                          "u": "463a508dc33f2e9f0e9b300ee0dcb05e393aa47aed6d316e6969133ba5677609"
+                        },
+                        {
+                          "c": "1ea329beec50fd7da2f37a7c4ea04a337345fbc55395ab2171598d0b4ad55406",
+                          "u": "9916f882e035fcd9bf5594041e601fcd4babb35c49eb33300105f01197044b0d"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "no",
+                      "alpha": "d88c580b09f8addb1b9cfab72c852081115bae56272449750334e9d348771375",
+                      "beta": "2c179221445938f132bd15524efc232b34e4f2f0e4573686de1b78e0e95a6842",
+                      "proof": [
+                        {
+                          "c": "4c36b8eb2d5b09cd50b3716c36fc790f135678bb9f8886d103a45c178166fb0c",
+                          "u": "52b45d73273c36267d38fd4f5683bb10c59ecf961ed6df40052a2daf17b37107"
+                        },
+                        {
+                          "c": "e13f30edf84d1a012c2cdd20252662f81c74a172ba815687cf6fc7ed5caff802",
+                          "u": "0359b967a0338fba5f31685c11fae3f53ad492fb5cc234c14740d6097ca43c03"
+                        }
+                      ]
+                    },
+                    {
+                      "o": "abstain",
+                      "alpha": "acf7050c666dabc8edc2dea204334cbb067b9eaba2b2fdc64c490c5376d1ba40",
+                      "beta": "4a151106f89d5cc803ecafaba6d517a502943dcb0108813b1478a9128f97ba33",
+                      "proof": [
+                        {
+                          "c": "af890728577cc67bb32c7512068b9ff95327ee33e4947aa663f3904fa70bf70a",
+                          "u": "104c55d41bb208c48de12abc7b8f6070a6ab9667fdccd6090ed3c790ed60a109"
+                        },
+                        {
+                          "c": "d500f9599e2fe45d02bd36267961f2b60e2d9d3d754d42d732ad9e7381d5a90b",
+                          "u": "e3603786cc5a7f8c555a2044661a47af1c1d358c8a487d039d2efb3055b69f03"
+                        }
+                      ]
+                    }
+                  ],
+                  "sumProof": [
+                    {
+                      "c": "ba5b064355459aa67b38fbd73de1652c589cc64af35a14320044d81a01fef409",
+                      "u": "f787b5f6cda0b5e1b02ad3170a8113c0b107ca49d7f1c5507cf8bfcdafe37601"
+                    },
+                    {
+                      "c": "1402ea8710057a1745236487551677d70d54ca81039c9db1997e23d718083c0c",
+                      "u": "4800691ac49c8bab445ad72dbc347c30b26f605ae6379a2cea7f128aceb39101"
+                    }
+                  ]
+                }
+              ],
+              "sig": "0d80ae8cd684a3779354031eb77f8d2e0a7beac470df414eec263c766ca4b26564f2025119cd94fd73998b9b35784a0e6d3b7895ab73deaa75f088d9aec9140f"
             }
           }
         ]
@@ -37710,11 +37749,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -39064,10 +39099,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -39161,11 +39193,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -40515,10 +40543,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -40612,11 +40637,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -42182,10 +42203,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -42279,11 +42297,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -43849,10 +43863,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -43946,11 +43957,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -45300,10 +45307,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -45397,11 +45401,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -46751,10 +46751,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -46848,11 +46845,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -48202,10 +48195,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -48299,11 +48289,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -49638,10 +49624,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -49735,11 +49718,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -51089,10 +51068,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -51186,11 +51162,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -52540,10 +52512,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -52637,11 +52606,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -53991,10 +53956,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -54088,11 +54050,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -55244,10 +55202,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -55341,11 +55296,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -56695,10 +56646,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -56792,11 +56740,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -58146,10 +58090,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                2
-              ]
+              "trustees": [1, 2]
             }
           }
         ]
@@ -58243,11 +58184,7 @@
                 "n": 3,
                 "k": 2
               },
-              "trusteeNames": [
-                "trustee-1",
-                "trustee-2",
-                "trustee-3"
-              ],
+              "trusteeNames": ["trustee-1", "trustee-2", "trustee-3"],
               "voters": 2,
               "clientBundleHash": "abababababababababababababababababababababababababababababababab"
             }
@@ -59498,10 +59435,7 @@
                   "abstain": 0
                 }
               },
-              "trustees": [
-                1,
-                3
-              ]
+              "trustees": [1, 3]
             }
           }
         ]

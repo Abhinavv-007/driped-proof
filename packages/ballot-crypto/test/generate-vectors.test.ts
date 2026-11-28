@@ -14,6 +14,7 @@ import {
 } from "@driped/proof";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { format, resolveConfig } from "prettier";
 import { it } from "vitest";
 import {
   aggregateLastBallots,
@@ -230,10 +231,9 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
     [events[open], events[cast]] = [events[cast]!, events[open]!];
   });
   addMutation("cast-after-close", "EVENT_ORDER", (events) => {
-    const cast = events.findIndex((event) => event.kind === "ballot.cast");
-    const [event] = events.splice(cast, 1);
-    const result = events.findIndex((item) => item.kind === "ballot.result");
-    events.splice(result, 0, event!);
+    const event = events.find((item) => item.kind === "ballot.cast");
+    if (event === undefined) throw new Error("Missing ballot.cast event");
+    events.push(structuredClone(event));
   });
   addMutation("cast-unknown-credential", "BALLOT_INVALID", (events) => {
     const event = firstCast(events);
@@ -461,8 +461,13 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
     mutations,
     ristrettoMultiplications
   };
+  const vectorPath = resolve(process.cwd(), "../../spec/vectors/ballot.json");
+  const prettierOptions = (await resolveConfig(vectorPath)) ?? {};
   await writeFile(
-    resolve(process.cwd(), "../../spec/vectors/ballot.json"),
-    `${JSON.stringify(output, null, 2)}\n`
+    vectorPath,
+    await format(`${JSON.stringify(output, null, 2)}\n`, {
+      ...prettierOptions,
+      filepath: vectorPath
+    })
   );
 });

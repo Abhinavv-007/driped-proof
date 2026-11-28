@@ -134,9 +134,7 @@ function selectionFor(
   for (const question of manifest.questions) {
     if (question.id === "mayor") {
       selection[question.id] =
-        voter % 4 === 0
-          ? []
-          : [["alice", "bob", "carol"][(voter + offset) % 3] ?? "alice"];
+        voter % 4 === 0 ? [] : [["alice", "bob", "carol"][(voter + offset) % 3] ?? "alice"];
     } else if (question.id === "council") {
       selection[question.id] = [
         ["north", "south", "east", "west"][(voter + offset) % 4] ?? "north",

@@ -287,9 +287,7 @@ function verifyElectionBundleInner(
     ) {
       fail("BUNDLE_INVALID", "Invalid election bundle");
     }
-    const originMatch = /^proof\.driped\.in\/ballot\/([a-z0-9][a-z0-9-]{7,62})$/.exec(
-      input.origin
-    );
+    const originMatch = /^proof\.driped\.in\/ballot\/([a-z0-9][a-z0-9-]{7,62})$/.exec(input.origin);
     if (originMatch === null || originMatch[0] !== input.origin) {
       fail("BUNDLE_INVALID", "Invalid ballot origin");
     }
