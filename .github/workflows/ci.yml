@@ -38,6 +38,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @driped/proof build
       - run: pnpm --filter @driped/proof-core-worker build
       - run: pnpm --filter @driped/proof-core-worker typecheck
       - run: pnpm --filter @driped/proof-core-worker test
