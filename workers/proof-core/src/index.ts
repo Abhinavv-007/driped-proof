@@ -16,7 +16,7 @@ import {
   type Receipt,
   type TileReader
 } from "@driped/proof";
-import { originPath, originVisibility, resolveOriginPath } from "./origins.js";
+import { originPath, resolveOriginPath } from "./origins.js";
 import { isValidTileResourcePath } from "./resource-path.js";
 import { verifierKeyForOrigin } from "./keys.js";
 import { Registry } from "./registry.js";

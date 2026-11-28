@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import process from "node:process";
+import { fileURLToPath, URL } from "node:url";
 
 const result = spawnSync(
   "go",
@@ -19,7 +20,7 @@ const result = spawnSync(
 );
 
 if (result.error !== undefined) {
-  console.error(result.error.message);
+  process.stderr.write(`${result.error.message}\n`);
   process.exitCode = 1;
 } else {
   process.exitCode = result.status ?? 1;
