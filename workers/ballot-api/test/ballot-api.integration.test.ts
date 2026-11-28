@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   aggregateLastBallots,
   ballotTrackerDigest,
+  createBallot,
   createPartialDecryptionBody,
   jointElectionKey,
   manifestHash,
@@ -539,13 +540,32 @@ describe("ballot-api HTTP Worker", () => {
     const tokens = await createElection(fixture);
     await setUpCeremony(fixture, tokens, 20);
     await openElection(fixture, tokens);
-    const ballot = fixture.ballots.find((candidate) => candidate.prev === "");
-    if (ballot === undefined) throw new Error("Missing first ballot");
-    for (let index = 0; index < 30; index += 1) {
+    const credential = fixture.credentials[0];
+    if (credential === undefined) throw new Error("Missing credential");
+    const selection = Object.fromEntries(
+      manifest.questions.map((question) => [
+        question.id,
+        question.options.slice(0, question.min).map((option) => option.id)
+      ])
+    );
+    let previous = "";
+    const ballots = Array.from({ length: 31 }, (_, index) => {
+      const ballot = createBallot(
+        manifest,
+        jointElectionKey(fixture.commits),
+        credential.seed,
+        selection,
+        deterministicRandom(`credential-rate-limit-${index}`),
+        previous
+      );
+      previous = ballotTrackerDigest(ballot);
+      return ballot;
+    });
+    for (const ballot of ballots.slice(0, 30)) {
       const result = await post(`/v1/elections/${manifest.id}/cast`, ballot);
       expect(result.response.status).toBe(200);
     }
-    const limited = await post(`/v1/elections/${manifest.id}/cast`, ballot);
+    const limited = await post(`/v1/elections/${manifest.id}/cast`, ballots[30]);
     expectError(limited, 429, "rate_limited");
   });
 
