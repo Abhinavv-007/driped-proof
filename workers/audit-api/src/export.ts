@@ -142,7 +142,7 @@ function entryPartKey(row: ExportRow, part: number): string {
 }
 
 function zipKey(row: ExportRow): string {
-  return `exports/${row.tenantId}/${row.logId}/${row.exportId}.zip`;
+  return `exports/${row.tenantId}/${row.logId}/${row.exportId}`;
 }
 
 async function enqueue(env: Env, message: AuditExportMessage): Promise<void> {
@@ -354,7 +354,8 @@ async function zipExport(
     { name: "VERIFY.md", size: verifyText.length }
   );
   const stream = new FixedLengthStream(storedZipSize(zipFiles));
-  const upload = env.EVENTS.put(zipKey(row), stream.readable, {
+  const attemptKey = `${zipKey(row)}/${crypto.randomUUID()}.zip`;
+  const upload = env.EVENTS.put(attemptKey, stream.readable, {
     httpMetadata: { contentType: "application/zip" }
   });
   const writer = stream.writable.getWriter();
@@ -439,6 +440,10 @@ async function zipExport(
   } catch (error) {
     await writer.abort(error).catch(() => undefined);
     await upload.catch(() => undefined);
+    if ((await getExportById(row.exportId, env))?.state === "ready") {
+      await env.EVENTS.delete(attemptKey).catch(() => undefined);
+      return;
+    }
     throw error;
   }
 
@@ -446,8 +451,8 @@ async function zipExport(
     ...Array.from({ length: cursor.part }, (_, part) => partKey(row, part)),
     ...Array.from({ length: cursor.entryPart }, (_, part) => entryPartKey(row, part))
   ];
-  const markedReady = await markExportReady(row.exportId, zipKey(row), env.DB);
-  if (!markedReady) await env.EVENTS.delete(zipKey(row)).catch(() => undefined);
+  const markedReady = await markExportReady(row.exportId, attemptKey, env.DB);
+  if (!markedReady) await env.EVENTS.delete(attemptKey).catch(() => undefined);
   if (tempKeys.length > 0) await env.EVENTS.delete(tempKeys).catch(() => undefined);
 }
 
