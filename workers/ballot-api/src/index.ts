@@ -236,6 +236,14 @@ app.all("/v1/elections/:id/ballots/:tracker", async (context) => {
   return roomResponse(context, await room.ballot(context.req.param("tracker")));
 });
 
+app.all("/v1/elections/:id/entries/:index/receipt", async (context) => {
+  if (context.req.method !== "GET") return methodNotAllowed(context, "GET, OPTIONS");
+  const value = context.req.param("index");
+  const index = /^\d+$/u.test(value) ? Number(value) : Number.NaN;
+  const room = context.env.ROOMS.get(context.env.ROOMS.idFromName(context.req.param("id")));
+  return roomResponse(context, await room.entryReceipt(index));
+});
+
 app.all("/v1/elections/:id/credentials/:credential/last", async (context) => {
   if (context.req.method !== "GET") return methodNotAllowed(context, "GET, OPTIONS");
   const room = context.env.ROOMS.get(context.env.ROOMS.idFromName(context.req.param("id")));

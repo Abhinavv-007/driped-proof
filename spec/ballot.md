@@ -124,6 +124,11 @@ The proof for `E_i` uses the same construction with `j=255`. The compact
 `h = u·G − c·K_{i,j}` (or `h = u·G − c·E_i`) and checks that `c` equals the
 challenge computed from that `h`.
 
+Before encrypting a ballot, voter clients verify signed receipts for log
+indices `0..n` against the pinned election origin and verifier key. These bind
+the manifest and each trustee commitment to the log; board response bodies
+alone are not trusted.
+
 After all commitments are logged, trustee `i` publishes a `ballot.trustee-shares`
 body containing, for each other trustee `m`, an encrypted share of `P_i(m)`.
 Choose fresh random `r`, set `R = r·G` and `Z = r·E_m`, and derive:
@@ -249,6 +254,10 @@ ballot body.
 At close, for each `(q,o)`, sum `(α,β)` over the last ballot per credential to
 obtain `(A,B)`. Trustee `m` publishes `D_m = s_m·A` and a compact
 Chaum–Pedersen proof `{c,u}` of equal discrete logs. Choose `w`, then:
+
+Trustee clients verify the signed closed-election bundle and recompute `(A,B)`
+locally before producing a partial decryption; API-supplied aggregates are not
+trusted.
 
 ```text
 a = w·G

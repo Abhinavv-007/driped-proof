@@ -1,7 +1,13 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { api, ApiError } from "../api/client";
+import {
+  api,
+  ApiError,
+  assertBallotIdentity,
+  expectedBallotOrigin,
+  pinnedLogKey
+} from "../api/client";
 import { initialCredential } from "../credential";
 import { Button, Eyebrow, Field, Notice, PageTitle, Panel, StatusPill } from "../components";
 import { cryptoClient } from "../crypto/client";
@@ -15,6 +21,13 @@ import {
 } from "../utils";
 import { readableError, useElectionData, boardBodies, labelStatus, ScrambleText } from "./shared";
 import type { SealedBallot } from "./shared";
+
+interface SetupProof {
+  setupReceipts: unknown[];
+  verifierKey: string;
+  origin: string;
+  minCosigners: number;
+}
 
 export function VotePage() {
   const { id = "" } = useParams();
@@ -33,6 +46,7 @@ export function VotePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const reduce = useReducedMotion();
+  const setupProofs = useRef(new Map<string, SetupProof>());
 
   const commits = useMemo(() => boardBodies(board, "ballot.trustee-commit"), [board]);
   const allSelected =
@@ -41,6 +55,34 @@ export function VotePage() {
       selectionIsValid(question, selection[question.id] ?? [])
     );
 
+  const setupProofForElection = async (): Promise<SetupProof> => {
+    if (summary === null) throw new Error("The election is unavailable.");
+    const expectedOrigin = expectedBallotOrigin(id);
+    assertBallotIdentity(id, summary.origin, summary.verifierKey, pinnedLogKey(expectedOrigin));
+    const cached = setupProofs.current.get(id);
+    if (
+      cached !== undefined &&
+      cached.origin === summary.origin &&
+      cached.verifierKey === summary.verifierKey
+    ) {
+      return cached;
+    }
+    const entries = await Promise.all(
+      Array.from({ length: summary.manifest.trustees.n + 1 }, (_, index) =>
+        api.entryReceipt(id, index)
+      )
+    );
+    if (entries.some((entry, index) => entry.index !== index)) {
+      throw new Error("The published election setup receipts have unexpected indices.");
+    }
+    return {
+      setupReceipts: entries.map((entry) => entry.receipt),
+      verifierKey: summary.verifierKey,
+      origin: summary.origin,
+      minCosigners: 0
+    };
+  };
+
   const sealBallot = async (prev?: string) => {
     if (summary === null || credential === null || credential === "") return null;
     setWorking(true);
@@ -48,6 +90,7 @@ export function VotePage() {
     setError("");
     setAudit(false);
     try {
+      const setup = await setupProofForElection();
       const publicKey = await cryptoClient.call("credential.publicKey", { secret: credential });
       const expectedPrev = prev ?? (await api.lastTracker(id, publicKey)).lastTracker;
       const created = await cryptoClient.call(
@@ -55,6 +98,7 @@ export function VotePage() {
         {
           manifest: summary.manifest,
           commits,
+          ...setup,
           credentialSecret: credential,
           selection: completeQuestionSelection(summary.manifest.questions, selection),
           prev: expectedPrev
@@ -63,6 +107,7 @@ export function VotePage() {
           setProgress({ completed: event.completed, total: event.total, option: event.option });
         }
       );
+      setupProofs.current.set(id, setup);
       setSealed(created);
       setNotice("Fresh encryption complete. Choose cast or challenge this ballot.");
       return created;
@@ -113,12 +158,15 @@ export function VotePage() {
     setWorking(true);
     setError("");
     try {
+      const setup = await setupProofForElection();
       const verified = await cryptoClient.call("ballot.verifyReveal", {
         manifest: summary.manifest,
         commits,
+        ...setup,
         ballot: sealed.ballot,
         reveal: sealed.reveal
       });
+      setupProofs.current.set(id, setup);
       if (!verified) throw new Error("The local Benaloh challenge did not verify.");
       setAudit(true);
       setNotice("Challenge verified locally. This ballot has not been cast.");
