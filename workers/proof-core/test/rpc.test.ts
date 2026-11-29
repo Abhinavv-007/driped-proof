@@ -14,12 +14,14 @@ import {
   verifyReceipt,
   type Receipt
 } from "@driped/proof";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/types.js";
+import { originPath } from "../src/origins.js";
 
 interface ProofCoreClient {
   append(origin: string, entries: Uint8Array[]): Promise<Receipt[]>;
   appendAsync(origin: string, entries: Uint8Array[]): Promise<string[]>;
+  testAppendError(origin: string, entries: Uint8Array[]): Promise<string | null>;
   receipt(origin: string, index: number): Promise<Receipt>;
   consistency(origin: string, oldSize: bigint): Promise<{ checkpoint: string; proof: string[] }>;
   signReadUrl(origin: string, ttlSeconds: number): Promise<string>;
@@ -28,6 +30,24 @@ interface ProofCoreClient {
 
 const proofCore = (workerExports as unknown as { ProofCore: ProofCoreClient }).ProofCore;
 const env = workerEnv as unknown as Env;
+
+async function snapshotR2(prefix: string): Promise<Map<string, Uint8Array>> {
+  const snapshot = new Map<string, Uint8Array>();
+  let cursor: string | undefined;
+  do {
+    const page =
+      cursor === undefined
+        ? await env.TILES.list({ prefix })
+        : await env.TILES.list({ prefix, cursor });
+    for (const object of page.objects) {
+      const body = await env.TILES.get(object.key);
+      if (body === null) throw new Error(`R2 object disappeared during snapshot: ${object.key}`);
+      snapshot.set(object.key, new Uint8Array(await body.arrayBuffer()));
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor !== undefined);
+  return snapshot;
+}
 
 function makeEntry(index: number): Uint8Array {
   return encodeEntry({
@@ -45,6 +65,19 @@ function origin(id: string): string {
 }
 
 describe("proof-core RPC and durable storage", () => {
+  it("rejects host lookalikes in origin parsing and append RPC", async () => {
+    for (const invalidOrigin of [
+      "proofXdriped.in/audit/a",
+      "proof.driped.inX/audit/a",
+      "proof.driped.in/other/a"
+    ]) {
+      expect(() => originPath(invalidOrigin)).toThrow("Unsupported log origin");
+      expect(await proofCore.testAppendError(invalidOrigin, [makeEntry(75)])).toBe(
+        "Unsupported log origin"
+      );
+    }
+  });
+
   it("appends entries, returns verifiable receipts, and deduplicates", async () => {
     const logOrigin = origin("receipt-test");
     const entry = makeEntry(1);
@@ -70,6 +103,69 @@ describe("proof-core RPC and durable storage", () => {
     const [receipt] = await proofCore.append(logOrigin, [entry]);
     expect(pendingId).toMatch(/^[0-9a-f]{64}$/u);
     expect(receipt?.index).toBe(0);
+  });
+
+  it("replays a post-R2-write fault byte-for-byte without duplicate indexes", async () => {
+    const logOrigin = origin("fault-replay");
+    const prefix = "ballot/fault-replay";
+    const entries = [makeEntry(20), makeEntry(21)];
+    const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
+    await sequencer.testArmPostR2Fault();
+    await proofCore.appendAsync(logOrigin, entries);
+
+    expect(await sequencer.testRunAlarm()).toBe("Injected test fault after R2 tile writes");
+    const beforeRetry = await snapshotR2(`${prefix}/`);
+    expect(beforeRetry.size).toBeGreaterThan(0);
+    expect(beforeRetry.has(`${prefix}/checkpoint`)).toBe(false);
+
+    await sequencer.testReleaseAlarmRetry();
+    await vi.waitFor(
+      async () => {
+        const checkpoint = await env.TILES.get(`${prefix}/checkpoint`);
+        expect(checkpoint).not.toBeNull();
+        expect(parseCheckpoint(await checkpoint!.text()).size).toBe(BigInt(entries.length));
+      },
+      { interval: 25, timeout: 10_000 }
+    );
+
+    const afterRetry = await snapshotR2(`${prefix}/`);
+    for (const [key, bytes] of beforeRetry) expect(afterRetry.get(key)).toEqual(bytes);
+    expect(afterRetry.has(`${prefix}/checkpoint`)).toBe(true);
+
+    const checkpointObject = await env.TILES.get(`${prefix}/checkpoint`);
+    expect(checkpointObject).not.toBeNull();
+    const checkpoint = await checkpointObject!.text();
+    const verifierKey = await proofCore.verifierKey(logOrigin);
+    const verifiedCheckpoint = verifyCheckpoint(checkpoint, [verifierKey]).checkpoint;
+    expect(verifiedCheckpoint.size).toBe(BigInt(entries.length));
+
+    const receipts = await proofCore.append(logOrigin, entries);
+    const indexes = receipts.map((receipt) => receipt.index);
+    expect(indexes).toEqual([0, 1]);
+    expect(new Set(indexes).size).toBe(entries.length);
+    for (const receipt of receipts) {
+      expect(verifyReceipt(receipt, [verifierKey]).ok).toBe(true);
+    }
+  });
+
+  it("reconciles registry state after checkpoint publication but before registry update", async () => {
+    const logOrigin = origin("registry-retry");
+    const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    await sequencer.testArmRegistryUpdateFault();
+    await proofCore.appendAsync(logOrigin, [makeEntry(30)]);
+    expect(await sequencer.testRunAlarm()).toBe("Injected test fault before registry update");
+    expect(await registry.getOrigin(logOrigin)).toBeUndefined();
+
+    await sequencer.testReleaseAlarmRetry();
+    await vi.waitFor(
+      async () => {
+        const record = await registry.getOrigin(logOrigin);
+        expect(record?.size).toBe(1n);
+      },
+      { interval: 25, timeout: 10_000 }
+    );
+    expect((await proofCore.receipt(logOrigin, 0)).index).toBe(0);
   });
 
   it("integrates 1000 concurrent appends with contiguous indices and consistency", async () => {
@@ -117,6 +213,17 @@ describe("proof-core RPC and durable storage", () => {
     expect(secondBatch[0]?.index).toBe(4);
   }, 120_000);
 
+  it("waits for a large append that spans multiple sequencer batches", async () => {
+    const logOrigin = origin("multi-batch-test");
+    const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
+    const entries = Array.from({ length: 4_097 }, (_, index) => makeEntry(index + 10_000));
+    const indexes = await sequencer.enqueue(logOrigin, entries);
+    expect(indexes).toHaveLength(entries.length);
+    expect(indexes[0]).toBe(0n);
+    expect(indexes.at(-1)).toBe(BigInt(entries.length - 1));
+    expect(new Set(indexes.map(String)).size).toBe(entries.length);
+  }, 120_000);
+
   it("serves the exact partial tile and entry bundle written by the planner", async () => {
     const logOrigin = origin("tile-test");
     const entry = makeEntry(7);
@@ -160,6 +267,9 @@ describe("proof-core RPC and durable storage", () => {
     expect(valid.status).toBe(200);
     expect(tile.status).toBe(200);
     expect(bundle.status).toBe(200);
+    expect(valid.headers.get("cache-control")).toBe("private, no-store");
+    expect(tile.headers.get("cache-control")).toBe("private, no-store");
+    expect(bundle.headers.get("cache-control")).toBe("private, no-store");
     const url = new URL(signed);
     const unsigned = await SELF.fetch(`https://proof.driped.in${url.pathname}`);
     const expired = new URL(signed);

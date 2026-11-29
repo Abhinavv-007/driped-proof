@@ -139,7 +139,9 @@ async function serveRead(request: Request, env: Env): Promise<Response> {
       }));
     return Response.json(logs);
   }
-  if (pathname === "/alerts") return Response.json(await registryStub(env).listAlerts());
+  if (pathname === "/alerts") {
+    return Response.json(await registryStub(env).listPublicAlerts());
+  }
   if (pathname.includes("%2f") || pathname.includes("%2F")) return notFound();
   const resolved = resolveOriginPath(pathname);
   if (
@@ -158,7 +160,8 @@ async function serveRead(request: Request, env: Env): Promise<Response> {
   if (object === null) return notFound();
   const headers = new Headers();
   const cacheControl = object.httpMetadata?.cacheControl;
-  if (cacheControl !== undefined) headers.set("cache-control", cacheControl);
+  if (resolved.visibility === "private") headers.set("cache-control", "private, no-store");
+  else if (cacheControl !== undefined) headers.set("cache-control", cacheControl);
   else if (resolved.resourcePath === "checkpoint")
     headers.set("cache-control", "public, max-age=2, no-transform");
   else headers.set("cache-control", "public, max-age=31536000, immutable");
@@ -220,9 +223,24 @@ export class ProofCore extends WorkerEntrypoint<Env> {
     return Promise.all(indices.map((index) => this.receipt(origin, Number(index))));
   }
 
+  async testAppendError(origin: string, entries: Uint8Array[]): Promise<string | null> {
+    if (this.env.ENVIRONMENT !== "test") throw new Error("Proof Core test hooks are disabled");
+    try {
+      await this.append(origin, entries);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
   async appendAsync(origin: string, entries: Uint8Array[]): Promise<string[]> {
     this.validateAppend(origin, entries);
     return sequencerStub(this.env, origin).enqueueAsync(origin, entries);
+  }
+
+  async alerts(origin: string): Promise<import("./types.js").RegistryAlert[]> {
+    originPath(origin);
+    return registryStub(this.env).listAlerts(origin);
   }
 
   async receipt(origin: string, index: number): Promise<Receipt> {

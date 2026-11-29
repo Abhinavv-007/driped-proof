@@ -4,6 +4,9 @@ compatibility_date = "2026-11-01"
 workers_dev = true
 account_id = "00000000000000000000000000000000"
 
+[triggers]
+crons = ["* * * * *"]
+
 [vars]
 PUBLIC_BASE = "https://proof.driped.in"
 WITNESSES = "[]"

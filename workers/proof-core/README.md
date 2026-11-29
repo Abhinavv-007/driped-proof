@@ -7,7 +7,8 @@ root log.
 ## Runtime surface
 
 The `ProofCore` WorkerEntrypoint exposes `append`, `appendAsync`, `receipt`,
-`consistency`, `signReadUrl`, and `verifierKey` RPC methods. There is no public
+`consistency`, `signReadUrl`, `verifierKey`, and tenant-scoped `alerts(origin)`
+RPC methods. There is no public
 HTTP write endpoint. `append` validates canonical entries and waits for
 integration; `appendAsync` returns deterministic pending IDs (the entry leaf
 hashes) after queuing. Identical entries are deduplicated.
@@ -22,7 +23,8 @@ CLI accepts this query suffix on `--base` and appends it to every fetch.
 
 The one-minute scheduled handler monitors consistency, appends
 `root.checkpoint` entries for changed logs, and collects witness
-cosignatures. Sequencer alarms write immutable tiles before committing SQLite
+cosignatures. `wrangler.toml` configures it with the `* * * * *` cron trigger.
+Sequencer alarms write immutable tiles before committing SQLite
 state; a crash before the transaction replays the batch deterministically.
 Checkpoints are published only after the transaction.
 

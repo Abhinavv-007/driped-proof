@@ -11,6 +11,7 @@ interface OriginRow {
   root: ArrayBuffer;
   updated_at: number;
   last_root_logged_size: string;
+  last_cosigned_root_size: string;
   last_seen_size: string;
   last_seen_root: ArrayBuffer;
 }
@@ -33,6 +34,7 @@ function fromRow(row: OriginRow): RegistryOrigin {
     size: BigInt(row.size),
     root: asBytes(row.root),
     last_root_logged_size: BigInt(row.last_root_logged_size),
+    last_cosigned_root_size: BigInt(row.last_cosigned_root_size),
     last_seen_size: BigInt(row.last_seen_size),
     last_seen_root: asBytes(row.last_seen_root)
   };
@@ -49,10 +51,19 @@ export class Registry extends DurableObject<Env> {
         root BLOB NOT NULL,
         updated_at INTEGER NOT NULL,
         last_root_logged_size TEXT NOT NULL DEFAULT '0',
+        last_cosigned_root_size TEXT NOT NULL DEFAULT '0',
         last_seen_size TEXT NOT NULL DEFAULT '0',
         last_seen_root BLOB NOT NULL
       )
     `);
+    const columns = this.ctx.storage.sql
+      .exec<{ name: string }>("PRAGMA table_info(origins)")
+      .toArray();
+    if (!columns.some((column) => column.name === "last_cosigned_root_size")) {
+      this.ctx.storage.sql.exec(
+        "ALTER TABLE origins ADD COLUMN last_cosigned_root_size TEXT NOT NULL DEFAULT '0'"
+      );
+    }
     this.ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS alerts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -107,6 +118,14 @@ export class Registry extends DurableObject<Env> {
     );
   }
 
+  async markRootCosigned(size: bigint): Promise<void> {
+    this.ctx.storage.sql.exec(
+      "UPDATE origins SET last_cosigned_root_size = ? WHERE origin = ?",
+      size.toString(),
+      "proof.driped.in/root"
+    );
+  }
+
   async observe(
     origin: string,
     size: bigint,
@@ -132,10 +151,30 @@ export class Registry extends DurableObject<Env> {
     );
   }
 
-  async listAlerts(): Promise<RegistryAlert[]> {
+  async listAlerts(origin?: string): Promise<RegistryAlert[]> {
+    if (origin !== undefined) {
+      return this.ctx.storage.sql
+        .exec<AlertRow>(
+          "SELECT id, origin, message, created_at FROM alerts WHERE origin = ? ORDER BY id DESC LIMIT 100",
+          origin
+        )
+        .toArray();
+    }
     return this.ctx.storage.sql
       .exec<AlertRow>(
         "SELECT id, origin, message, created_at FROM alerts ORDER BY id DESC LIMIT 100"
+      )
+      .toArray();
+  }
+
+  async listPublicAlerts(): Promise<RegistryAlert[]> {
+    return this.ctx.storage.sql
+      .exec<AlertRow>(
+        `SELECT id, origin, message, created_at
+         FROM alerts
+         WHERE origin NOT LIKE 'proof.driped.in/audit/%'
+         ORDER BY id DESC
+         LIMIT 100`
       )
       .toArray();
   }

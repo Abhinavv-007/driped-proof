@@ -41,7 +41,6 @@ function asBytes(value: Uint8Array | ArrayBuffer): Uint8Array {
 
 export class Sequencer extends DurableObject<Env> {
   private readonly waiters = new Set<() => void>();
-  private faultInjected = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -87,6 +86,65 @@ export class Sequencer extends DurableObject<Env> {
     return hashes.map(encodeHex);
   }
 
+  async testArmPostR2Fault(): Promise<void> {
+    this.assertTestFaultEnabled("after-r2-writes");
+    this.setMeta("test_fault_armed", "1");
+    this.setMeta("test_alarm_deferred", "1");
+  }
+
+  async testArmRegistryUpdateFault(): Promise<void> {
+    this.assertTestFaultEnabled("registry-update");
+    this.setMeta("test_registry_fault_armed", "1");
+    this.setMeta("test_alarm_deferred", "1");
+  }
+
+  async testRunAlarm(): Promise<string | null> {
+    this.assertTestEnvironment();
+    try {
+      await this.alarm();
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  async testReleaseAlarmRetry(): Promise<void> {
+    this.assertTestEnvironment();
+    this.setMeta("test_alarm_deferred", "0");
+    await this.ctx.storage.setAlarm(Date.now());
+  }
+
+  private assertTestFaultEnabled(fault: string): void {
+    if (!this.testFaultEnabled(fault)) {
+      throw new Error("Sequencer test fault hooks are disabled");
+    }
+  }
+
+  private assertTestEnvironment(): void {
+    if (this.env.ENVIRONMENT !== "test") throw new Error("Sequencer test hooks are disabled");
+  }
+
+  private testFaultEnabled(fault: string): boolean {
+    return (
+      this.env.ENVIRONMENT === "test" && (this.env.TEST_FAULT ?? "").split(",").includes(fault)
+    );
+  }
+
+  private testAlarmDeferred(): boolean {
+    return this.env.ENVIRONMENT === "test" && this.metaText("test_alarm_deferred") === "1";
+  }
+
+  private async updateRegistry(origin: string, size: bigint, root: Uint8Array): Promise<void> {
+    if (
+      this.testFaultEnabled("registry-update") &&
+      this.metaText("test_registry_fault_armed") === "1"
+    ) {
+      this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = ?", "test_registry_fault_armed");
+      throw new Error("Injected test fault before registry update");
+    }
+    await this.registry().updateOrigin(origin, size, root);
+  }
+
   private async insertEntries(origin: string, entries: Uint8Array[]): Promise<Hash[]> {
     originPath(origin);
     if (entries.length === 0) return [];
@@ -119,12 +177,15 @@ export class Sequencer extends DurableObject<Env> {
       await this.reconcilePublishedCheckpoint();
       await this.integrateBatch();
     } catch (error) {
-      await this.ctx.storage.setAlarm(Date.now() + ALARM_DELAY_MS);
+      if (!this.testAlarmDeferred()) {
+        await this.ctx.storage.setAlarm(Date.now() + ALARM_DELAY_MS);
+      }
       throw error;
     }
   }
 
   private async scheduleAlarm(): Promise<void> {
+    if (this.testAlarmDeferred()) return;
     if ((await this.ctx.storage.getAlarm()) === null) {
       await this.ctx.storage.setAlarm(Date.now() + ALARM_DELAY_MS);
     }
@@ -134,7 +195,7 @@ export class Sequencer extends DurableObject<Env> {
     const deadline = Date.now() + APPEND_TIMEOUT_MS;
     while (hashes.some((hash) => this.leafIndex(hash) === undefined)) {
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error("Sequencer integration timed out");
+      if (remaining <= 0) break;
       await new Promise<void>((resolve) => {
         const finish = (): void => {
           clearTimeout(timeout);
@@ -144,6 +205,9 @@ export class Sequencer extends DurableObject<Env> {
         const timeout = setTimeout(finish, remaining);
         this.waiters.add(finish);
       });
+    }
+    if (hashes.some((hash) => this.leafIndex(hash) === undefined)) {
+      throw new Error("Sequencer integration timed out");
     }
   }
 
@@ -190,12 +254,17 @@ export class Sequencer extends DurableObject<Env> {
     const path = `${originPath(origin)}/checkpoint`;
     const stored = await this.env.TILES.get(path);
     const storedText = stored === null ? "" : new TextDecoder().decode(await stored.arrayBuffer());
-    if (storedText === signedCheckpoint) return;
     const checkpoint = parseCheckpoint(signedCheckpoint);
-    await this.env.TILES.put(path, signedCheckpoint, {
-      httpMetadata: { cacheControl: "public, max-age=2, no-transform" }
-    });
-    await this.registry().updateOrigin(origin, checkpoint.size, checkpoint.root);
+    if (storedText !== signedCheckpoint) {
+      await this.env.TILES.put(path, signedCheckpoint, {
+        httpMetadata: { cacheControl: "public, max-age=2, no-transform" }
+      });
+    }
+    const registered = await this.registry().getOrigin(origin);
+    if (registered === undefined || registered.size < checkpoint.size) {
+      await this.updateRegistry(origin, checkpoint.size, checkpoint.root);
+      this.wakeWaiters();
+    }
   }
 
   private async integrateBatch(): Promise<void> {
@@ -246,11 +315,9 @@ export class Sequencer extends DurableObject<Env> {
       });
     }
 
-    if (this.env.ENVIRONMENT === "test" && this.env.TEST_FAULT === "after-r2-writes") {
-      if (!this.faultInjected) {
-        this.faultInjected = true;
-        throw new Error("Injected test fault after R2 tile writes");
-      }
+    if (this.testFaultEnabled("after-r2-writes") && this.metaText("test_fault_armed") === "1") {
+      this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = ?", "test_fault_armed");
+      throw new Error("Injected test fault after R2 tile writes");
     }
 
     for (const hash of hashes) edge.append(hash);
@@ -284,7 +351,7 @@ export class Sequencer extends DurableObject<Env> {
     await this.env.TILES.put(`${prefix}/checkpoint`, signedCheckpoint, {
       httpMetadata: { cacheControl: "public, max-age=2, no-transform" }
     });
-    await this.registry().updateOrigin(origin, newSize, root);
+    await this.updateRegistry(origin, newSize, root);
     this.wakeWaiters();
 
     const remaining = this.ctx.storage.sql
