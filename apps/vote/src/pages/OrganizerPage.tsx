@@ -15,6 +15,8 @@ import { chunkCredentialKeys } from "../credential-chunks";
 import { useSession } from "../state";
 import type { BallotManifest, BoardEntry, TokenKit } from "../model";
 import {
+  clearOrganizerSession,
+  parseVoterCsv,
   parseOrganizerKit,
   readOrganizerProgress,
   readOrganizerToken,
@@ -30,6 +32,39 @@ function credentialChunkCount(board: readonly BoardEntry[]): number {
   if (entry === undefined || entry.body === null || typeof entry.body !== "object") return 0;
   const count = (entry.body as Record<string, unknown>).of;
   return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+
+async function readCredentialEntries(election: string): Promise<BoardEntry[]> {
+  const entries: BoardEntry[] = [];
+  let from = 0;
+  for (;;) {
+    const page = await api.board(election, from, 200);
+    entries.push(...page.filter((entry) => entry.kind === "ballot.credentials"));
+    if (page.length < 200) return entries;
+    const last = page.at(-1);
+    if (last === undefined) return entries;
+    from = last.index + 1;
+  }
+}
+
+function uploadedCredentialKeys(entries: readonly BoardEntry[], totalChunks: number): string[] {
+  return entries.flatMap((entry, index) => {
+    const body = entry.body;
+    if (body === null || typeof body !== "object" || Array.isArray(body)) {
+      throw new Error("The uploaded credential log is invalid");
+    }
+    const chunk = body as Record<string, unknown>;
+    if (
+      chunk.chunk !== index ||
+      chunk.of !== totalChunks ||
+      !Array.isArray(chunk.keys) ||
+      chunk.keys.length === 0 ||
+      !chunk.keys.every((key) => typeof key === "string" && /^[0-9a-f]{64}$/u.test(key))
+    ) {
+      throw new Error("The uploaded credential log is invalid");
+    }
+    return chunk.keys as string[];
+  });
 }
 
 export function OrganizerPage() {
@@ -68,6 +103,7 @@ export function OrganizerPage() {
   );
   const [organizerToken, setOrganizerToken] = useState(initialOrganizerToken);
   const [credentials, setCredentials] = useState<CredentialRecord[]>([]);
+  const [credentialChunks, setCredentialChunks] = useState<string[][]>([]);
   const [uploaded, setUploaded] = useState(0);
   const [uploadedCredentials, setUploadedCredentials] = useState(0);
   const [credentialChunkTotal, setCredentialChunkTotal] = useState(0);
@@ -83,17 +119,32 @@ export function OrganizerPage() {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const accessKitInput = useRef<HTMLInputElement>(null);
-  const credentialChunks = useMemo(
-    () =>
-      manifest !== null && credentials.length > 0
-        ? chunkCredentialKeys(
-            credentials.map((credential) => credential.publicKey),
-            manifest.voters
-          )
-        : [],
-    [credentials, manifest]
-  );
+  const voterFileInput = useRef<HTMLInputElement>(null);
   const totalCredentialChunks = credentialChunks.length || credentialChunkTotal;
+  const resetCredentialState = useCallback(() => {
+    setCredentials([]);
+    setCredentialChunks([]);
+    setUploaded(0);
+    setUploadedCredentials(0);
+    setCredentialChunkTotal(0);
+    setCsvSaved(false);
+  }, []);
+  const restoreManifestDraft = useCallback((value: BallotManifest) => {
+    setId(value.id);
+    setTitle(value.title);
+    setOrg(value.org);
+    setVoters(String(value.voters));
+    setTrusteeN(String(value.trustees.n));
+    setTrusteeK(String(value.trustees.k));
+    setOpens(toLocalInput(new Date(value.opens * 1000)));
+    setCloses(toLocalInput(new Date(value.closes * 1000)));
+    setQuestions(
+      value.questions.map((question) => ({
+        ...question,
+        options: question.options.map((option) => ({ ...option }))
+      }))
+    );
+  }, []);
   const manifestDraft = useMemo<BallotManifest>(
     () => ({
       v: 1,
@@ -113,11 +164,20 @@ export function OrganizerPage() {
     }),
     [closes, id, opens, org, questions, title, trusteeK, trusteeN, voters]
   );
+  const manifestDraftSignature = useMemo(() => JSON.stringify(manifestDraft), [manifestDraft]);
+  const previousManifestDraftSignature = useRef(manifestDraftSignature);
 
   useEffect(() => {
     if (manifest === null || step === 1) return;
     saveOrganizerProgress(sessionStorage, manifest.id, step);
   }, [manifest, step]);
+
+  useEffect(() => {
+    if (previousManifestDraftSignature.current === manifestDraftSignature) return;
+    previousManifestDraftSignature.current = manifestDraftSignature;
+    if (step !== 1) return;
+    resetCredentialState();
+  }, [manifestDraftSignature, resetCredentialState, step]);
 
   useEffect(() => {
     if (initialProgress === null || initialOrganizerToken === "") return;
@@ -132,7 +192,7 @@ export function OrganizerPage() {
           current.verifierKey,
           pinnedLogKey(origin)
         );
-        const board = await api.board(initialProgress.election, 0, 200);
+        const credentialEntries = await readCredentialEntries(initialProgress.election);
         if (!active) return;
         const isClosed = current.status === "closed" || current.status === "complete";
         const isOpened = current.status === "open" || current.status === "closing" || isClosed;
@@ -141,10 +201,11 @@ export function OrganizerPage() {
             ? Math.max(2, Math.min(initialProgress.step, 3))
             : 4;
         setManifest(current.manifest);
+        restoreManifestDraft(current.manifest);
         setKit(null);
         setUploaded(current.counts.credentialChunks);
         setUploadedCredentials(current.counts.credentials);
-        setCredentialChunkTotal(credentialChunkCount(board));
+        setCredentialChunkTotal(credentialChunkCount(credentialEntries));
         setPending(current.logPending);
         setOpened(isOpened);
         setClosed(isClosed);
@@ -159,7 +220,7 @@ export function OrganizerPage() {
     return () => {
       active = false;
     };
-  }, [initialOrganizerToken, initialProgress]);
+  }, [initialOrganizerToken, initialProgress, restoreManifestDraft]);
 
   useEffect(() => {
     if (step !== 1) return;
@@ -208,16 +269,18 @@ export function OrganizerPage() {
         manifestValue,
         turnstileSitekey === "" ? undefined : turnstileToken
       );
+      resetCredentialState();
       setManifest(manifestValue);
       setKit(created.tokens);
       setOrganizerToken(created.tokens.organizerToken);
-      saveOrganizerToken(sessionStorage, manifestValue.id, created.tokens.organizerToken);
       setTokenKit(created.tokens);
       setPending(created.pending);
-      setUploaded(0);
-      setUploadedCredentials(0);
-      setCredentialChunkTotal(0);
       setStep(2);
+      try {
+        saveOrganizerToken(sessionStorage, manifestValue.id, created.tokens.organizerToken);
+      } catch {
+        setNotice("Election created. Keep the downloaded access kit safe to resume this session.");
+      }
     } catch (cause) {
       setError(readableError(cause));
       if (turnstileSitekey !== "") {
@@ -248,21 +311,23 @@ export function OrganizerPage() {
       ) {
         throw new Error("Access kit does not match this election");
       }
-      const board = await api.board(parsed.election, 0, 200);
+      const credentialEntries = await readCredentialEntries(parsed.election);
       const isClosed = current.status === "closed" || current.status === "complete";
       const isOpened = current.status === "open" || current.status === "closing" || isClosed;
       const nextStep =
         current.status === "setup" && current.counts.credentials < current.manifest.voters ? 3 : 4;
       setId(parsed.election);
       setManifest(current.manifest);
+      restoreManifestDraft(current.manifest);
       setKit(parsed.kit);
       setTokenKit(parsed.kit);
       setOrganizerToken(parsed.kit.organizerToken);
       saveOrganizerToken(sessionStorage, parsed.election, parsed.kit.organizerToken);
       setUploaded(current.counts.credentialChunks);
       setUploadedCredentials(current.counts.credentials);
-      setCredentialChunkTotal(credentialChunkCount(board));
+      setCredentialChunkTotal(credentialChunkCount(credentialEntries));
       setCredentials([]);
+      setCredentialChunks([]);
       setCsvSaved(false);
       setPending(current.logPending);
       setOpened(isOpened);
@@ -280,6 +345,61 @@ export function OrganizerPage() {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (file !== undefined) void resumeAccessKit(file);
+  };
+
+  const loadVotersFile = async (file: File) => {
+    if (manifest === null || kit === null) return;
+    setBusy(true);
+    setError("");
+    try {
+      const rows = parseVoterCsv(await file.text(), manifest.id);
+      if (rows.length !== manifest.voters) {
+        throw new Error("The voters file does not match this election.");
+      }
+      const restoredCredentials: CredentialRecord[] = [];
+      for (const row of rows) {
+        const publicKey = await cryptoClient.call("credential.publicKey", { secret: row.secret });
+        if (publicKey !== row.publicKey) {
+          throw new Error("A private voter link does not match its public credential.");
+        }
+        restoredCredentials.push({ publicKey, secret: row.secret });
+      }
+      const chunks = chunkCredentialKeys(
+        restoredCredentials.map((credential) => credential.publicKey),
+        manifest.voters
+      );
+      const expectedKeys = chunks.flat();
+      const current = await api.summary(manifest.id);
+      const origin = expectedBallotOrigin(manifest.id);
+      assertBallotIdentity(manifest.id, current.origin, current.verifierKey, pinnedLogKey(origin));
+      const entries = await readCredentialEntries(manifest.id);
+      const existingKeys = uploadedCredentialKeys(entries, chunks.length);
+      if (
+        current.counts.credentialChunks !== entries.length ||
+        current.counts.credentials !== existingKeys.length ||
+        existingKeys.length > manifest.voters ||
+        existingKeys.some((key, index) => key !== expectedKeys[index])
+      ) {
+        throw new Error("The voters file does not match credentials already uploaded.");
+      }
+      setCredentials(restoredCredentials);
+      setCredentialChunks(chunks);
+      setCsvSaved(true);
+      setUploaded(entries.length);
+      setUploadedCredentials(existingKeys.length);
+      setCredentialChunkTotal(chunks.length);
+      setNotice("Voters file verified against the uploaded credentials. The upload can resume.");
+    } catch (cause) {
+      setError(readableError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onVoterFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (file !== undefined) void loadVotersFile(file);
   };
 
   const checkPublication = useCallback(async () => {
@@ -311,15 +431,15 @@ export function OrganizerPage() {
     setError("");
     try {
       const result = await cryptoClient.call("credentials.generate", { count: manifest.voters });
+      const chunks = chunkCredentialKeys(
+        result.map((credential) => credential.publicKey),
+        manifest.voters
+      );
       setCredentials(result);
+      setCredentialChunks(chunks);
       setUploaded(0);
       setUploadedCredentials(0);
-      setCredentialChunkTotal(
-        chunkCredentialKeys(
-          result.map((credential) => credential.publicKey),
-          manifest.voters
-        ).length
-      );
+      setCredentialChunkTotal(chunks.length);
     } catch (cause) {
       setError(readableError(cause));
     } finally {
@@ -403,6 +523,38 @@ export function OrganizerPage() {
     }
   };
 
+  const startNewElection = () => {
+    if (
+      manifest === null ||
+      !window.confirm(
+        "Start a new election? Make sure you have already saved the current access kit. It cannot be recovered after this session is cleared."
+      )
+    ) {
+      return;
+    }
+    try {
+      clearOrganizerSession(sessionStorage, manifest.id);
+    } catch (cause) {
+      setError(readableError(cause));
+      return;
+    }
+    resetCredentialState();
+    setManifest(null);
+    setKit(null);
+    setOrganizerToken("");
+    setTokenKit(null);
+    setPending(false);
+    setOpened(false);
+    setClosed(false);
+    setKeysSaved(false);
+    setStep(1);
+    setId(`election-${Date.now().toString(36)}`);
+    setTurnstileToken("");
+    setTurnstileResetKey((current) => current + 1);
+    setError("");
+    setNotice("");
+  };
+
   return (
     <main className="content-page organizer-page">
       <input
@@ -413,9 +565,24 @@ export function OrganizerPage() {
         hidden
         onChange={onAccessKitChange}
       />
+      <input
+        ref={voterFileInput}
+        type="file"
+        accept="text/csv,.csv"
+        aria-label="Voters CSV"
+        hidden
+        onChange={onVoterFileChange}
+      />
       <div className="content-topline">
         <Eyebrow>ORGANIZER STUDIO / 01</Eyebrow>
-        <span className="mono">PRIVATE SETUP · PUBLIC PROOF</span>
+        <div className="button-row">
+          {manifest !== null && (
+            <Button variant="quiet" onClick={startNewElection} disabled={busy}>
+              Start a new election
+            </Button>
+          )}
+          <span className="mono">PRIVATE SETUP · PUBLIC PROOF</span>
+        </div>
       </div>
       <PageTitle eyebrow="START WITH THE RULES" title="Shape the election.">
         Every detail becomes part of the public manifest. Take a moment to make the rules precise.
@@ -840,6 +1007,15 @@ export function OrganizerPage() {
               <Metric label="SECRET LINKS" value="CSV" note="download once, share privately" />
             </div>
             <div className="button-row">
+              {kit !== null && uploadedCredentials > 0 && credentials.length === 0 && (
+                <Button
+                  variant="secondary"
+                  onClick={() => voterFileInput.current?.click()}
+                  disabled={busy}
+                >
+                  Load voters.csv to resume
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 onClick={() => void generateCredentials()}
@@ -878,6 +1054,12 @@ export function OrganizerPage() {
             {!csvSaved && credentials.length > 0 && (
               <Notice tone="warning">
                 Download the private voter CSV before uploading public keys.
+              </Notice>
+            )}
+            {kit !== null && uploadedCredentials > 0 && credentials.length === 0 && (
+              <Notice tone="warning" title="Upload paused">
+                Load the downloaded voters.csv to re-derive voter keys and verify the uploaded
+                prefix before continuing. The private keys are not recoverable from the public log.
               </Notice>
             )}
             {uploaded > 0 && totalCredentialChunks > 0 && (

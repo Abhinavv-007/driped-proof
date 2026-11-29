@@ -19,7 +19,13 @@ import { backupContextMatches, trusteeCommitmentMatches } from "../src/crypto/tr
 import { chunkCredentialKeys } from "../src/credential-chunks";
 import { completeQuestionSelection } from "../src/utils";
 import { clearTrusteeAccess, readTrusteeAccess, saveTrusteeAccess } from "../src/trustee-session";
-import { parseOrganizerKit } from "../src/organizer-session";
+import {
+  clearOrganizerSession,
+  parseOrganizerKit,
+  parseVoterCsv,
+  saveOrganizerProgress,
+  saveOrganizerToken
+} from "../src/organizer-session";
 import { finalizePagesHeaders } from "../scripts/finalize-pages-headers.mjs";
 import type { BallotQuestion } from "../src/model";
 import { selectionIsValid, takeCredentialFragment, toggleSelection } from "../src/utils";
@@ -366,6 +372,31 @@ describe("organizer access kits", () => {
     expect(() => parseOrganizerKit({ ...value, organizerToken: "short" })).toThrow(
       "Access kit is invalid"
     );
+  });
+
+  it("parses a sequential voters CSV bound to the election", () => {
+    const secret = "A".repeat(43);
+    const publicKey = "ab".repeat(32);
+    const csv = [
+      '"voter","credential","private_link"',
+      `"1","${publicKey}","https://vote.example/e/garden-vote-2026/vote#c=${secret}"`
+    ].join("\r\n");
+    expect(parseVoterCsv(csv, "garden-vote-2026")).toEqual([{ publicKey, secret }]);
+    expect(() => parseVoterCsv(csv, "other-vote-2026")).toThrow("Voters file is invalid");
+  });
+
+  it("clears the saved organizer token and matching wizard progress", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key)
+    };
+    saveOrganizerToken(storage, "garden-vote-2026", "A".repeat(43));
+    saveOrganizerProgress(storage, "garden-vote-2026", 3);
+    clearOrganizerSession(storage, "garden-vote-2026");
+    expect(storage.getItem("organizer:garden-vote-2026")).toBeNull();
+    expect(storage.getItem("organizer-progress")).toBeNull();
   });
 });
 

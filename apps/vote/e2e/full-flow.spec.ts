@@ -79,7 +79,7 @@ test("runs a real election through the app, local API, and Proof Core", async ({
   await page.getByLabel("Organization (optional)").fill("Local Proof Lab");
   await page.getByLabel("Opens").fill(openAt.toISOString().slice(0, 16));
   await page.getByLabel("Closes").fill(closeAt.toISOString().slice(0, 16));
-  await page.getByLabel("Voters").fill("3");
+  await page.getByRole("spinbutton", { name: "Voters" }).fill("3");
   await page.getByLabel("Trustees (n)").fill("3");
   await page.getByLabel("Threshold (k)").fill("2");
   await page.getByRole("button", { name: /Validate & create/ }).click();

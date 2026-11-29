@@ -12,6 +12,11 @@ export interface ParsedOrganizerKit {
   kit: TokenKit;
 }
 
+export interface ParsedVoterFileEntry {
+  publicKey: string;
+  secret: string;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -25,6 +30,82 @@ function organizerTokenKey(id: string): string {
 }
 
 const progressKey = "organizer-progress";
+
+function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  let afterQuote = false;
+  const input = text.replace(/^\uFEFF/u, "");
+  for (let index = 0; index < input.length; index += 1) {
+    const character = input[index];
+    if (character === undefined) continue;
+    if (quoted) {
+      if (character === '"') {
+        if (input[index + 1] === '"') {
+          field += '"';
+          index += 1;
+        } else {
+          quoted = false;
+          afterQuote = true;
+        }
+      } else {
+        field += character;
+      }
+    } else if (character === '"' && field === "" && !afterQuote) {
+      quoted = true;
+    } else if (character === "," || character === "\n" || character === "\r") {
+      row.push(field);
+      field = "";
+      afterQuote = false;
+      if (character !== ",") {
+        if (row.some((value) => value !== "")) rows.push(row);
+        row = [];
+        if (character === "\r" && input[index + 1] === "\n") index += 1;
+      }
+    } else {
+      if (afterQuote) throw new TypeError("Voters file is invalid");
+      field += character;
+    }
+  }
+  if (quoted) throw new TypeError("Voters file is invalid");
+  if (field !== "" || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+export function parseVoterCsv(text: string, election: string): ParsedVoterFileEntry[] {
+  const [header, ...rows] = parseCsvRows(text);
+  if (header?.join(",") !== "voter,credential,private_link" || rows.length === 0) {
+    throw new TypeError("Voters file is invalid");
+  }
+  return rows.map((row, index) => {
+    const [voter, publicKey, privateLink] = row;
+    if (
+      row.length !== 3 ||
+      voter !== String(index + 1) ||
+      typeof publicKey !== "string" ||
+      !/^[0-9a-f]{64}$/u.test(publicKey) ||
+      typeof privateLink !== "string"
+    ) {
+      throw new TypeError("Voters file is invalid");
+    }
+    let link: URL;
+    try {
+      link = new URL(privateLink);
+    } catch {
+      throw new TypeError("Voters file is invalid");
+    }
+    const secret = link.hash.startsWith("#c=") ? link.hash.slice(3) : "";
+    if (!link.pathname.endsWith(`/e/${election}/vote`) || !/^[A-Za-z0-9_-]{43}$/u.test(secret)) {
+      throw new TypeError("Voters file is invalid");
+    }
+    return { publicKey, secret };
+  });
+}
 
 export function parseOrganizerKit(value: unknown): ParsedOrganizerKit {
   const requiredKeys = "credentialToken,election,organizerToken,trusteeTokens";
@@ -100,4 +181,10 @@ export function saveOrganizerToken(storage: SessionStore, election: string, toke
     throw new TypeError("Organizer token is invalid");
   }
   storage.setItem(organizerTokenKey(election), token);
+}
+
+export function clearOrganizerSession(storage: SessionStore, election: string): void {
+  if (!electionId(election)) throw new TypeError("Election id is invalid");
+  storage.removeItem(organizerTokenKey(election));
+  if (readOrganizerProgress(storage)?.election === election) storage.removeItem(progressKey);
 }

@@ -1,11 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const previewPort = Number(process.env.PLAYWRIGHT_PREVIEW_PORT ?? 4173);
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: `http://127.0.0.1:${previewPort}`,
     trace: "retain-on-failure",
     screenshot: "only-on-failure"
   },
@@ -19,7 +21,8 @@ export default defineConfig({
     },
     {
       command: "pnpm preview:e2e",
-      port: 4173,
+      port: previewPort,
+      env: { PORT: String(previewPort) },
       reuseExistingServer: false,
       timeout: 30_000
     }
