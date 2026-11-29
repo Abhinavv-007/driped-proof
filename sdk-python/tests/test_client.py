@@ -1,0 +1,198 @@
+import hashlib
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from driped_audit import AuditClient, BufferFullError
+
+
+def _base32(data: bytes, length: int) -> str:
+    alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+    accumulator = 0
+    bits = 0
+    result = ""
+    for byte in data:
+        accumulator = (accumulator << 8) | byte
+        bits += 8
+        while bits >= 5 and len(result) < length:
+            bits -= 5
+            result += alphabet[(accumulator >> bits) & 31]
+    return result[:length]
+
+
+def _api_key() -> str:
+    prefix = "drp_live_"
+    body = "0123456789abcdefghjkmnpqrs"
+    checksum = _base32(hashlib.sha256(f"{prefix}{body}".encode()).digest(), 6)
+    return f"{prefix}{body}_{checksum}"
+
+
+def test_flush_posts_buffered_events_to_local_server():
+    seen: list[dict] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers["content-length"])
+            seen.append(json.loads(self.rfile.read(length)))
+            self.send_response(202)
+            self.end_headers()
+            self.wfile.write(b'{"ids":[]}')
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = AuditClient(
+        api_key=_api_key(),
+        log="test-log-1234",
+        mode="hosted",
+        base_url=f"http://127.0.0.1:{server.server_port}",
+    )
+    item = client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 1000})
+    client.flush()
+    assert item._appended.result(timeout=2) is None
+    client.close()
+    server.shutdown()
+    thread.join()
+    assert seen[0]["events"][0]["action"] == "read"
+    assert seen[0]["events"][0]["id"] == item.id
+
+
+def test_flush_waits_for_threshold_or_one_second_before_sending():
+    started = threading.Event()
+
+    class Response:
+        status = 202
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b"{}"
+
+    def opener(*_args, **_kwargs):
+        started.set()
+        return Response()
+
+    client = AuditClient(api_key=_api_key(), log="test-log-1234", mode="hosted", opener=opener)
+    item = client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 1000})
+    assert not started.wait(timeout=0.05)
+    client.flush()
+    assert started.is_set()
+    assert item._appended.result(timeout=2) is None
+    client.close()
+
+
+def test_commit_mode_calls_on_commit_and_full_buffer_raises():
+    notices: list[dict] = []
+    started = threading.Event()
+    release = threading.Event()
+
+    class Response:
+        status = 202
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b'{"ids":[]}'
+
+    def opener(*_args, **_kwargs):
+        started.set()
+        release.wait(timeout=2)
+        return Response()
+
+    client = AuditClient(
+        api_key=_api_key(),
+        log="test-log-1234",
+        mode="commit",
+        max_buffer=1,
+        on_commit=notices.append,
+        opener=opener,
+        sleep=lambda _seconds: None,
+    )
+    first = client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 1000})
+    assert len(notices) == 1
+    assert len(notices[0]["salt"]) == 32
+    assert started.wait(timeout=2)
+    try:
+        client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 1001})
+    except BufferFullError:
+        pass
+    else:
+        raise AssertionError("expected BufferFullError")
+    release.set()
+    client.close()
+    assert first.id == notices[0]["id"]
+
+
+def test_final_polls_and_verifies_the_receipt(monkeypatch):
+    calls: list[str] = []
+    origin = "proof.driped.in/audit/test-log-1234"
+    receipt = {
+        "v": 1,
+        "origin": origin,
+        "index": 0,
+        "entry": "entry",
+        "checkpoint": "checkpoint",
+        "proof": [],
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            calls.append(self.path)
+            self.send_response(202)
+            self.end_headers()
+            self.wfile.write(b'{"ids":[]}')
+
+        def do_GET(self):
+            calls.append(self.path)
+            if self.path.endswith("/key"):
+                body = json.dumps({"origin": origin, "key": "vkey-test"}).encode()
+            else:
+                body = json.dumps(receipt).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    monkeypatch.setattr(
+        "driped_audit.client.verify_audit_receipt",
+        lambda *_args, **_kwargs: True,
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = AuditClient(
+        api_key=_api_key(),
+        log="test-log-1234",
+        mode="hosted",
+        base_url=f"http://127.0.0.1:{server.server_port}",
+    )
+    try:
+        handle = client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 1000})
+        assert handle.final(timeout=2) == receipt
+        assert calls == [
+            "/v1/logs/test-log-1234/events",
+            "/v1/logs/test-log-1234/key",
+            f"/v1/logs/test-log-1234/events/{handle.id}/receipt",
+        ]
+    finally:
+        client.close()
+        server.shutdown()
+        server.server_close()
+        thread.join()
