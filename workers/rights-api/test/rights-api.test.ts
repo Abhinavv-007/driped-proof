@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearJwksCacheForTest } from "../src/auth.js";
-import * as authModule from "../src/auth.js";
+import { clearJwksCacheForTest } from "@driped/worker-kit";
+import * as authModule from "@driped/worker-kit";
 import * as dataModule from "../src/data.js";
 import { commitDeadlineEvent, getRequest, reserveEvent, updateState } from "../src/data.js";
 import app from "../src/index.js";

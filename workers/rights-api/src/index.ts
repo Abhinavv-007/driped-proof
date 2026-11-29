@@ -9,6 +9,18 @@ import {
   type RightsState,
   type RightType
 } from "@driped/rights";
+import {
+  bearerToken,
+  buildSecurityHeaders,
+  hasExactKeys,
+  HttpFailure,
+  integer,
+  isRecord,
+  objectString,
+  readJson,
+  safeEqual,
+  verifyFirebaseToken
+} from "@driped/worker-kit";
 import { Hono } from "hono";
 import {
   addDirectoryFlag,
@@ -26,17 +38,6 @@ import {
   upsertDirectoryEntry,
   upsertSubscription
 } from "./data.js";
-import { verifyFirebaseToken } from "./auth.js";
-import {
-  bearerToken,
-  hasExactKeys,
-  HttpFailure,
-  integer,
-  isRecord,
-  objectString,
-  readJson,
-  safeEqual
-} from "./validation.js";
 import { allowedPushEndpoint } from "./web-push.js";
 import type { DirectoryEntry, Env, RequestRow } from "./types.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -300,29 +301,13 @@ async function cancelDeadline(env: Env, requestId: string): Promise<void> {
 }
 
 app.use("*", async (context, next) => {
-  const path = new URL(context.req.url).pathname;
-  const origin = context.req.header("origin");
-  const origins = allowedOrigins(context.env);
-  context.header("x-content-type-options", "nosniff");
-  context.header("referrer-policy", "no-referrer");
-  context.header("strict-transport-security", "max-age=63072000; includeSubDomains");
-  context.header(
-    "content-security-policy",
-    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"
-  );
-  context.header("x-frame-options", "DENY");
-  context.header("vary", "Origin");
-  if (path !== "/v1/directory/export") context.header("cache-control", "no-store");
-  if (origin !== undefined && !origins.has(origin)) {
+  const policy = buildSecurityHeaders(context.req.raw, allowedOrigins(context.env), {
+    publicCachePaths: ["/v1/directory/export"]
+  });
+  policy.headers.forEach((value, name) => context.header(name, value));
+  if (!policy.allowedOrigin) {
     return context.json({ error: "origin_not_allowed" }, 403);
   }
-  if (origin !== undefined) {
-    context.header("access-control-allow-origin", origin);
-    context.header("access-control-allow-credentials", "true");
-  }
-  context.header("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
-  context.header("access-control-allow-headers", "Authorization, Content-Type, X-Admin-Secret");
-  context.header("access-control-max-age", "86400");
   await next();
 });
 

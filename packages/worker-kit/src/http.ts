@@ -20,12 +20,12 @@ export function integer(value: unknown, minimum = 0): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
 }
 
-export async function readJson(request: Request): Promise<unknown> {
+export async function readJson(request: Request, maximumBytes = 32_768): Promise<unknown> {
   const contentType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
   if (contentType !== "application/json") throw new HttpFailure(415, "unsupported_media_type");
   const contentLength = request.headers.get("content-length");
   if (contentLength !== null && /^(0|[1-9][0-9]*)$/u.test(contentLength)) {
-    if (Number(contentLength) > 32_768) throw new HttpFailure(413, "body_too_large");
+    if (Number(contentLength) > maximumBytes) throw new HttpFailure(413, "body_too_large");
   }
   if (request.body === null) throw new HttpFailure(400, "invalid_json");
   const reader = request.body.getReader();
@@ -35,7 +35,7 @@ export async function readJson(request: Request): Promise<unknown> {
     const { done, value } = await reader.read();
     if (done) break;
     length += value.length;
-    if (length > 32_768) {
+    if (length > maximumBytes) {
       await reader.cancel();
       throw new HttpFailure(413, "body_too_large");
     }
