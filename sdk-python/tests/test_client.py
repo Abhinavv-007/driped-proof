@@ -4,6 +4,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from driped_audit import AuditClient, BufferFullError
+from driped_verify.ballot import jcs, strict_json_loads
 
 
 def _base32(data: bytes, length: int) -> str:
@@ -325,6 +326,57 @@ def test_commit_mode_calls_on_commit_and_full_buffer_raises():
     release.set()
     client.close()
     assert first.id == notices[0]["id"]
+
+
+def test_commit_mode_round_trips_large_metadata_in_jcs():
+    notices: list[dict] = []
+    sent: list[dict] = []
+
+    class Response:
+        status = 202
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b"{}"
+
+    def opener(request, **_kwargs):
+        sent.append(json.loads(request.data))
+        return Response()
+
+    client = AuditClient(
+        api_key=_api_key(),
+        log="test-log-1234",
+        mode="commit",
+        on_commit=notices.append,
+        opener=opener,
+    )
+    try:
+        handle = client.log({
+            "actor": "app",
+            "action": "read",
+            "resource": "/items",
+            "ts": 1000,
+            "meta": {
+                "wide": 100000000000000000000,
+                "rounded": 12345678901234567890,
+            },
+        })
+        client.flush()
+        notice = notices[0]
+        canonical = jcs(notice["event"], allow_floats=True)
+        round_trip = strict_json_loads(canonical.decode(), allow_floats=True)
+        assert jcs(round_trip, allow_floats=True) == canonical
+        assert notice["c"] == hashlib.sha256(notice["salt"] + canonical).hexdigest()
+        assert sent[0]["events"][0]["c"] == notice["c"]
+        assert sent[0]["events"][0]["id"] == handle.id
+    finally:
+        client.close()
 
 
 def test_final_polls_and_verifies_the_receipt(monkeypatch):

@@ -54,6 +54,14 @@ def test_audit_float_jcs_matches_rfc_8785_number_vectors() -> None:
     for value, expected in vectors:
         assert jcs(value, allow_floats=True) == expected.encode()
 
+    # node -e 'console.log(JSON.stringify(100000000000000000000)); console.log(JSON.stringify(12345678901234567890))'
+    large_integer_vectors = [
+        (100000000000000000000, "100000000000000000000"),
+        (12345678901234567890, "12345678901234567000"),
+    ]
+    for value, expected in large_integer_vectors:
+        assert jcs(value, allow_floats=True) == expected.encode()
+
     assert strict_json_loads('{"flag":true,"value":1.5}', allow_floats=True) == {
         "flag": True,
         "value": 1.5,
@@ -63,6 +71,8 @@ def test_audit_float_jcs_matches_rfc_8785_number_vectors() -> None:
         jcs(1.5)
     with pytest.raises(ValueError, match="floating point"):
         strict_json_loads('{"value":1.5}')
+    with pytest.raises(ValueError, match="non-safe"):
+        jcs(100000000000000000000)
     for value in (float("nan"), float("inf"), float("-inf")):
         with pytest.raises(ValueError, match="non-finite"):
             jcs(value, allow_floats=True)

@@ -142,8 +142,6 @@ def _jcs(value: Any, *, allow_floats: bool = False) -> str:
                 as_float = float(value)
             except OverflowError as exc:
                 raise ValueError("JSON integer is not representable as a double") from exc
-            if not math.isfinite(as_float) or int(as_float) != value:
-                raise ValueError("JSON integer is not representable as a double")
             return _ecmascript_float(as_float)
         return str(value)
     if isinstance(value, float):

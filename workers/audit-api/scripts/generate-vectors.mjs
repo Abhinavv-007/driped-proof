@@ -161,7 +161,11 @@ const floatEvent = {
   action: "read",
   resource: "record/9",
   ts: 1_700_000_002_000,
-  meta: { ratio: 1.5e-6 }
+  meta: {
+    ratio: 1.5e-6,
+    wide: Number("100000000000000000000"),
+    rounded: Number("12345678901234567890")
+  }
 };
 const floatSalt = new Uint8Array(32).fill(17);
 const floatCommitment = commit(floatEvent, floatSalt).c;
