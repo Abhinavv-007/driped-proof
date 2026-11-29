@@ -102,6 +102,7 @@ export interface ExportRow {
   tenantId: string;
   logId: string;
   state: "building" | "ready" | "failed" | "expired";
+  errorCode: string | null;
   objectKey: string | null;
   from: number | null;
   to: number | null;

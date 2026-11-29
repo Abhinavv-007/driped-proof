@@ -78,8 +78,11 @@ heartbeat summaries. Source results are ordered and paged in groups of at most
 `gaps`, `lastHeartbeat`, and `silent`, and adds `gapsTruncated` when more than
 100 gaps exist. Commit-only logs do not support content search. Receipt lookup
 returns 202 while an event is pending. Export creation returns 202 and runs asynchronously. GET returns
-202 while building, the ZIP when ready, and 410 if the job failed. Exports
-cover at most 100,000 events and a checkpoint of at most 2,000,000 entries.
+202 while building, the ZIP when ready, and 410 if the job failed. ZIPs are
+capped at 250 MiB to match the TypeScript and Python verifiers. An oversized
+export fails with `export_too_large` and a message to narrow or split the
+requested time range. Exports cover at most 100,000 events and a checkpoint of
+at most 2,000,000 entries.
 
 An export ZIP contains `manifest.json`, `entries.jsonl`, numbered
 `parts/part-N.jsonl` files, and `VERIFY.md`. Each line in `entries.jsonl` is

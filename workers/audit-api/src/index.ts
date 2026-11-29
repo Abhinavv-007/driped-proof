@@ -100,15 +100,21 @@ function allowedOrigins(env: Env): Set<string> {
   );
 }
 
+const EXPORT_TOO_LARGE_MESSAGE =
+  "Narrow the requested time range or split it into smaller exports.";
+
+function failedExportBody(errorCode: string | null) {
+  return errorCode === "export_too_large"
+    ? { state: "failed", error: errorCode, message: EXPORT_TOO_LARGE_MESSAGE }
+    : { state: "failed" };
+}
+
 function appendErrorDetails(context: AuditContext, error: unknown) {
   if (error instanceof HttpFailure && error.retryAfter !== undefined) {
     context.header("retry-after", String(error.retryAfter));
   }
   if (error instanceof HttpFailure && error.code === "export_too_large") {
-    return context.json(
-      { error: error.code, guidance: "Split the requested date range into smaller exports." },
-      413
-    );
+    return context.json({ error: error.code, guidance: EXPORT_TOO_LARGE_MESSAGE }, 413);
   }
   if (error instanceof HttpFailure) {
     return context.json(
@@ -801,7 +807,7 @@ app.get("/v1/console/logs/:logId/exports/:exportId", async (context) => {
   );
   if (exported === null) throw new HttpFailure(404, "not_found");
   if (exported.state === "building") return context.json({ state: "building" }, 202);
-  if (exported.state === "failed") return context.json({ state: "failed" }, 410);
+  if (exported.state === "failed") return context.json(failedExportBody(exported.errorCode), 410);
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
   const object = await context.env.EVENTS.get(exported.objectKey);
@@ -950,7 +956,7 @@ app.get("/v1/logs/:logId/exports/:exportId", async (context) => {
   );
   if (exported === null) throw new HttpFailure(404, "not_found");
   if (exported.state === "building") return context.json({ state: "building" }, 202);
-  if (exported.state === "failed") return context.json({ state: "failed" }, 410);
+  if (exported.state === "failed") return context.json(failedExportBody(exported.errorCode), 410);
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
   const object = await context.env.EVENTS.get(exported.objectKey);

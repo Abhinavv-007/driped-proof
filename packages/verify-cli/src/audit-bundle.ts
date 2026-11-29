@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
+import { MAX_AUDIT_EXPORT_BYTES } from "@driped/audit";
 import {
   decodeBase64,
   decodeHex,
@@ -15,7 +16,7 @@ import {
 } from "@driped/proof";
 import { unzipSync } from "fflate";
 
-export const MAX_AUDIT_BUNDLE_BYTES = 250 * 1024 * 1024;
+export const MAX_AUDIT_BUNDLE_BYTES = MAX_AUDIT_EXPORT_BYTES;
 const MAX_AUDIT_FILES = 200_000;
 const MAX_CHECKPOINT_ENTRIES = 2_000_000;
 const decoder = new TextDecoder("utf-8", { fatal: true });

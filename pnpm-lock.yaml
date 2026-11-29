@@ -157,6 +157,9 @@ importers:
 
   packages/verify-cli:
     dependencies:
+      "@driped/audit":
+        specifier: workspace:*
+        version: link:../audit-sdk
       "@driped/proof":
         specifier: workspace:*
         version: link:../proof
@@ -171,6 +174,9 @@ importers:
 
   workers/audit-api:
     dependencies:
+      "@driped/audit":
+        specifier: workspace:*
+        version: link:../../packages/audit-sdk
       "@driped/proof":
         specifier: workspace:*
         version: link:../../packages/proof

@@ -8,7 +8,10 @@ import {
 } from "@driped/proof";
 import { unzipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { verifyAuditBundleBytes } from "../../../packages/verify-cli/src/audit-bundle.js";
+import {
+  MAX_AUDIT_BUNDLE_BYTES,
+  verifyAuditBundleBytes
+} from "../../../packages/verify-cli/src/audit-bundle.js";
 import { createExport, createLog, createTenant, getExport, insertEvents } from "../src/data.js";
 import { processAuditExport } from "../src/export.js";
 import { auditEntry } from "../src/queue.js";
@@ -156,5 +159,49 @@ describe("Audit background exports", () => {
     });
     const objects = await env.EVENTS.list({ prefix: `exports/${tenantId}/${logId}/${exportId}/` });
     expect(objects.objects.filter((object) => object.key.endsWith(".zip"))).toHaveLength(1);
+  });
+
+  it("fails an export before ZIP creation when its stored size exceeds the verifier limit", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-export-too-large";
+    const exportId = crypto.randomUUID();
+    await createTenant(
+      tenantId,
+      "large-export-tenant",
+      "Large export",
+      "owner",
+      "large-export-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Large export", "commit", 400, now, env.DB);
+    await createExport(
+      exportId,
+      tenantId,
+      logId,
+      undefined,
+      undefined,
+      JSON.stringify({
+        phase: "zip",
+        part: 1,
+        entryPart: 0,
+        parts: [{ size: MAX_AUDIT_BUNDLE_BYTES, hash: "a".repeat(64) }],
+        entryParts: [],
+        checkpoint: "checkpoint",
+        proof: [],
+        verifierKey: "key",
+        size: 1,
+        root: encodeBase64(new Uint8Array(32)),
+        manifestTo: null
+      }),
+      now,
+      env.DB
+    );
+
+    await expect(processAuditExport(env as Env, { exportId })).resolves.toBeUndefined();
+    expect(await getExport(tenantId, logId, exportId, env.DB)).toMatchObject({
+      state: "failed",
+      errorCode: "export_too_large"
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { commit, jcsBytes, verifyReceipt, type Receipt } from "@driped/proof";
 import { parseApiKey } from "./key.js";
 
+export const MAX_AUDIT_EXPORT_BYTES = 250 * 1024 * 1024;
 const MAX_BATCH_SIZE = 100;
 const MAX_BATCH_BYTES = 900 * 1024;
 const EVENT_KEYS = new Set([

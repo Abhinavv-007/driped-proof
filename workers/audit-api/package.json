@@ -10,6 +10,7 @@
     "test": "wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml && vitest run --config vitest.config.ts"
   },
   "dependencies": {
+    "@driped/audit": "workspace:*",
     "@driped/proof": "workspace:*",
     "@driped/worker-kit": "workspace:*",
     "@noble/hashes": "^2.0.1",

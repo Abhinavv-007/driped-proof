@@ -363,6 +363,34 @@ describe("Audit API key tenancy and scopes", () => {
     expect(await response.json()).toEqual({ state: "failed" });
   });
 
+  it("returns size guidance for an oversized export", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const exportId = crypto.randomUUID();
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now,
+      env.DB
+    );
+    await markExportFailed(exportId, env.DB, "export_too_large");
+
+    const response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({
+      state: "failed",
+      error: "export_too_large",
+      message: "Narrow the requested time range or split it into smaller exports."
+    });
+  });
+
   it("expires stored exports when a subject erasure destroys the log DEK", async () => {
     const { key, tenantId } = await fixture(["export", "admin"]);
     const exportId = crypto.randomUUID();

@@ -65,6 +65,7 @@ interface ExportDbRow {
   tenant_id: string;
   log_id: string;
   state: ExportRow["state"];
+  error_code: string | null;
   object_key: string | null;
   from_ts: number | null;
   to_ts: number | null;
@@ -137,6 +138,7 @@ function toExport(row: ExportDbRow): ExportRow {
     tenantId: row.tenant_id,
     logId: row.log_id,
     state: row.state,
+    errorCode: row.error_code,
     objectKey: row.object_key,
     from: row.from_ts,
     to: row.to_ts,
@@ -1007,17 +1009,23 @@ export async function markExportReady(
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      "UPDATE audit_exports SET state = 'ready', object_key = ?, cursor = NULL WHERE export_id = ? AND state = 'building'"
+      "UPDATE audit_exports SET state = 'ready', object_key = ?, cursor = NULL, error_code = NULL WHERE export_id = ? AND state = 'building'"
     )
     .bind(objectKey, exportId)
     .run();
   return (result.meta.changes ?? 0) === 1;
 }
 
-export async function markExportFailed(exportId: string, db: D1Database): Promise<void> {
+export async function markExportFailed(
+  exportId: string,
+  db: D1Database,
+  errorCode: string | null = null
+): Promise<void> {
   await db
-    .prepare("UPDATE audit_exports SET state = 'failed', cursor = NULL WHERE export_id = ?")
-    .bind(exportId)
+    .prepare(
+      "UPDATE audit_exports SET state = 'failed', cursor = NULL, error_code = ? WHERE export_id = ? AND state = 'building'"
+    )
+    .bind(errorCode, exportId)
     .run();
 }
 
@@ -1143,7 +1151,7 @@ export async function oldExports(
 ): Promise<ExportRow[]> {
   const rows = await db
     .prepare(
-      "SELECT export_id, tenant_id, log_id, state, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE created_at < ? ORDER BY created_at LIMIT ?"
+      "SELECT export_id, tenant_id, log_id, state, error_code, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE created_at < ? ORDER BY created_at LIMIT ?"
     )
     .bind(cutoff, limit)
     .all<ExportDbRow>();
@@ -1162,7 +1170,7 @@ export async function getExport(
 ): Promise<ExportRow | null> {
   const row = await db
     .prepare(
-      "SELECT export_id, tenant_id, log_id, state, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE tenant_id = ? AND log_id = ? AND export_id = ?"
+      "SELECT export_id, tenant_id, log_id, state, error_code, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE tenant_id = ? AND log_id = ? AND export_id = ?"
     )
     .bind(tenantId, logId, exportId)
     .first<ExportDbRow>();
@@ -1385,7 +1393,7 @@ export async function destroySubjectDek(
 export async function pendingExpiredExports(limit: number, db: D1Database): Promise<ExportRow[]> {
   const rows = await db
     .prepare(
-      "SELECT export_id, tenant_id, log_id, state, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE state = 'expired' AND cursor = 'cleanup' ORDER BY created_at LIMIT ?"
+      "SELECT export_id, tenant_id, log_id, state, error_code, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE state = 'expired' AND cursor = 'cleanup' ORDER BY created_at LIMIT ?"
     )
     .bind(limit)
     .all<ExportDbRow>();

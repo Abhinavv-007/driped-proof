@@ -10,6 +10,7 @@ import {
   rootFromLeaves,
   verifyCheckpoint
 } from "@driped/proof";
+import { MAX_AUDIT_EXPORT_BYTES } from "@driped/audit";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Zip, ZipPassThrough } from "fflate";
 import {
@@ -17,6 +18,7 @@ import {
   exportEntryPage,
   exportEventsAfter,
   getLog,
+  markExportFailed,
   markExportReady,
   updateExportCursor
 } from "./data.js";
@@ -30,6 +32,8 @@ const ENTRY_PAGE = 5_000;
 const ENTRY_PAGES_PER_INVOCATION = 6;
 const encoder = new TextEncoder();
 export { MAX_EXPORT_EVENTS };
+
+class ExportTooLargeError extends Error {}
 
 function auditOrigin(logId: string): string {
   return `proof.driped.in/audit/${logId}`;
@@ -326,6 +330,7 @@ function storedZipSize(files: Array<{ name: string; size: number }>): number {
   if (!Number.isSafeInteger(size) || size > 0xffff_ffff) {
     throw new Error("Audit export exceeds the ZIP size limit");
   }
+  if (size > MAX_AUDIT_EXPORT_BYTES) throw new ExportTooLargeError();
   return size;
 }
 
@@ -580,12 +585,17 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
     return;
   }
 
-  await zipExport(env, row, cursor);
+  try {
+    await zipExport(env, row, cursor);
+  } catch (error) {
+    if (!(error instanceof ExportTooLargeError)) throw error;
+    await markExportFailed(row.exportId, env.DB, "export_too_large");
+  }
 }
 
 async function getExportById(exportId: string, env: Env): Promise<ExportRow | null> {
   const row = await env.DB.prepare(
-    "SELECT export_id, tenant_id, log_id, state, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE export_id = ?"
+    "SELECT export_id, tenant_id, log_id, state, error_code, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE export_id = ?"
   )
     .bind(exportId)
     .first<{
@@ -593,6 +603,7 @@ async function getExportById(exportId: string, env: Env): Promise<ExportRow | nu
       tenant_id: string;
       log_id: string;
       state: ExportRow["state"];
+      error_code: string | null;
       object_key: string | null;
       from_ts: number | null;
       to_ts: number | null;
@@ -606,6 +617,7 @@ async function getExportById(exportId: string, env: Env): Promise<ExportRow | nu
         tenantId: row.tenant_id,
         logId: row.log_id,
         state: row.state,
+        errorCode: row.error_code,
         objectKey: row.object_key,
         from: row.from_ts,
         to: row.to_ts,
