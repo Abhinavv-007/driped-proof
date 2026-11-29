@@ -13,9 +13,23 @@ def test_audit_vectors_verify_and_tampered_variants_fail():
     for filename in ("audit-hosted.zip", "audit-commit-only.zip"):
         result = verify_audit_bundle((VECTORS / filename).read_bytes(), values["logKey"])
         assert result["ok"], result["errors"]
-        assert result["events"] == 1
-    for filename in ("audit-hosted-tampered.zip", "audit-commit-tampered.zip"):
+        assert result["eventCount"] == 2
+    for filename in (
+        "audit-hosted-tampered-event.zip",
+        "audit-hosted-tampered-entry.zip",
+        "audit-hosted-tampered-dropped-entry.zip",
+        "audit-hosted-tampered-root.zip",
+    ):
         assert not verify_audit_bundle((VECTORS / filename).read_bytes(), values["logKey"])["ok"]
+
+
+def test_1000_event_export_vector_verifies():
+    values = json.loads((VECTORS / "audit-vectors.json").read_text())
+    result = verify_audit_bundle(
+        (VECTORS / "audit-1000-commit-only.zip").read_bytes(), values["logKey"]
+    )
+    assert result["ok"], result["errors"]
+    assert result["eventCount"] == 1000
 
 
 def test_cli_rejects_oversized_bundle_before_reading(monkeypatch, tmp_path, capsys):

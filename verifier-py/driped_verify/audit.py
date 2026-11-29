@@ -2,26 +2,48 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 import re
 import zipfile
 from typing import Any
 
 from .ballot import _b64decode, _decode_entry, _verify_checkpoint, jcs, strict_json_loads
 
-MAX_AUDIT_ARCHIVE_SIZE = 50 * 1024 * 1024
+MAX_AUDIT_ARCHIVE_SIZE = 250 * 1024 * 1024
 MAX_AUDIT_FILES = 200_000
+MAX_AUDIT_EVENTS = 100_000
+MAX_CHECKPOINT_ENTRIES = 2_000_000
+MAX_SAFE_INTEGER = 9_007_199_254_740_991
 AUDIT_PREFIX = "proof.driped.in/audit/"
 
 
-def _object(value: Any, required: set[str], optional: set[str], label: str) -> dict[str, Any]:
-    if not isinstance(value, dict) or not required.issubset(value) or set(value) - required - optional:
+def _object(value: Any, required: set[str], label: str) -> dict[str, Any]:
+    if not isinstance(value, dict) or set(value) != required:
         raise ValueError(f"{label} has missing or unknown fields")
     return value
 
 
 def _node(left: bytes, right: bytes) -> bytes:
     return hashlib.sha256(b"\x01" + left + right).digest()
+
+
+def _append_leaf(stack: list[bytes | None], data: bytes) -> None:
+    level = 0
+    digest = hashlib.sha256(b"\x00" + data).digest()
+    while level < len(stack) and stack[level] is not None:
+        digest = _node(stack[level] or b"", digest)
+        stack[level] = None
+        level += 1
+    while len(stack) <= level:
+        stack.append(None)
+    stack[level] = digest
+
+
+def _root(stack: list[bytes | None]) -> bytes:
+    result: bytes | None = None
+    for part in stack:
+        if part is not None:
+            result = part if result is None else _node(part, result)
+    return result if result is not None else hashlib.sha256(b"").digest()
 
 
 def _inclusion_root(leaf: bytes, index: int, size: int, proof: list[bytes]) -> bytes:
@@ -44,7 +66,13 @@ def _inclusion_root(leaf: bytes, index: int, size: int, proof: list[bytes]) -> b
     return rebuild(index, size, proof)
 
 
-def _verify_consistency(old_size: int, new_size: int, old_root: bytes, new_root: bytes, proof: list[bytes]) -> bool:
+def _verify_consistency(
+    old_size: int,
+    new_size: int,
+    old_root: bytes,
+    new_root: bytes,
+    proof: list[bytes],
+) -> bool:
     if old_size < 0 or new_size < old_size or len(old_root) != 32 or len(new_root) != 32:
         return False
     if old_size == 0:
@@ -79,6 +107,19 @@ def _verify_consistency(old_size: int, new_size: int, old_root: bytes, new_root:
     return sn == 0 and fr == old_root and sr == new_root
 
 
+def _lines(data: bytes, label: str) -> list[Any]:
+    if not data:
+        return []
+    text = data.decode("utf-8", "strict")
+    lines = text[:-1].split("\n") if text.endswith("\n") else text.split("\n")
+    if any(not line for line in lines):
+        raise ValueError(f"invalid {label} JSONL")
+    values = [strict_json_loads(line) for line in lines]
+    if any(jcs(value).decode("utf-8") != line for value, line in zip(values, lines, strict=True)):
+        raise ValueError(f"non-canonical {label} JSONL")
+    return values
+
+
 def verify_audit_receipt(
     receipt: dict[str, Any],
     log_key: str,
@@ -88,8 +129,12 @@ def verify_audit_receipt(
     now: int | None = None,
 ) -> bool:
     try:
-        _object(receipt, {"v", "origin", "index", "entry", "checkpoint", "proof"}, set(), "receipt")
-        if receipt["v"] != 1 or receipt["origin"] != expected_origin:
+        required = {"v", "origin", "index", "entry", "checkpoint", "proof"}
+        if not isinstance(receipt, dict) or set(receipt) != required:
+            return False
+        if type(receipt["v"]) is not int or receipt["v"] != 1 or receipt["origin"] != expected_origin:
+            return False
+        if type(receipt["index"]) is not int or receipt["index"] < 0:
             return False
         entry, entry_bytes = _decode_entry(receipt["entry"])
         if entry["kind"] != "audit.event":
@@ -101,6 +146,8 @@ def verify_audit_receipt(
         )
         if checkpoint["origin"] != expected_origin or receipt["index"] >= checkpoint["size"]:
             return False
+        if not isinstance(receipt["proof"], list):
+            return False
         proof = [_b64decode(item) for item in receipt["proof"]]
         if any(len(item) != 32 for item in proof):
             return False
@@ -111,7 +158,6 @@ def verify_audit_receipt(
 
 
 def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) -> dict[str, Any]:
-    errors: list[str] = []
     try:
         if not isinstance(data, bytes) or len(data) > MAX_AUDIT_ARCHIVE_SIZE:
             raise ValueError("Audit bundle size invalid")
@@ -136,187 +182,160 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
                 if expanded > MAX_AUDIT_ARCHIVE_SIZE:
                     raise ValueError("Audit bundle expands beyond the size limit")
                 files[info.filename] = archive.read(info)
+
         raw_manifest = files.get("manifest.json")
         if raw_manifest is None:
             raise ValueError("manifest missing")
-        manifest = _object(strict_json_loads(raw_manifest.decode("utf-8")), {"v", "logId", "origin", "mode", "files"}, set(), "manifest")
-        if type(manifest["v"]) is not int or manifest["v"] != 1:
-            raise ValueError("manifest version invalid")
-        if manifest["mode"] not in {"hosted", "commit"}:
-            raise ValueError("manifest mode invalid")
-        if not isinstance(manifest["logId"], str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{7,62}", manifest["logId"]):
-            raise ValueError("manifest log ID invalid")
-        if manifest["origin"] != AUDIT_PREFIX + manifest["logId"]:
-            raise ValueError("manifest origin mismatch")
-        if not isinstance(manifest["files"], dict):
-            raise ValueError("manifest files invalid")
-        expected_paths = sorted(manifest["files"])
+        manifest_keys = {
+            "format",
+            "logId",
+            "mode",
+            "origin",
+            "checkpoint",
+            "checkpointSize",
+            "checkpointRoot",
+            "verifierKey",
+            "consistency",
+            "files",
+        }
+        manifest = _object(strict_json_loads(raw_manifest.decode("utf-8")), manifest_keys, "manifest")
+        log_id = manifest["logId"]
+        if (
+            manifest["format"] != "driped-audit-export-v2"
+            or not isinstance(log_id, str)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{7,62}", log_id)
+            or manifest["origin"] != AUDIT_PREFIX + log_id
+            or manifest["mode"] not in {"hosted", "commit"}
+            or manifest["verifierKey"] != log_key
+            or not isinstance(manifest["checkpoint"], str)
+            or type(manifest["checkpointSize"]) is not int
+            or not 0 <= manifest["checkpointSize"] <= MAX_CHECKPOINT_ENTRIES
+            or not isinstance(manifest["checkpointRoot"], str)
+        ):
+            raise ValueError("manifest fields invalid")
+        timestamp = now if now is not None else 1_900_000_000
+        checkpoint, _ = _verify_checkpoint(manifest["checkpoint"], log_key, [], 0, timestamp)
+        if (
+            checkpoint["origin"] != manifest["origin"]
+            or checkpoint["size"] != manifest["checkpointSize"]
+            or _b64decode(manifest["checkpointRoot"]) != checkpoint["root"]
+        ):
+            raise ValueError("checkpoint mismatch")
+
+        declared = manifest["files"]
+        if not isinstance(declared, dict):
+            raise ValueError("manifest file hashes invalid")
+        expected_paths = sorted(declared)
+        if any(
+            path not in {"VERIFY.md", "entries.jsonl"}
+            and re.fullmatch(r"parts/part-[0-9]+\.jsonl", path) is None
+            for path in expected_paths
+        ):
+            raise ValueError("manifest contains an unsupported file path")
         actual_paths = sorted(path for path in files if path != "manifest.json")
         if expected_paths != actual_paths:
             raise ValueError("manifest file set mismatch")
-        for path, expected in manifest["files"].items():
-            if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
-                raise ValueError("manifest hash invalid")
-            if hashlib.sha256(files[path]).hexdigest() != expected:
+        for path, expected in declared.items():
+            if (
+                not isinstance(expected, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", expected)
+                or hashlib.sha256(files[path]).hexdigest() != expected
+            ):
                 raise ValueError("file hash mismatch")
-        if files.get("VERIFY.md") is None or files.get("consistency.json") is None:
-            raise ValueError("verification metadata missing")
-        consistency = strict_json_loads(files["consistency.json"].decode("utf-8"))
-        if (
-            not isinstance(consistency, dict)
-            or type(consistency.get("fromSize")) is not int
-            or consistency["fromSize"] != 0
-            or _b64decode(consistency.get("fromRoot")) != hashlib.sha256(b"").digest()
-        ):
-            raise ValueError("consistency metadata invalid")
-        receipts = sorted(path for path in files if re.fullmatch(r"receipts/[0-9]{6}\.json", path))
-        event_files = sorted(path for path in files if re.fullmatch(r"events/[0-9]{6}\.json", path))
-        if (
-            receipts != [f"receipts/{index:06}.json" for index in range(len(receipts))]
-            or event_files != [f"events/{index:06}.json" for index in range(len(event_files))]
-            or len(receipts) != len(event_files)
-        ):
-            raise ValueError("event and receipt chunk sets differ")
-        timestamp = now if now is not None else 1_900_000_000
-        verified_checkpoints: dict[str, dict[str, Any]] = {}
-        event_count = 0
-        for event_path, receipt_path in zip(event_files, receipts, strict=True):
-            event_records = strict_json_loads(files[event_path].decode("utf-8"))
-            receipt_records = strict_json_loads(files[receipt_path].decode("utf-8"))
+        if files.get("VERIFY.md") is None or files.get("entries.jsonl") is None:
+            raise ValueError("verification files missing")
+
+        part_names = sorted(
+            (path for path in files if re.fullmatch(r"parts/part-[0-9]+\.jsonl", path)),
+            key=lambda path: int(re.search(r"[0-9]+", path).group(0)),  # type: ignore[union-attr]
+        )
+        if part_names != [f"parts/part-{index}.jsonl" for index in range(len(part_names))]:
+            raise ValueError("export part sequence invalid")
+        event_records: list[dict[str, Any]] = []
+        event_indexes: set[int] = set()
+        previous_index = -1
+        for path in part_names:
+            records = _lines(files[path], "event part")
+            if len(records) > 400:
+                raise ValueError("export part exceeds its event limit")
+            for value in records:
+                hosted = manifest["mode"] == "hosted"
+                record = _object(value, {"index", "event", "salt"} if hosted else {"index"}, "event")
+                index = record["index"]
+                if (
+                    type(index) is not int
+                    or index <= previous_index
+                    or index < 0
+                    or index >= checkpoint["size"]
+                ):
+                    raise ValueError("event index invalid")
+                previous_index = index
+                event_indexes.add(index)
+                event_records.append(record)
+                if len(event_records) > MAX_AUDIT_EVENTS:
+                    raise ValueError("export event count exceeds its limit")
+
+        entries = _lines(files["entries.jsonl"], "entries")
+        if len(entries) != checkpoint["size"]:
+            raise ValueError("checkpoint entry count mismatch")
+        stack: list[bytes | None] = []
+        commitments: dict[int, str] = {}
+        for index, value in enumerate(entries):
+            entry = _object(value, {"index", "t", "c"}, "checkpoint entry")
             if (
-                not isinstance(event_records, list)
-                or not isinstance(receipt_records, list)
-                or not event_records
-                or len(event_records) > 1000
-                or len(event_records) != len(receipt_records)
+                type(entry["index"]) is not int
+                or entry["index"] != index
+                or type(entry["t"]) is not int
+                or not 0 <= entry["t"] <= MAX_SAFE_INTEGER
+                or not isinstance(entry["c"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", entry["c"])
             ):
-                raise ValueError("invalid event or receipt chunk")
-            for event_record, receipt_value in zip(event_records, receipt_records, strict=True):
-                receipt = _object(
-                    receipt_value,
-                    {"v", "origin", "index", "entry", "checkpoint", "proof"},
-                    set(),
-                    "receipt",
-                )
-                if type(receipt["v"]) is not int or receipt["v"] != 1 or receipt["origin"] != manifest["origin"]:
-                    raise ValueError("receipt origin or version invalid")
-                if type(receipt["index"]) is not int or receipt["index"] < 0:
-                    raise ValueError("receipt index invalid")
-                if not isinstance(receipt["checkpoint"], str) or not isinstance(receipt["proof"], list):
-                    raise ValueError("receipt fields invalid")
-                entry, entry_bytes = _decode_entry(receipt["entry"])
-                if entry["kind"] != "audit.event":
-                    raise ValueError("receipt entry kind invalid")
-                checkpoint, _ = _verify_checkpoint(receipt["checkpoint"], log_key, [], 0, timestamp)
-                if checkpoint["origin"] != manifest["origin"] or receipt["index"] >= checkpoint["size"]:
-                    raise ValueError("receipt checkpoint origin or index invalid")
-                inclusion = [_b64decode(item) for item in receipt["proof"]]
-                if any(len(item) != 32 for item in inclusion):
-                    raise ValueError("receipt inclusion path invalid")
-                leaf = hashlib.sha256(b"\x00" + entry_bytes).digest()
-                if _inclusion_root(leaf, receipt["index"], checkpoint["size"], inclusion) != checkpoint["root"]:
-                    raise ValueError("receipt inclusion proof mismatch")
-                verified_checkpoints[receipt["checkpoint"]] = checkpoint
-                if manifest["mode"] == "hosted":
-                    record = _object(event_record, {"id"}, {"event", "salt", "erased", "c", "t"}, "hosted event")
-                    if not isinstance(record["id"], str):
-                        raise ValueError("hosted event ID invalid")
-                    if record.get("erased") is True:
-                        if (
-                            record.get("c") != entry["c"]
-                            or type(record.get("t")) is not int
-                            or record["t"] < 0
-                            or entry["t"] != record["t"] // 1000
-                        ):
-                            raise ValueError("erased event commitment mismatch")
-                    else:
-                        event = record.get("event")
-                        salt_text = record.get("salt")
-                        if (
-                            not isinstance(event, dict)
-                            or not isinstance(salt_text, str)
-                            or not re.fullmatch(r"[0-9a-f]{64}", salt_text)
-                            or type(event.get("ts")) is not int
-                            or event["ts"] < 0
-                        ):
-                            raise ValueError("hosted event payload invalid")
-                        if hashlib.sha256(bytes.fromhex(salt_text) + jcs(event)).hexdigest() != entry["c"]:
-                            raise ValueError("hosted event commitment mismatch")
-                        if entry["t"] != event["ts"] // 1000:
-                            raise ValueError("hosted event timestamp mismatch")
-                else:
-                    record = _object(event_record, {"id", "c", "t"}, {"source", "seq"}, "commit event")
-                    if not isinstance(record["id"], str):
-                        raise ValueError("commit event ID invalid")
-                    if "source" in record and not isinstance(record["source"], str):
-                        raise ValueError("commit event source invalid")
-                    if "seq" in record and (type(record["seq"]) is not int or record["seq"] < 0):
-                        raise ValueError("commit event sequence invalid")
-                    if (
-                        record["c"] != entry["c"]
-                        or type(record["t"]) is not int
-                        or record["t"] < 0
-                        or entry["t"] != record["t"] // 1000
-                    ):
-                        raise ValueError("commit event metadata mismatch")
-                event_count += 1
-        latest_text = consistency.get("checkpoint")
-        if latest_text is not None:
-            if (
-                not isinstance(latest_text, str)
-                or set(consistency) != {"checkpoint", "fromSize", "fromRoot", "proof", "paths"}
-            ):
-                raise ValueError("latest checkpoint invalid")
-            latest, _ = _verify_checkpoint(latest_text, log_key, [], 0, timestamp)
-            if latest["origin"] != manifest["origin"]:
-                raise ValueError("latest checkpoint origin mismatch")
-            hashes = consistency.get("proof")
-            if not isinstance(hashes, list):
-                raise ValueError("latest consistency path invalid")
-            proof = [_b64decode(item) for item in hashes]
-            if not _verify_consistency(
-                0,
-                latest["size"],
-                hashlib.sha256(b"").digest(),
-                latest["root"],
-                proof,
-            ):
-                raise ValueError("latest consistency proof mismatch")
-            paths = consistency.get("paths", [])
-            if not isinstance(paths, list):
-                raise ValueError("checkpoint consistency paths invalid")
-            path_checkpoints: set[tuple[int, bytes]] = set()
-            for path in paths:
-                item = _object(path, {"size", "root", "proof"}, set(), "consistency path")
-                old_size = item["size"]
-                if type(old_size) is not int or old_size < 0 or not isinstance(item["root"], str):
-                    raise ValueError("consistency path metadata invalid")
-                old_root = _b64decode(item["root"])
-                older = next(
-                    (checkpoint for checkpoint in verified_checkpoints.values()
-                     if checkpoint["size"] == old_size and checkpoint["root"] == old_root),
-                    None,
-                )
-                if older is None or not isinstance(item["proof"], list):
-                    raise ValueError("consistency path checkpoint missing")
-                branch = [_b64decode(value) for value in item["proof"]]
-                if not _verify_consistency(old_size, latest["size"], old_root, latest["root"], branch):
-                    raise ValueError("checkpoint consistency proof mismatch")
-                path_checkpoints.add((old_size, old_root))
-            expected_checkpoints = {
-                (checkpoint["size"], checkpoint["root"])
-                for checkpoint in verified_checkpoints.values()
-            }
-            if path_checkpoints != expected_checkpoints:
-                raise ValueError("receipt checkpoint consistency paths are incomplete")
-        elif (
-            event_count
-            or set(consistency) != {"checkpoint", "fromSize", "fromRoot", "paths"}
-            or not isinstance(consistency.get("paths"), list)
-            or consistency["paths"]
+                raise ValueError("checkpoint entry line invalid")
+            if index in event_indexes:
+                commitments[index] = entry["c"]
+            encoded = jcs({"v": 1, "kind": "audit.event", "t": entry["t"], "c": entry["c"]})
+            _append_leaf(stack, encoded)
+        if _root(stack) != checkpoint["root"]:
+            raise ValueError("entries do not match checkpoint root")
+
+        consistency = _object(manifest["consistency"], {"fromSize", "proof"}, "consistency")
+        if type(consistency["fromSize"]) is not int or consistency["fromSize"] != 0:
+            raise ValueError("consistency start invalid")
+        if not isinstance(consistency["proof"], list):
+            raise ValueError("consistency proof invalid")
+        proof = [_b64decode(item) for item in consistency["proof"]]
+        if not _verify_consistency(
+            0,
+            checkpoint["size"],
+            hashlib.sha256(b"").digest(),
+            checkpoint["root"],
+            proof,
         ):
-            raise ValueError("empty-export consistency metadata invalid")
-        return {"ok": True, "events": event_count, "errors": []}
-    except (OSError, UnicodeError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
-        errors.append(str(error))
-        return {"ok": False, "events": 0, "errors": errors}
+            raise ValueError("consistency proof mismatch")
+
+        for record in event_records:
+            index = record["index"]
+            commitment = commitments.get(index)
+            if commitment is None:
+                raise ValueError("event has no checkpoint entry")
+            if manifest["mode"] == "hosted":
+                event = record["event"]
+                salt = record["salt"]
+                if (
+                    not isinstance(event, dict)
+                    or type(event.get("ts")) is not int
+                    or not 0 <= event["ts"] <= MAX_SAFE_INTEGER
+                    or not isinstance(salt, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", salt)
+                    or hashlib.sha256(bytes.fromhex(salt) + jcs(event)).hexdigest() != commitment
+                    or entries[index]["t"] != event["ts"] // 1000
+                ):
+                    raise ValueError("hosted event commitment mismatch")
+        return {
+            "ok": True,
+            "eventCount": len(event_records),
+            "checkpointSize": checkpoint["size"],
+            "errors": [],
+        }
+    except (ValueError, TypeError, KeyError, UnicodeError, OSError, zipfile.BadZipFile) as exc:
+        return {"ok": False, "eventCount": 0, "checkpointSize": 0, "errors": [str(exc)]}

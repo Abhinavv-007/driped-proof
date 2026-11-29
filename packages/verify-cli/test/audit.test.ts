@@ -6,7 +6,7 @@ import { runCli } from "../src/cli.js";
 const vectors = fileURLToPath(new URL("../../../spec/vectors/", import.meta.url));
 
 describe("Audit bundle command", () => {
-  it("verifies hosted and commit exports and rejects both tampered variants", async () => {
+  it("verifies hosted and commit exports and rejects every tampered variant", async () => {
     const values = JSON.parse(await readFile(`${vectors}/audit-vectors.json`, "utf8")) as {
       logKey: string;
     };
@@ -17,10 +17,15 @@ describe("Audit bundle command", () => {
       await runCli(["audit", `${vectors}/audit-commit-only.zip`, "--log-key", values.logKey])
     ).toBe(0);
     expect(
-      await runCli(["audit", `${vectors}/audit-hosted-tampered.zip`, "--log-key", values.logKey])
-    ).toBe(1);
-    expect(
-      await runCli(["audit", `${vectors}/audit-commit-tampered.zip`, "--log-key", values.logKey])
-    ).toBe(1);
+      await runCli(["audit", `${vectors}/audit-1000-commit-only.zip`, "--log-key", values.logKey])
+    ).toBe(0);
+    for (const filename of [
+      "audit-hosted-tampered-event.zip",
+      "audit-hosted-tampered-entry.zip",
+      "audit-hosted-tampered-dropped-entry.zip",
+      "audit-hosted-tampered-root.zip"
+    ]) {
+      expect(await runCli(["audit", `${vectors}/${filename}`, "--log-key", values.logKey])).toBe(1);
+    }
   });
 });

@@ -1,4 +1,4 @@
-# Driped Audit v1
+# Driped Audit
 
 ## Log and key identifiers
 
@@ -15,7 +15,7 @@ identity are derived from the key. A path log mismatch returns 404.
 
 ## Events and commitments
 
-A request contains one event or `{ "events": [ ... ] }` with 1–1000 events;
+A request contains one event or `{ "events": [ ... ] }` with 1–100 events;
 the whole JSON request is limited to 1 MiB. Event IDs are optional UUIDv4 values.
 If omitted, the server assigns one. Reuse of an ID with different content is a
 409 conflict.
@@ -71,16 +71,25 @@ after payload deletion or key destruction.
 ## Search, export, and alerts
 
 Hosted logs support actor/action/resource/time search and source sequence and
-heartbeat summaries. Commit-only logs do not support content search. Receipt
-lookup returns 202 while an event is pending. Exports are ZIP files with
-`manifest.json`, `events/`, `receipts/`, `consistency.json`, and `VERIFY.md`.
-Each numbered event/receipt file contains an array of at most 1,000 matching
-records, allowing exports up to 100,000 events without exceeding ZIP's
-single-disk entry limit. The manifest hashes every other file. A hosted export
-contains each event and salt unless the payload has expired or been erased; an
-erased record retains the event ID, commitment, and timestamp. Every receipt
-is checked against the log key, and consistency paths connect receipt
-checkpoints to the latest signed checkpoint.
+heartbeat summaries. Source results are ordered and paged in groups of at most
+100 as `{sources, nextCursor}`; each source retains `source`, `lastSeq`,
+`gaps`, `lastHeartbeat`, and `silent`, and adds `gapsTruncated` when more than
+100 gaps exist. Commit-only logs do not support content search. Receipt lookup
+returns 202 while an event is pending. Export creation returns 202 and runs asynchronously. GET returns
+202 while building, the ZIP when ready, and 410 if the job failed. Exports
+cover at most 100,000 events and a checkpoint of at most 2,000,000 entries.
+
+An export ZIP contains `manifest.json`, `entries.jsonl`, numbered
+`parts/part-N.jsonl` files, and `VERIFY.md`. Each line in `entries.jsonl` is
+JCS `{ "index": N, "t": seconds, "c": commitment }` for every checkpoint
+index, including entries outside the event range. A hosted part line is
+`{ "index": N, "event": EVENT, "salt": HEX }`; a commit-only line is
+`{ "index": N }`. The manifest hashes every other file and carries the latest
+signed checkpoint and consistency proof. Verifiers recompute the RFC 6962
+root from all entries and require it to match the checkpoint root. Each
+hosted event commitment must match `entries[index].c`. Exports whose hosted
+payload was erased or expired fail rather than claiming to contain the event.
+Export ZIPs and rows are deleted after seven days.
 
 Threshold alerts use a per-alert encrypted 32-byte secret and fire at most
 once per alert/window. The signature input is `<unix-seconds>.<body>`; the
@@ -91,17 +100,18 @@ redirects, and have a short timeout.
 ## API and limits
 
 `POST /v1/logs/{logId}/events` requires `append`; append traffic is limited to
-600 requests/minute per API key. Search, source, receipt, and verifier-key reads
-require `read`; export endpoints require `export`; subject erasure requires
-`admin`. Console access uses Firebase identity and tenant membership roles.
-Owners and admins can mutate logs, keys, memberships, and alerts; auditors can
-read and export. Cross-tenant or cross-log access returns 404. Console actions
-are themselves recorded in the tenant console log.
+600 requests/minute per API key. Read, export, and admin API-key routes are
+limited to 300 requests/minute per key. Search, source, receipt, and
+verifier-key reads require `read`; export endpoints require `export`; subject
+erasure requires `admin`. Console access uses Firebase identity and tenant
+membership roles. Owners and admins can mutate logs, keys, memberships, and
+alerts; auditors can read and export. Cross-tenant or cross-log access returns 404. Console actions are themselves recorded in the tenant console log.
 
 ## Vectors and verification
 
 `spec/vectors/audit-hosted.zip` and `audit-commit-only.zip` are valid exports.
-The corresponding `*-tampered.zip` vectors must fail verification. Verify
+Tampered event, entries, dropped-entry, and wrong-root vectors must fail
+verification. Verify
 with:
 
 ```sh

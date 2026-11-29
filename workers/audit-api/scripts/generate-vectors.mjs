@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import process from "node:process";
-import { TextEncoder } from "node:util";
+import { TextDecoder, TextEncoder } from "node:util";
 import { zipSync } from "fflate";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
@@ -10,10 +10,7 @@ import {
   encodeEntry,
   encodeHex,
   formatCheckpoint,
-  consistencyProof,
-  inclusionProof,
   jcsBytes,
-  leafHash,
   rootFromLeaves,
   signNote,
   verifierKeyForSeed
@@ -23,96 +20,165 @@ const output = resolve(process.cwd(), "spec/vectors");
 const logId = "vector-audit";
 const origin = `proof.driped.in/audit/${logId}`;
 const encoder = new TextEncoder();
-const logName = origin;
 const seed = Uint8Array.from({ length: 32 }, (_, index) => index + 1);
-const logKey = verifierKeyForSeed(logName, seed);
-const event = {
-  id: "00000000-0000-4000-8000-000000000001",
-  actor: "vector-service",
-  action: "read",
-  resource: "record/7",
-  ts: 1_700_000_000_000,
-  source: "vector",
-  seq: 1
-};
-const salt = new Uint8Array(32).fill(7);
-const { c } = commit(event, salt);
-const entryBytes = encodeEntry({ v: 1, kind: "audit.event", t: Math.floor(event.ts / 1000), c });
-const leaf = leafHash(entryBytes);
-const root = rootFromLeaves([entryBytes]);
-const body = formatCheckpoint({ origin, size: 1n, root, extensions: [] });
-const checkpoint = signNote(body, logName, seed);
-const receipt = {
-  v: 1,
-  origin,
-  index: 0,
-  entry: encodeBase64(entryBytes),
-  checkpoint,
-  proof: inclusionProof(0, 1, () => leaf).map(encodeBase64)
-};
-const logKeyText = logKey;
-const emptyConsistency = consistencyProof(0n, 1n, (index) =>
-  index === 0n ? leaf : new Uint8Array(32)
+const logKey = verifierKeyForSeed(origin, seed);
+const events = [
+  {
+    id: "00000000-0000-4000-8000-000000000001",
+    actor: "vector-service",
+    action: "read",
+    resource: "record/7",
+    ts: 1_700_000_000_000,
+    source: "vector",
+    seq: 1
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000002",
+    actor: "vector-service",
+    action: "update",
+    resource: "record/8",
+    ts: 1_700_000_001_000,
+    source: "vector",
+    seq: 2
+  }
+];
+const salts = events.map((_, index) => new Uint8Array(32).fill(index + 7));
+const commitments = events.map((event, index) => commit(event, salts[index] ?? new Uint8Array()).c);
+const entries = events.map((event, index) => ({
+  index,
+  t: Math.floor(event.ts / 1000),
+  c: commitments[index]
+}));
+const encodedEntries = entries.map((entry) =>
+  encodeEntry({ v: 1, kind: "audit.event", t: entry.t, c: entry.c })
 );
+const root = rootFromLeaves(encodedEntries);
+const checkpoint = signNote(
+  formatCheckpoint({ origin, size: BigInt(entries.length), root, extensions: [] }),
+  origin,
+  seed
+);
+const verifierKey = logKey;
 
-function archive(mode, eventFile) {
+function jsonl(values) {
+  return encoder.encode(
+    values.map((value) => `${new TextDecoder().decode(jcsBytes(value))}\n`).join("")
+  );
+}
+
+function archive(
+  mode,
+  records,
+  entryValues = entries,
+  checkpointValue = checkpoint,
+  checkpointRoot = encodeBase64(root),
+  checkpointSize = entries.length
+) {
   const files = {
+    "entries.jsonl": jsonl(entryValues),
     "VERIFY.md": encoder.encode(
-      `Verify this vector with driped-verify audit <bundle.zip> --log-key ${logKeyText}.\n`
-    ),
-    "events/000000.json": jcsBytes([eventFile]),
-    "receipts/000000.json": jcsBytes([receipt]),
-    "consistency.json": jcsBytes({
-      checkpoint,
-      fromSize: 0,
-      fromRoot: encodeBase64(rootFromLeaves([])),
-      proof: emptyConsistency.map(encodeBase64),
-      paths: [{ size: 1, root: encodeBase64(root), proof: [] }]
-    })
-  };
-  const manifest = {
-    v: 1,
-    logId,
-    origin,
-    mode,
-    files: Object.fromEntries(
-      Object.entries(files)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([path, bytes]) => [path, encodeHex(sha256(bytes))])
+      `Verify this bundle with driped-verify audit <bundle.zip> --log-key ${verifierKey}.\n`
     )
+  };
+  for (let offset = 0, part = 0; offset < records.length; offset += 400, part += 1) {
+    files[`parts/part-${part}.jsonl`] = jsonl(records.slice(offset, offset + 400));
+  }
+  if (records.length === 0) files["parts/part-0.jsonl"] = new Uint8Array();
+  const hashes = Object.fromEntries(
+    Object.entries(files)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([path, bytes]) => [path, encodeHex(sha256(bytes))])
+  );
+  const manifest = {
+    format: "driped-audit-export-v2",
+    logId,
+    mode,
+    origin,
+    checkpoint: checkpointValue,
+    checkpointSize,
+    checkpointRoot,
+    verifierKey,
+    consistency: { fromSize: 0, proof: [] },
+    files: hashes
   };
   files["manifest.json"] = jcsBytes(manifest);
   return zipSync(files, { level: 6 });
 }
 
-const validHosted = archive("hosted", { id: event.id, event, salt: encodeHex(salt) });
-const validCommit = archive("commit", {
-  id: event.id,
-  c,
-  t: event.ts,
-  source: event.source,
-  seq: event.seq
-});
-const tamperedHosted = archive("hosted", {
-  id: event.id,
-  event: { ...event, resource: "tampered" },
-  salt: encodeHex(salt)
-});
-const tamperedCommit = archive("commit", {
-  id: event.id,
-  c: "0".repeat(64),
-  t: event.ts,
-  source: event.source,
-  seq: event.seq
-});
+const hostedRecords = events.map((event, index) => ({
+  index,
+  event,
+  salt: encodeHex(salts[index] ?? new Uint8Array())
+}));
+const commitRecords = events.map((_, index) => ({ index }));
+const changedEvent = hostedRecords.map((record, index) =>
+  index === 0 ? { ...record, event: { ...record.event, resource: "tampered" } } : record
+);
+const changedEntries = entries.map((entry, index) =>
+  index === 0 ? { ...entry, c: "0".repeat(64) } : entry
+);
+const wrongRoot = encodeBase64(new Uint8Array(32).fill(9));
+const largeEntries = Array.from({ length: 1000 }, (_, index) => ({
+  index,
+  t: 1_700_000_000 + index,
+  c: index.toString(16).padStart(64, "0")
+}));
+const largeRoot = rootFromLeaves(
+  largeEntries.map((entry) => encodeEntry({ v: 1, kind: "audit.event", t: entry.t, c: entry.c }))
+);
+const largeCheckpoint = signNote(
+  formatCheckpoint({
+    origin,
+    size: BigInt(largeEntries.length),
+    root: largeRoot,
+    extensions: []
+  }),
+  origin,
+  seed
+);
+const largeRecords = largeEntries.map((entry) => ({ index: entry.index }));
 
 await Promise.all([
-  writeFile(resolve(output, "audit-hosted.zip"), validHosted),
-  writeFile(resolve(output, "audit-commit-only.zip"), validCommit),
-  writeFile(resolve(output, "audit-hosted-tampered.zip"), tamperedHosted),
-  writeFile(resolve(output, "audit-commit-tampered.zip"), tamperedCommit),
+  writeFile(resolve(output, "audit-hosted.zip"), archive("hosted", hostedRecords)),
+  writeFile(resolve(output, "audit-commit-only.zip"), archive("commit", commitRecords)),
+  writeFile(resolve(output, "audit-hosted-tampered.zip"), archive("hosted", changedEvent)),
+  writeFile(
+    resolve(output, "audit-commit-tampered.zip"),
+    archive("commit", commitRecords, entries, checkpoint, wrongRoot)
+  ),
+  writeFile(
+    resolve(output, "audit-1000-commit-only.zip"),
+    archive(
+      "commit",
+      largeRecords,
+      largeEntries,
+      largeCheckpoint,
+      encodeBase64(largeRoot),
+      largeEntries.length
+    )
+  ),
+  writeFile(resolve(output, "audit-hosted-tampered-event.zip"), archive("hosted", changedEvent)),
+  writeFile(
+    resolve(output, "audit-hosted-tampered-entry.zip"),
+    archive("hosted", hostedRecords, changedEntries)
+  ),
+  writeFile(
+    resolve(output, "audit-hosted-tampered-dropped-entry.zip"),
+    archive(
+      "hosted",
+      hostedRecords,
+      entries.slice(0, 1),
+      checkpoint,
+      encodeBase64(root),
+      entries.length
+    )
+  ),
+  writeFile(
+    resolve(output, "audit-hosted-tampered-root.zip"),
+    archive("hosted", hostedRecords, entries, checkpoint, wrongRoot, entries.length)
+  ),
   writeFile(
     resolve(output, "audit-vectors.json"),
-    `${JSON.stringify({ logId, origin, logKey: logKeyText, c }, null, 2)}\n`
+    `${JSON.stringify({ logId, origin, logKey, c: commitments[0] }, null, 2)}\n`
   )
 ]);
