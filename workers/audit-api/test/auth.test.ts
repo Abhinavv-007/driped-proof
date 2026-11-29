@@ -522,6 +522,49 @@ describe("Audit API key tenancy and scopes", () => {
     expect(await env.EVENTS.get(partKey)).toBeNull();
   });
 
+  it("expires old exports even when Class A usage prevents object cleanup", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const exportId = crypto.randomUUID();
+    const objectKey = `exports/${tenantId}/audit-log-1234/${exportId}.zip`;
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now - 8 * 86_400_000,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([1, 2, 3]));
+    const frozenEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 990_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+
+    await runScheduled(frozenEnv, now);
+
+    const response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({ state: "expired" });
+    expect(await env.EVENTS.get(objectKey)).not.toBeNull();
+  });
+
   it("expires ready hosted exports whose second-rounded range includes a retention-expired event", async () => {
     const { key, tenantId } = await fixture(["export"]);
     const eventId = crypto.randomUUID();

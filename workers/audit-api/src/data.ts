@@ -1252,11 +1252,20 @@ export async function oldExports(
 ): Promise<ExportRow[]> {
   const rows = await db
     .prepare(
-      "SELECT export_id, tenant_id, log_id, state, error_code, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE created_at < ? ORDER BY created_at LIMIT ?"
+      "SELECT export_id, tenant_id, log_id, state, error_code, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE created_at < ? AND state <> 'expired' ORDER BY created_at LIMIT ?"
     )
     .bind(cutoff, limit)
     .all<ExportDbRow>();
   return (rows.results ?? []).map(toExport);
+}
+
+export async function markExportExpired(exportId: string, db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE audit_exports SET state = 'expired', cursor = 'cleanup', error_code = NULL WHERE export_id = ? AND state <> 'expired'"
+    )
+    .bind(exportId)
+    .run();
 }
 
 export async function deleteExport(exportId: string, db: D1Database): Promise<void> {

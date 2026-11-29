@@ -23,7 +23,6 @@ import {
   createTenant,
   exportEntryPage,
   maxExportEntryTimestamp,
-  deleteExport,
   deleteOldRateLimits,
   deleteMember,
   dueErasures,
@@ -54,6 +53,7 @@ import {
   claimHeartbeatGap,
   clearHeartbeatGap,
   markExportFailed,
+  markExportExpired,
   oldExports,
   pendingExpiredExports,
   pruneAlertFires,
@@ -1047,6 +1047,9 @@ export async function runScheduled(
   now = Date.now(),
   d1QueryBudget = SCHEDULED_D1_QUERY_BUDGET
 ): Promise<void> {
+  for (const exported of await oldExports(now - 7 * 86_400_000, 100, env.DB)) {
+    await markExportExpired(exported.exportId, env.DB);
+  }
   const erasures = await dueErasures(now, 100, env.DB);
   for (const erasure of erasures) {
     await destroySubjectDek(erasure, now, env.DB);
@@ -1094,17 +1097,6 @@ export async function runScheduled(
     }
   }
   await deleteOldRateLimits(now, env.DB);
-  for (const exported of await oldExports(now - 7 * 86_400_000, 100, env.DB)) {
-    if (!(await canListR2ForDeletion(env))) break;
-    const listed = await env.EVENTS.list({
-      prefix: `exports/${exported.tenantId}/${exported.logId}/${exported.exportId}/`,
-      limit: 1000
-    });
-    const keys = listed.objects.map((object) => object.key);
-    if (exported.objectKey !== null) keys.push(exported.objectKey);
-    if (keys.length > 0) await env.EVENTS.delete(keys);
-    await deleteExport(exported.exportId, env.DB);
-  }
 }
 
 export default {
