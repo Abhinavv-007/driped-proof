@@ -428,12 +428,12 @@ describe("Glass Ballot v1", () => {
     await expect(decryptBackup(unboundV2, "test passphrase")).rejects.toThrow(
       "Invalid trustee backup plaintext"
     );
-    await expect(
-      decryptBackup({ ...legacyEnvelope, v: 2 }, "test passphrase")
-    ).rejects.toThrow("Invalid trustee backup plaintext");
-    await expect(
-      decryptBackup({ ...boundV2, v: 1 }, "test passphrase")
-    ).rejects.toThrow("Invalid trustee backup plaintext");
+    await expect(decryptBackup({ ...legacyEnvelope, v: 2 }, "test passphrase")).rejects.toThrow(
+      "Invalid trustee backup plaintext"
+    );
+    await expect(decryptBackup({ ...boundV2, v: 1 }, "test passphrase")).rejects.toThrow(
+      "Invalid trustee backup plaintext"
+    );
   });
 
   it("emits canonical group and scalar strings", () => {

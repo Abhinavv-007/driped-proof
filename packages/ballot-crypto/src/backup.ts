@@ -6,7 +6,7 @@ export interface TrusteeBackup {
   e_i: string;
   a_i: string[];
   s_i: string;
-  context?: TrusteeBackupContext;
+  context?: TrusteeBackupContext | undefined;
 }
 
 export interface TrusteeBackupContext {
@@ -120,8 +120,8 @@ export async function decryptBackup(
   ) {
     throw new TypeError("Invalid trustee backup plaintext");
   }
-  const context = encrypted.v === 2 ? record.context : undefined;
-  if (encrypted.v === 2 && !isBackupContext(context)) {
+  const context = encrypted.v === 2 && isBackupContext(record.context) ? record.context : undefined;
+  if (encrypted.v === 2 && context === undefined) {
     throw new TypeError("Invalid trustee backup plaintext");
   }
   return {
