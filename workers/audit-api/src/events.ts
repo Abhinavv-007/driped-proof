@@ -298,6 +298,16 @@ export async function storeCommitEvents(
   const newRows: AuditEventRow[] = [];
   const pending = new Map<string, QueueMessage>();
   for (const [eventId, event] of unique) {
+    const existing = existingById.get(eventId);
+    if (existing !== undefined) {
+      if (!sameCommitEvent(existing, event)) {
+        throw new HttpFailure(409, "idempotency_conflict");
+      }
+      pairIdByKey.set(`${event.c}\u0000${Math.floor(event.t / 1000)}`, eventId);
+      resolvedIds.set(eventId, eventId);
+      if (existing.status !== "integrated") pending.set(eventId, queueMessage(existing));
+      continue;
+    }
     const pairKey = `${event.c}\u0000${Math.floor(event.t / 1000)}`;
     const pairRow = existingByPair.get(pairKey);
     if (pairRow !== undefined) {
@@ -309,16 +319,6 @@ export async function storeCommitEvents(
     const pendingPair = pairIdByKey.get(pairKey);
     if (pendingPair !== undefined) {
       resolvedIds.set(eventId, pendingPair);
-      continue;
-    }
-    const existing = existingById.get(eventId);
-    if (existing !== undefined) {
-      if (!sameCommitEvent(existing, event)) {
-        throw new HttpFailure(409, "idempotency_conflict");
-      }
-      pairIdByKey.set(pairKey, eventId);
-      resolvedIds.set(eventId, eventId);
-      if (existing.status !== "integrated") pending.set(eventId, queueMessage(existing));
       continue;
     }
     pairIdByKey.set(pairKey, eventId);

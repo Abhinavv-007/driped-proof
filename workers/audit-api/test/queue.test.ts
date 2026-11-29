@@ -62,6 +62,40 @@ describe("Audit queue ingestion", () => {
     expect(count?.count).toBe(1);
   });
 
+  it("rejects reusing an explicit commit ID with different source metadata", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-commit-id-conflict";
+    await createTenant(
+      tenantId,
+      "commit-id-conflict",
+      "Conflict",
+      "owner",
+      "conflict-console",
+      1,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Conflict", "commit", 400, 1, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing conflict test log");
+    const testEnv = Object.assign(Object.create(env), {
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
+    }) as Env;
+    await storeCommitEvent(
+      testEnv,
+      log,
+      { id: "explicit-event", c: "d".repeat(64), t: 1_000, source: "source-a", seq: 1 },
+      2
+    );
+    await expect(
+      storeCommitEvent(
+        testEnv,
+        log,
+        { id: "explicit-event", c: "d".repeat(64), t: 1_000, source: "source-b", seq: 1 },
+        3
+      )
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
   it("processes a 100-message group when Proof Core repeats a commitment index", async () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-queue-100";
