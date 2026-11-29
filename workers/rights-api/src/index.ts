@@ -89,12 +89,34 @@ async function consumeLimit(env: Env, scope: string, key: string, limit: number)
   }
 }
 
+async function peekLimit(env: Env, scope: string, key: string, limit: number): Promise<void> {
+  const id = env.LIMITS.idFromName(scope);
+  const response = await env.LIMITS.get(id).fetch("https://limits/peek", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key, limit })
+  });
+  if (!response.ok) throw new HttpFailure(503, "rate_limiter_unavailable");
+  const result: unknown = await response.json();
+  if (!isRecord(result) || result.allowed !== true) {
+    const retryAfter = isRecord(result) && integer(result.retryAfter, 1) ? result.retryAfter : 60;
+    throw new HttpFailure(429, "rate_limited", retryAfter);
+  }
+}
+
 async function authenticate(request: Request, env: Env, write: boolean): Promise<string | null> {
-  await limitPublicRequest(request, env);
+  const ipScope = `ip:${requestIp(request)}`;
+  await peekLimit(env, ipScope, "auth-fail", 30);
   const token = bearerToken(request);
-  if (token === null) return null;
+  if (token === null) {
+    await consumeLimit(env, ipScope, "auth-fail", 30);
+    return null;
+  }
   const userId = await verifyFirebaseToken(token, env);
-  if (userId === null) return null;
+  if (userId === null) {
+    await consumeLimit(env, ipScope, "auth-fail", 30);
+    return null;
+  }
   await consumeLimit(env, `user:${userId}`, write ? "writes" : "reads", write ? 60 : 300);
   return userId;
 }

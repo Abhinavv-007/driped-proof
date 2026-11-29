@@ -171,30 +171,25 @@ describe("rights API", () => {
     expect(await response.json()).toEqual({ error: "unauthorized" });
   });
 
-  it("charges failed authentication to the IP limit before the next RSA verification", async () => {
+  it("rate limits failed authentication before token verification", async () => {
     const verify = vi.spyOn(authModule, "verifyFirebaseToken");
     const token = await tokenFor("rate-limit-user");
     const [header, claims, signature = ""] = token.split(".");
     const changed = signature[0] === "A" ? "B" : "A";
     const headers = { "cf-connecting-ip": "203.0.113.191" };
-    const failed = await app.fetch(
-      new Request("https://rights.test/v1/requests", {
-        headers: {
-          ...headers,
-          authorization: `Bearer ${header}.${claims}.${changed}${signature.slice(1)}`
-        }
-      }),
-      requestEnv()
-    );
-    expect(failed.status).toBe(401);
-    expect(verify).toHaveBeenCalledTimes(1);
-    for (let index = 0; index < 119; index += 1) {
+    for (let index = 0; index < 30; index += 1) {
       const response = await app.fetch(
-        new Request("https://rights.test/v1/requests", { headers }),
+        new Request("https://rights.test/v1/requests", {
+          headers: {
+            ...headers,
+            authorization: `Bearer ${header}.${claims}.${changed}${signature.slice(1)}`
+          }
+        }),
         requestEnv()
       );
       expect(response.status).toBe(401);
     }
+    expect(verify).toHaveBeenCalledTimes(30);
     const overLimit = await app.fetch(
       new Request("https://rights.test/v1/requests", {
         headers: { ...headers, authorization: `Bearer ${token}` }
@@ -202,8 +197,23 @@ describe("rights API", () => {
       requestEnv()
     );
     expect(overLimit.status).toBe(429);
-    expect(verify).toHaveBeenCalledTimes(1);
+    expect(verify).toHaveBeenCalledTimes(30);
     verify.mockRestore();
+  }, 120_000);
+
+  it("allows 200 valid reads from one IP without charging the public IP bucket", async () => {
+    const token = await tokenFor("read-burst-user");
+    const headers = {
+      "cf-connecting-ip": "203.0.113.192",
+      authorization: `Bearer ${token}`
+    };
+    for (let index = 0; index < 200; index += 1) {
+      const response = await app.fetch(
+        new Request("https://rights.test/v1/requests", { headers }),
+        requestEnv()
+      );
+      expect(response.status).toBe(200);
+    }
   }, 120_000);
 
   it("rejects disallowed origins and retains security headers", async () => {

@@ -4,6 +4,10 @@ import { isRecord } from "./validation.js";
 export class RateLimiter extends DurableObject {
   async fetch(request: Request): Promise<Response> {
     if (request.method !== "POST") return Response.json({ error: "not_found" }, { status: 404 });
+    const mode = new URL(request.url).pathname;
+    if (mode !== "/check" && mode !== "/peek") {
+      return Response.json({ error: "not_found" }, { status: 404 });
+    }
     let body: unknown;
     try {
       body = await request.json();
@@ -23,6 +27,7 @@ export class RateLimiter extends DurableObject {
     }
     const key = body.key as string;
     const limit = body.limit as number;
+    const consume = mode === "/check";
     const now = Date.now();
     const result = await this.ctx.storage.transaction(async (transaction) => {
       const timestamps =
@@ -33,8 +38,10 @@ export class RateLimiter extends DurableObject {
           retryAfter: Math.max(1, Math.ceil(((timestamps[0] ?? now) + 60_000 - now) / 1000))
         };
       }
-      timestamps.push(now);
-      await transaction.put(key, timestamps);
+      if (consume) {
+        timestamps.push(now);
+        await transaction.put(key, timestamps);
+      }
       return { allowed: true, retryAfter: 0 };
     });
     return Response.json(result);
