@@ -20,6 +20,18 @@ export function toggleSelection(
   return [...selected, optionId];
 }
 
+export function completeQuestionSelection(
+  questions: readonly BallotQuestion[],
+  selection: Readonly<Record<string, readonly string[]>>
+): Record<string, string[]> {
+  return Object.fromEntries(
+    questions.map((question) => [
+      question.id,
+      Object.hasOwn(selection, question.id) ? [...(selection[question.id] ?? [])] : []
+    ])
+  );
+}
+
 export function takeCredentialFragment(
   hash: string,
   pathname: string,
