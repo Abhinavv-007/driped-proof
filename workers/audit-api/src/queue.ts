@@ -138,15 +138,16 @@ export async function processQueueMessages(
       logIndex: index
     }));
     const alerts = await listAlerts(first.tenantId, first.logId, env.DB);
-    if (
-      alerts.some((alert) => integratedRows.some((row) => row.action === alert.action)) &&
-      integratedRows.length > 0
-    ) {
+    const alertIds = alerts
+      .filter((alert) => integratedRows.some((row) => row.action === alert.action))
+      .map((alert) => alert.alertId);
+    if (alertIds.length > 0) {
       await env.AUDIT_EXPORT.send({
         type: "alerts",
         tenantId: first.tenantId,
         logId: first.logId,
         eventIds: integratedRows.map((row) => row.eventId),
+        alertIds,
         evaluatedAt: now
       });
     }

@@ -120,7 +120,9 @@ export async function processAlertJob(env: Env, message: AlertsMessage): Promise
     throw new Error("Alert job events are not integrated yet");
   }
   const eventsById = new Map(rows.map((event) => [event.eventId, event]));
-  const alerts = await listAlerts(message.tenantId, message.logId, env.DB);
+  const activeAlerts = await listAlerts(message.tenantId, message.logId, env.DB);
+  const alertsById = new Map(activeAlerts.map((alert) => [alert.alertId, alert]));
+  const alertIds = message.alertIds ?? activeAlerts.map((alert) => alert.alertId);
   let remainingQueryBudget = ALERT_JOB_QUERY_BUDGET - Math.ceil(message.eventIds.length / 88) - 1;
   let eventCursor = message.eventCursor ?? 0;
   let ruleCursor = message.ruleCursor ?? 0;
@@ -131,8 +133,8 @@ export async function processAlertJob(env: Env, message: AlertsMessage): Promise
       ruleCursor = 0;
       continue;
     }
-    for (; ruleCursor < alerts.length; ruleCursor += 1) {
-      const alert = alerts[ruleCursor];
+    for (; ruleCursor < alertIds.length; ruleCursor += 1) {
+      const alert = alertsById.get(alertIds[ruleCursor] ?? "");
       if (alert === undefined || alert.action !== event.action) continue;
       if (remainingQueryBudget < 3) {
         await env.AUDIT_EXPORT.send({

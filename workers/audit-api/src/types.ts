@@ -27,6 +27,7 @@ export interface AlertsMessage {
   tenantId: string;
   logId: string;
   eventIds: string[];
+  alertIds: string[];
   evaluatedAt: number;
   eventCursor?: number;
   ruleCursor?: number;

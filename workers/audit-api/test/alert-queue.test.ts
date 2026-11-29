@@ -7,11 +7,12 @@ import {
   signNote,
   verifierKeyForSeed
 } from "@driped/proof";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { processAlertJob } from "../src/alerts.js";
 import { encryptAlertSecret } from "../src/crypto.js";
-import { createAlert, createLog, createTenant, insertEvents } from "../src/data.js";
+import { createAlert, createLog, createTenant, insertEvents, revokeAlert } from "../src/data.js";
 import { consumeQueue, processQueueMessages } from "../src/queue.js";
-import type { AlertRow, AuditEventRow, Env, ProofCoreClient } from "../src/types.js";
+import type { AlertRow, AlertsMessage, AuditEventRow, Env, ProofCoreClient } from "../src/types.js";
 import { env } from "cloudflare:test";
 
 const now = 1_700_000_000_000;
@@ -21,6 +22,10 @@ beforeEach(async () => {
   await env.DB.exec(
     "DELETE FROM alert_fires; DELETE FROM alerts; DELETE FROM audit_exports; DELETE FROM heartbeat_gaps; DELETE FROM subject_erasures; DELETE FROM wrapped_deks; DELETE FROM audit_events; DELETE FROM api_keys; DELETE FROM memberships; DELETE FROM logs; DELETE FROM tenants; DELETE FROM rate_limits;"
   );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 function failOnceOnThirdAlertTimestampQuery(db: D1Database): D1Database {
@@ -51,6 +56,7 @@ describe("durable audit alert jobs", () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-alert-job-batch";
     const ruleCount = 4;
+    const alertIds = Array.from({ length: ruleCount }, (_, index) => `alert-job-${index}`);
     const masterKey = new Uint8Array(32).fill(7);
     const testEnv = Object.assign(Object.create(env), {
       AUDIT_MASTER_KEY: encodeBase64(masterKey),
@@ -69,7 +75,7 @@ describe("durable audit alert jobs", () => {
     await createLog(tenantId, logId, "Alert jobs", "hosted", 400, now, env.DB);
 
     for (let index = 0; index < ruleCount; index += 1) {
-      const alertId = `alert-job-${index}`;
+      const alertId = alertIds[index]!;
       const alert: AlertRow = {
         alertId,
         tenantId,
@@ -196,6 +202,28 @@ describe("durable audit alert jobs", () => {
         logId,
         eventIds: rows.map((row) => row.eventId)
       });
+      const lateAlertId = "alert-created-after-enqueue";
+      await createAlert(
+        {
+          alertId: lateAlertId,
+          tenantId,
+          logId,
+          action: "record.read",
+          perActor: false,
+          threshold: 1,
+          windowSeconds: 60,
+          webhookUrl: "https://hooks.example.com/audit/late",
+          encryptedSecret: await encryptAlertSecret(
+            testEnv,
+            tenantId,
+            lateAlertId,
+            new Uint8Array(32).fill(99)
+          ),
+          lastFiredWindow: null,
+          createdAt: now + 100
+        },
+        env.DB
+      );
       const deliver = async (body: unknown, id: string) => {
         const message = {
           id,
@@ -233,11 +261,121 @@ describe("durable audit alert jobs", () => {
     }
 
     expect(fetchMock).toHaveBeenCalledTimes(ruleCount);
+    if (originalJob !== undefined) expect(originalJob).toMatchObject({ alertIds });
     expect(pendingAtFirstEnqueue).toBe(100);
     const firedAlertIds = fetchMock.mock.calls.map(([, init]) => {
       const body = JSON.parse(String(init?.body)) as { alertId: string };
       return body.alertId;
     });
     expect(new Set(firedAlertIds).size).toBe(ruleCount);
+    expect(firedAlertIds).toEqual(expect.arrayContaining(alertIds));
+    expect(firedAlertIds).not.toContain("alert-created-after-enqueue");
+  });
+
+  it("resumes by the queued rule snapshot when an earlier alert is revoked", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-alert-job-rule-cursor";
+    const ruleCount = 43;
+    const alertIds = Array.from(
+      { length: ruleCount },
+      (_, index) => `cursor-rule-${String(index).padStart(2, "0")}`
+    );
+    const testEnv = Object.assign(Object.create(env), {
+      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(7)),
+      WEBHOOK_SIGNING_SALT: "test-webhook-salt"
+    }) as Env;
+    await createTenant(
+      tenantId,
+      "alert-rule-cursor",
+      "Alert rule cursor",
+      "owner",
+      "alert-rule-cursor-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Alert rule cursor", "hosted", 400, now, env.DB);
+
+    for (let index = 0; index < ruleCount; index += 1) {
+      const alertId = alertIds[index]!;
+      await createAlert(
+        {
+          alertId,
+          tenantId,
+          logId,
+          action: "record.read",
+          perActor: false,
+          threshold: 1,
+          windowSeconds: 60,
+          webhookUrl: `https://hooks.example.com/audit/${index}`,
+          encryptedSecret: await encryptAlertSecret(
+            testEnv,
+            tenantId,
+            alertId,
+            new Uint8Array(32).fill(index + 10)
+          ),
+          lastFiredWindow: null,
+          createdAt: now + index
+        },
+        env.DB
+      );
+    }
+
+    const event: AuditEventRow = {
+      tenantId,
+      logId,
+      eventId: "alert-rule-cursor-event",
+      mode: "hosted",
+      commitment: "a".repeat(64),
+      eventTs: now,
+      actor: "service",
+      action: "record.read",
+      resource: "/records/1",
+      source: "test",
+      seq: 1,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex: 0,
+      createdAt: now,
+      expiresAt: now + 400 * 86_400_000
+    };
+    await insertEvents([event], env.DB);
+
+    const continuations: unknown[] = [];
+    const alertEnv = Object.assign(Object.create(testEnv), {
+      AUDIT_EXPORT: {
+        send: vi.fn(async (message: unknown) => {
+          continuations.push(message);
+        })
+      }
+    }) as Env;
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const job = {
+      type: "alerts" as const,
+      tenantId,
+      logId,
+      eventIds: [event.eventId],
+      evaluatedAt: now,
+      alertIds
+    };
+
+    await processAlertJob(alertEnv, job as unknown as AlertsMessage);
+    expect(fetchMock).toHaveBeenCalledTimes(42);
+    expect(continuations).toHaveLength(1);
+    expect(continuations[0]).toMatchObject({ eventCursor: 0, ruleCursor: 42, alertIds });
+    await revokeAlert(tenantId, logId, alertIds[0]!, now + 1, env.DB);
+    const continuation = continuations[0];
+    if (continuation === undefined) throw new Error("missing alert continuation");
+    await processAlertJob(alertEnv, continuation as AlertsMessage);
+
+    expect(fetchMock).toHaveBeenCalledTimes(ruleCount);
+    const firedAlertIds = fetchMock.mock.calls.map(([, init]) => {
+      const body = JSON.parse(String(init?.body)) as { alertId: string };
+      return body.alertId;
+    });
+    expect(firedAlertIds).toContain(alertIds[42]);
   });
 });
