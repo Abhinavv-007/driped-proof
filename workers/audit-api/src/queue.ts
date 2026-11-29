@@ -11,7 +11,7 @@ import {
   markExportFailed,
   deleteEvents
 } from "./data.js";
-import { evaluateAlerts, processAlertJob } from "./alerts.js";
+import { processAlertJob } from "./alerts.js";
 import { processAuditExport } from "./export.js";
 import { payloadKey } from "./events.js";
 import type { AuditExportMessage, Env, QueueMessage } from "./types.js";
