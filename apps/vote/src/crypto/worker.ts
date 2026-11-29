@@ -346,6 +346,9 @@ async function dispatch<M extends RpcMethod>(
     }
     case "bundle.verify": {
       const input = payload as RpcPayloads["bundle.verify"];
+      if (!isRecord(input.bundle) || input.bundle.origin !== input.origin) {
+        fail("Election bundle origin does not match the route");
+      }
       return verifyElectionBundle(input.bundle, {
         logKey: input.verifierKey,
         witnessKeys: input.witnessKeys,

@@ -384,6 +384,22 @@ export function pinnedLogKey(origin: string): string | undefined {
   }
 }
 
+export function expectedBallotOrigin(id: string): string {
+  return `proof.driped.in/ballot/${id}`;
+}
+
+export function assertBallotIdentity(
+  id: string,
+  origin: string,
+  verifierKey: string,
+  pinnedKey?: string
+): void {
+  if (origin !== expectedBallotOrigin(id)) throw new ApiError(401, "origin_mismatch");
+  if (pinnedKey !== undefined && pinnedKey !== verifierKey) {
+    throw new ApiError(401, "verifier_key_mismatch");
+  }
+}
+
 export function publicBaseUrl(): string {
   return (import.meta.env.VITE_PUBLIC_BASE as string | undefined) ?? "https://vote.driped.in";
 }

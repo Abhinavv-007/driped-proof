@@ -66,6 +66,7 @@ export interface RpcPayloads {
   "bundle.verify": {
     bundle: unknown;
     verifierKey: string;
+    origin: string;
     witnessKeys: string[];
     minCosigners: number;
   };
