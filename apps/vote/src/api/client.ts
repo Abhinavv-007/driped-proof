@@ -252,12 +252,18 @@ async function request<T>(
 }
 
 export const api = {
-  async createElection(manifest: BallotManifest): Promise<{ tokens: TokenKit; pending: boolean }> {
+  async createElection(
+    manifest: BallotManifest,
+    turnstileToken?: string
+  ): Promise<{ tokens: TokenKit; pending: boolean }> {
     const response = await request<unknown>(
       "/v1/elections",
       {
         method: "POST",
-        body: { manifest }
+        body: {
+          manifest,
+          ...(turnstileToken === undefined ? {} : { "cf-turnstile-response": turnstileToken })
+        }
       },
       isTokenKit
     );
