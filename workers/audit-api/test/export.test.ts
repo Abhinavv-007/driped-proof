@@ -9,13 +9,7 @@ import {
 import { unzipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyAuditBundleBytes } from "../../../packages/verify-cli/src/audit-bundle.js";
-import {
-  createExport,
-  createLog,
-  createTenant,
-  getExport,
-  insertEvents
-} from "../src/data.js";
+import { createExport, createLog, createTenant, getExport, insertEvents } from "../src/data.js";
 import { processAuditExport } from "../src/export.js";
 import { auditEntry } from "../src/queue.js";
 import type { AuditEventRow, Env, ProofCoreClient } from "../src/types.js";
@@ -163,5 +157,4 @@ describe("Audit background exports", () => {
     const objects = await env.EVENTS.list({ prefix: `exports/${tenantId}/${logId}/${exportId}/` });
     expect(objects.objects.filter((object) => object.key.endsWith(".zip"))).toHaveLength(1);
   });
-
 });
