@@ -1279,59 +1279,106 @@ export async function getErasure(
       };
 }
 
+export interface DueErasure {
+  tenantId: string;
+  logId: string;
+  subjectHash: string;
+  scheduledAt: number;
+  dekGeneration: number;
+}
+
 export async function dueErasures(
   now: number,
   limit: number,
   db: D1Database
-): Promise<Array<{ tenantId: string; logId: string; subjectHash: string }>> {
+): Promise<DueErasure[]> {
   const rows = await db
     .prepare(
-      "SELECT tenant_id, log_id, subject_hash FROM subject_erasures WHERE state = 'scheduled' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT ?"
+      "SELECT tenant_id, log_id, subject_hash, scheduled_at, dek_generation FROM subject_erasures WHERE state = 'scheduled' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT ?"
     )
     .bind(now, limit)
-    .all<{ tenant_id: string; log_id: string; subject_hash: string }>();
+    .all<{
+      tenant_id: string;
+      log_id: string;
+      subject_hash: string;
+      scheduled_at: number;
+      dek_generation: number;
+    }>();
   return (rows.results ?? []).map((row) => ({
     tenantId: row.tenant_id,
     logId: row.log_id,
-    subjectHash: row.subject_hash
+    subjectHash: row.subject_hash,
+    scheduledAt: row.scheduled_at,
+    dekGeneration: row.dek_generation
   }));
 }
 
 export async function destroySubjectDek(
-  tenantId: string,
-  logId: string,
-  subjectHash: string,
+  erasure: DueErasure,
   now: number,
   db: D1Database
 ): Promise<void> {
-  const generationRow = await db
-    .prepare(
-      "SELECT dek_generation FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ?"
-    )
-    .bind(tenantId, logId, subjectHash)
-    .first<{ dek_generation: number }>();
-  const generation = generationRow?.dek_generation ?? 0;
   await db.batch([
     db
       .prepare(
-        "DELETE FROM wrapped_deks WHERE tenant_id = ? AND log_id = ? AND subject_key = ? AND dek_generation < ?"
+        "DELETE FROM wrapped_deks WHERE tenant_id = ? AND log_id = ? AND subject_key = ? AND dek_generation < ? AND EXISTS (SELECT 1 FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation = ? AND scheduled_at = ? AND state = 'scheduled' AND scheduled_at <= ?)"
       )
-      .bind(tenantId, logId, subjectHash, generation),
+      .bind(
+        erasure.tenantId,
+        erasure.logId,
+        erasure.subjectHash,
+        erasure.dekGeneration,
+        erasure.tenantId,
+        erasure.logId,
+        erasure.subjectHash,
+        erasure.dekGeneration,
+        erasure.scheduledAt,
+        now
+      ),
     db
       .prepare(
-        "UPDATE audit_events SET actor = NULL, action = NULL, resource = NULL WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation < ?"
+        "UPDATE audit_events SET actor = NULL, action = NULL, resource = NULL WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation < ? AND EXISTS (SELECT 1 FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation = ? AND scheduled_at = ? AND state = 'scheduled' AND scheduled_at <= ?)"
       )
-      .bind(tenantId, logId, subjectHash, generation),
+      .bind(
+        erasure.tenantId,
+        erasure.logId,
+        erasure.subjectHash,
+        erasure.dekGeneration,
+        erasure.tenantId,
+        erasure.logId,
+        erasure.subjectHash,
+        erasure.dekGeneration,
+        erasure.scheduledAt,
+        now
+      ),
     db
       .prepare(
-        "UPDATE subject_erasures SET state = 'destroyed', destroyed_generation = MAX(destroyed_generation, ?) WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND scheduled_at <= ?"
+        "UPDATE subject_erasures SET state = 'destroyed', destroyed_generation = MAX(destroyed_generation, ?) WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation = ? AND scheduled_at = ? AND state = 'scheduled' AND scheduled_at <= ?"
       )
-      .bind(generation, tenantId, logId, subjectHash, now),
+      .bind(
+        erasure.dekGeneration,
+        erasure.tenantId,
+        erasure.logId,
+        erasure.subjectHash,
+        erasure.dekGeneration,
+        erasure.scheduledAt,
+        now
+      ),
     db
       .prepare(
-        "UPDATE audit_exports SET state = 'expired', cursor = 'cleanup' WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND state != 'expired'"
+        "UPDATE audit_exports SET state = 'expired', cursor = 'cleanup' WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND state != 'expired' AND EXISTS (SELECT 1 FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation = ? AND scheduled_at = ? AND state = 'destroyed' AND destroyed_generation >= ?)"
       )
-      .bind(tenantId, logId, now)
+      .bind(
+        erasure.tenantId,
+        erasure.logId,
+        now,
+        erasure.tenantId,
+        erasure.logId,
+        erasure.subjectHash,
+        erasure.dekGeneration,
+        erasure.scheduledAt,
+        erasure.dekGeneration
+      )
   ]);
 }
 

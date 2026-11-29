@@ -1024,7 +1024,7 @@ export async function runScheduled(env: Env, now = Date.now()): Promise<void> {
   }
   const erasures = await dueErasures(now, 500, env.DB);
   for (const erasure of erasures) {
-    await destroySubjectDek(erasure.tenantId, erasure.logId, erasure.subjectHash, now, env.DB);
+    await destroySubjectDek(erasure, now, env.DB);
   }
   for (const exported of await pendingExpiredExports(100, env.DB)) {
     await cleanupExpiredExport(env, exported);

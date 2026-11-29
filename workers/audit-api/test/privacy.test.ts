@@ -7,6 +7,8 @@ import {
   createApiKey as createKeyRecord,
   createLog,
   createTenant,
+  destroySubjectDek,
+  dueErasures,
   getErasure,
   getEvent,
   getLog,
@@ -104,6 +106,68 @@ describe("Audit retention and erasure", () => {
     ]) {
       expect(await searchEvents(tenantId, logId, { ...filter, limit: 10 }, env.DB)).toEqual([]);
     }
+  });
+
+  it("does not destroy DEKs after a due erasure is rescheduled", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-erasure-race";
+    const subject = "employee@example.test";
+    const secrets = testEnv();
+    await createTenant(
+      tenantId,
+      "erasure-race",
+      "Erasure race",
+      "owner",
+      "erasure-race-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Erasure race", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing erasure race log");
+    const digest = await subjectHash(secrets, tenantId, subject);
+    await storeHostedEvent(
+      secrets,
+      log,
+      {
+        id: crypto.randomUUID(),
+        actor: "service",
+        action: "read",
+        resource: "/before",
+        ts: now - 1,
+        subject
+      },
+      now
+    );
+    await scheduleErasure(tenantId, logId, digest, now, 0, "first request", env.DB);
+    const selected = await dueErasures(now, 10, env.DB);
+    expect(selected).toHaveLength(1);
+    const [selectedErasure] = selected;
+    if (selectedErasure === undefined) throw new Error("missing selected erasure");
+    expect(selectedErasure).toMatchObject({ scheduledAt: now, dekGeneration: 1 });
+
+    await storeHostedEvent(
+      secrets,
+      log,
+      {
+        id: crypto.randomUUID(),
+        actor: "service",
+        action: "read",
+        resource: "/after",
+        ts: now + 1_000,
+        subject
+      },
+      now + 1_000
+    );
+    await scheduleErasure(tenantId, logId, digest, now + 1_000, 0, "rescheduled request", env.DB);
+    await destroySubjectDek(selectedErasure, now, env.DB);
+
+    expect(await getErasure(tenantId, logId, digest, env.DB)).toMatchObject({
+      state: "scheduled",
+      dekGeneration: 2
+    });
+    expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).not.toBeNull();
+    expect(await getWrappedDek(tenantId, logId, digest, 1, env.DB)).not.toBeNull();
   });
 
   it("returns corrupt hosted payloads as unavailable search results", async () => {
