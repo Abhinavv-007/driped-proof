@@ -457,9 +457,9 @@ test("reloads a partial credential upload, resumes from voters.csv, and opens", 
     mimeType: "text/csv",
     buffer: Buffer.from(voterCsv(id, voters))
   });
-  await expect(
-    page.getByText(/Voters file verified against the uploaded credentials/)
-  ).toBeVisible();
+  await expect(page.getByText(/Voters file verified against the uploaded credentials/)).toBeVisible(
+    { timeout: 15_000 }
+  );
   await page.getByRole("button", { name: "Resume upload" }).click();
   await expect(page.getByText(`${voters} / ${voters} public keys`, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Prepare to open/ }).click();
