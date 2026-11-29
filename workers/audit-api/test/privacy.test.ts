@@ -5,6 +5,7 @@ import { decryptEventPayload, payloadKey, storeHostedEvent } from "../src/events
 import { createApiKey as generateApiKey, subjectHash } from "../src/crypto.js";
 import {
   createApiKey as createKeyRecord,
+  createExport,
   createLog,
   createTenant,
   destroySubjectDek,
@@ -14,6 +15,8 @@ import {
   getLog,
   getWrappedDek,
   insertEvent,
+  insertEvents,
+  markExportReady,
   searchEvents,
   scheduleErasure,
   updateEventStatus
@@ -346,5 +349,110 @@ describe("Audit retention and erasure", () => {
       id: afterId,
       event: { resource: "/after" }
     });
+  });
+
+  it("runs due erasure and export cleanup despite a retention backlog", async () => {
+    const tenantId = crypto.randomUUID();
+    const backlogLogId = "audit-retention-backlog";
+    const erasureLogId = "audit-retention-erasure";
+    const exportId = crypto.randomUUID();
+    const objectKey = `exports/${tenantId}/${erasureLogId}/${exportId}.zip`;
+    await createTenant(
+      tenantId,
+      "retention-backlog",
+      "Retention backlog",
+      "owner",
+      "retention-backlog-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, backlogLogId, "Backlog", "hosted", 400, now, env.DB);
+    await createLog(tenantId, erasureLogId, "Erasure", "hosted", 400, now, env.DB);
+    const backlog = Array.from({ length: 501 }, (_, index): AuditEventRow => ({
+      tenantId,
+      logId: backlogLogId,
+      eventId: crypto.randomUUID(),
+      mode: "hosted",
+      commitment: index.toString(16).padStart(64, "0"),
+      eventTs: now - 1,
+      actor: "service",
+      action: "record.read",
+      resource: `/records/${index}`,
+      source: null,
+      seq: null,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex: index,
+      createdAt: now - 1,
+      expiresAt: now
+    }));
+    await insertEvents(backlog, env.DB);
+
+    const digest = "a".repeat(64);
+    await insertEvent(
+      {
+        tenantId,
+        logId: erasureLogId,
+        eventId: crypto.randomUUID(),
+        mode: "hosted",
+        commitment: "f".repeat(64),
+        eventTs: now - 1,
+        actor: "subject",
+        action: "record.read",
+        resource: "/records/erase",
+        source: null,
+        seq: null,
+        subjectHash: digest,
+        dekGeneration: 0,
+        status: "integrated",
+        logIndex: 0,
+        createdAt: now - 1,
+        expiresAt: now + 1
+      },
+      env.DB
+    );
+    await createExport(
+      exportId,
+      tenantId,
+      erasureLogId,
+      undefined,
+      undefined,
+      "{}",
+      now - 1,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([1]));
+    await scheduleErasure(tenantId, erasureLogId, digest, now, 0, "backlog test", env.DB);
+
+    let statements = 0;
+    const budget = 600;
+    const baseDb = env.DB;
+    const budgetDb = {
+      prepare(query: string) {
+        statements += 1;
+        if (statements > budget)
+          throw new Error(`Scheduled D1 query budget exceeded: ${statements}`);
+        return baseDb.prepare(query);
+      },
+      batch(batch: Parameters<Env["DB"]["batch"]>[0]) {
+        statements += batch.length;
+        if (statements > budget)
+          throw new Error(`Scheduled D1 query budget exceeded: ${statements}`);
+        return baseDb.batch(batch);
+      }
+    } as unknown as Env["DB"];
+    const scheduledEnv = Object.assign(Object.create(testEnv()), { DB: budgetDb }) as Env;
+
+    await expect(runScheduled(scheduledEnv, now)).resolves.toBeUndefined();
+    expect((await getErasure(tenantId, erasureLogId, digest, env.DB))?.state).toBe("destroyed");
+    expect(await env.EVENTS.get(objectKey)).toBeNull();
+    const remaining = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND actor IS NOT NULL"
+    )
+      .bind(tenantId, backlogLogId)
+      .first<{ count: number }>();
+    expect(remaining?.count).toBeGreaterThan(0);
   });
 });

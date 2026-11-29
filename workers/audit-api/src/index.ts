@@ -1019,18 +1019,18 @@ function validText(value: unknown, maximum: number): value is string {
 }
 
 export async function runScheduled(env: Env, now = Date.now()): Promise<void> {
+  const erasures = await dueErasures(now, 100, env.DB);
+  for (const erasure of erasures) {
+    await destroySubjectDek(erasure, now, env.DB);
+  }
   await requeuePendingEvents(env, now);
-  const expired = await expiredEvents(now, 500, env.DB);
+  const expired = await expiredEvents(now, 200, env.DB);
   for (const row of expired) {
     await env.EVENTS.delete(payloadKey(row.tenantId, row.logId, row.eventId));
     if (row.mode === "hosted") {
       await expireHostedExportsForEvent(row.tenantId, row.logId, row.eventTs, env.DB);
     }
     await expireEventMetadata(row.tenantId, row.logId, row.eventId, env.DB);
-  }
-  const erasures = await dueErasures(now, 500, env.DB);
-  for (const erasure of erasures) {
-    await destroySubjectDek(erasure, now, env.DB);
   }
   for (const exported of await pendingExpiredExports(100, env.DB)) {
     await cleanupExpiredExport(env, exported);
