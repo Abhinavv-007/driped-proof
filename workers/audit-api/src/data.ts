@@ -933,6 +933,28 @@ export async function alertEventTimestamps(
   return (rows.results ?? []).map((row) => row.event_ts);
 }
 
+export async function countAlertEventsInWindow(
+  tenantId: string,
+  logId: string,
+  action: string,
+  from: number,
+  to: number,
+  actor: string | undefined,
+  db: D1Database
+): Promise<number> {
+  const actorFilter = actor === undefined ? "" : " AND actor = ?";
+  const actorValue = actor === undefined ? [] : [actor];
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS count FROM audit_events
+       WHERE tenant_id = ? AND log_id = ? AND action = ?${actorFilter}
+         AND event_ts >= ? AND event_ts <= ? AND status = 'integrated'`
+    )
+    .bind(tenantId, logId, action, ...actorValue, from, to)
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
 export async function listAlerts(
   tenantId: string,
   logId: string,
