@@ -444,9 +444,16 @@ describe("Audit retention and erasure", () => {
       },
       env.DB
     );
-    const expiredWindowTo = now - 400 * day - 1;
-    await claimAlertEventWindow(alertId, "", expiredWindowTo - day, expiredWindowTo, env.DB);
-    await claimAlertEventWindow(alertId, "", now - 60_000, now, env.DB);
+    const expiredWindowTo = now - 120_000;
+    await claimAlertEventWindow(
+      alertId,
+      "",
+      expiredWindowTo - 60_000,
+      expiredWindowTo,
+      Math.floor(now / 1000) - 401 * 86_400,
+      env.DB
+    );
+    await claimAlertEventWindow(alertId, "", now - 60_000, now, Math.floor(now / 1000), env.DB);
 
     let statements = 0;
     const budget = 600;

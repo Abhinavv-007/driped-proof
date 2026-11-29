@@ -1010,18 +1010,29 @@ export async function claimAlertEventWindow(
   actorKey: string,
   windowFrom: number,
   windowTo: number,
+  firedAtSeconds: number,
   db: D1Database
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      `INSERT INTO alert_fires (alert_id, actor_key, window_from, window_to)
-       SELECT ?, ?, ?, ?
+      `INSERT INTO alert_fires (alert_id, actor_key, window_from, window_to, fired_at)
+       SELECT ?, ?, ?, ?, ?
        WHERE NOT EXISTS (
          SELECT 1 FROM alert_fires
          WHERE alert_id = ? AND actor_key = ? AND window_from <= ? AND window_to >= ?
        )`
     )
-    .bind(alertId, actorKey, windowFrom, windowTo, alertId, actorKey, windowTo, windowFrom)
+    .bind(
+      alertId,
+      actorKey,
+      windowFrom,
+      windowTo,
+      firedAtSeconds,
+      alertId,
+      actorKey,
+      windowTo,
+      windowFrom
+    )
     .run();
   return (result.meta.changes ?? 0) === 1;
 }
@@ -1051,14 +1062,14 @@ export async function pruneAlertFires(now: number, db: D1Database): Promise<void
   await db
     .prepare(
       `DELETE FROM alert_fires
-       WHERE window_to < ? - (
-         SELECT MIN(logs.retention_days, ?) * 86400000
+       WHERE fired_at < ? - (
+         SELECT MIN(logs.retention_days, ?) * 86400
          FROM alerts
          JOIN logs ON logs.tenant_id = alerts.tenant_id AND logs.log_id = alerts.log_id
          WHERE alerts.alert_id = alert_fires.alert_id
        )`
     )
-    .bind(now, MAX_AUDIT_RETENTION_DAYS)
+    .bind(Math.floor(now / 1000), MAX_AUDIT_RETENTION_DAYS)
     .run();
 }
 

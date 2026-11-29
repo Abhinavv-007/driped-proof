@@ -5,7 +5,14 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { evaluateAlerts, processAlertJob } from "../src/alerts.js";
 import { encryptAlertSecret } from "../src/crypto.js";
-import { createAlert, createLog, createTenant, insertEvent, insertEvents } from "../src/data.js";
+import {
+  createAlert,
+  createLog,
+  createTenant,
+  insertEvent,
+  insertEvents,
+  pruneAlertFires
+} from "../src/data.js";
 import type { AlertRow, AlertsMessage, AuditEventRow, Env } from "../src/types.js";
 
 const now = 1_700_000_000_000;
@@ -736,5 +743,54 @@ describe("Audit webhook alerts", () => {
     await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [lateEvent.eventId], now);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps backfilled event fire claims through retention from ingestion", async () => {
+    const { tenantId, logId, testEnv } = await createDedupeFixture("alert-backfill-retention");
+    const alertId = "alert-backfill-retention-rule";
+    await createDedupeAlert(tenantId, logId, testEnv, {
+      alertId,
+      action: "record.read",
+      perActor: false,
+      threshold: 1,
+      windowSeconds: 60
+    });
+    const eventTs = now - 401 * 86_400_000;
+    const firstEvent = {
+      ...dedupeEvent(tenantId, logId, "backfill-event-1", eventTs, "record.read", "service", 0),
+      createdAt: now,
+      expiresAt: now + 400 * 86_400_000
+    };
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await insertEvents([firstEvent], env.DB);
+    await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [firstEvent.eventId], now);
+    await pruneAlertFires(now, env.DB);
+
+    const savedFire = await env.DB.prepare("SELECT fired_at FROM alert_fires WHERE alert_id = ?")
+      .bind(alertId)
+      .first<{ fired_at: number }>();
+    expect(savedFire?.fired_at).toBe(Math.floor(now / 1000));
+
+    const laterEvent = {
+      ...dedupeEvent(
+        tenantId,
+        logId,
+        "backfill-event-2",
+        eventTs + 1_000,
+        "record.read",
+        "service",
+        1
+      ),
+      createdAt: now + 1_000,
+      expiresAt: now + 400 * 86_400_000
+    };
+    await insertEvents([laterEvent], env.DB);
+    await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [laterEvent.eventId], now + 1_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

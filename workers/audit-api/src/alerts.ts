@@ -129,7 +129,16 @@ async function evaluateAlert(
   );
   if (count < alert.threshold) return 3;
   const nowSeconds = Math.floor(now / 1000);
-  if (!(await claimAlertEventWindow(alert.alertId, actorKey, window.from, window.to, env.DB))) {
+  if (
+    !(await claimAlertEventWindow(
+      alert.alertId,
+      actorKey,
+      window.from,
+      window.to,
+      nowSeconds,
+      env.DB
+    ))
+  ) {
     return 4;
   }
   const secret = await decryptAlertSecret(
