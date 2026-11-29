@@ -199,6 +199,20 @@ describe("proof-core RPC and durable storage", () => {
     ).toBe(true);
   }, 120_000);
 
+  it("waits for entries assigned to a subsequent integration batch", async () => {
+    const logOrigin = origin("second-batch-test");
+    const [firstBatch, secondBatch] = await Promise.all([
+      proofCore.append(
+        logOrigin,
+        Array.from({ length: 4 }, (_, index) => makeEntry(index))
+      ),
+      proofCore.append(logOrigin, [makeEntry(4)])
+    ]);
+    expect(firstBatch).toHaveLength(4);
+    expect(secondBatch).toHaveLength(1);
+    expect(secondBatch[0]?.index).toBe(4);
+  }, 120_000);
+
   it("waits for a large append that spans multiple sequencer batches", async () => {
     const logOrigin = origin("multi-batch-test");
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));

@@ -13,6 +13,8 @@ export interface Env {
   PUBLIC_BASE?: string;
   ENVIRONMENT?: string;
   TEST_FAULT?: string;
+  TEST_MAX_BATCH_ENTRIES?: string;
+  TEST_MAX_BATCH_ORIGIN?: string;
 }
 
 export type Visibility = "public" | "private";

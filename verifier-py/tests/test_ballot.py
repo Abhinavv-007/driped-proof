@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from driped_verify import jcs, strict_json_loads, verify_election_bundle
-from driped_verify.ballot import _decode_element, _validate_manifest, _verify_ballot
+from driped_verify.ballot import (
+    _decode_element,
+    _parse_vkey,
+    _validate_manifest,
+    _verify_ballot,
+)
 from driped_verify.ristretto import decode_scalar, encode, scalar_mult_base
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,11 +21,61 @@ VECTORS = json.loads((ROOT / "spec/vectors/ballot.json").read_text(encoding="utf
 OPTIONS = {"now": 1_800_000_000}
 
 
+def test_verifier_key_base64_may_contain_plus() -> None:
+    key = (
+        "proof.driped.in/ballot/creation-recovery-0+f01857c8+"
+        "ATR1jdHmPi/+9HTJmXzoHP6Ym2LfpIdDzAbRV+X09BiW"
+    )
+    parsed = _parse_vkey(key, 1)
+    assert parsed.name == "proof.driped.in/ballot/creation-recovery-0"
+    assert len(parsed.public_key) == 32
+
+
 def test_valid_bundle_matches_typescript_vector() -> None:
     result = verify_election_bundle(VECTORS["valid"], VECTORS["logKey"], **OPTIONS)
     assert result["ok"] is True
     assert result["errors"] == []
     assert result["totals"] == VECTORS["valid"]["entries"][-1]["body"]["totals"]
+
+
+def test_audit_float_jcs_matches_rfc_8785_number_vectors() -> None:
+    vectors = [
+        (5e-324, "5e-324"),
+        (1.7976931348623157e308, "1.7976931348623157e+308"),
+        (9007199254740992, "9007199254740992"),
+        (1e21, "1e+21"),
+        (1e20, "100000000000000000000"),
+        (1e-7, "1e-7"),
+        (1e-6, "0.000001"),
+        (1.5e-6, "0.0000015"),
+        (333333333.3333333, "333333333.3333333"),
+        (-0.0, "0"),
+    ]
+    for value, expected in vectors:
+        assert jcs(value, allow_floats=True) == expected.encode()
+
+    # node -e 'console.log(JSON.stringify(100000000000000000000)); console.log(JSON.stringify(12345678901234567890))'
+    large_integer_vectors = [
+        (100000000000000000000, "100000000000000000000"),
+        (12345678901234567890, "12345678901234567000"),
+    ]
+    for value, expected in large_integer_vectors:
+        assert jcs(value, allow_floats=True) == expected.encode()
+
+    assert strict_json_loads('{"flag":true,"value":1.5}', allow_floats=True) == {
+        "flag": True,
+        "value": 1.5,
+    }
+    assert jcs({"flag": True, "value": 1.5}, allow_floats=True) == b'{"flag":true,"value":1.5}'
+    with pytest.raises(ValueError, match="floating point"):
+        jcs(1.5)
+    with pytest.raises(ValueError, match="floating point"):
+        strict_json_loads('{"value":1.5}')
+    with pytest.raises(ValueError, match="non-safe"):
+        jcs(100000000000000000000)
+    for value in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="non-finite"):
+            jcs(value, allow_floats=True)
 
 
 def test_valid_revote_changes_the_winning_option() -> None:

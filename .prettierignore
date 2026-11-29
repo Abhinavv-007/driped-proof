@@ -1,1 +1,7 @@
 workers/*/wrangler.toml
+apps/vote/test-results/
+apps/vote/playwright-report/
+apps/vote/e2e/screenshots/
+dart/driped_proof/.dart_tool/
+dart/driped_proof/.packages
+dart/driped_proof/build/

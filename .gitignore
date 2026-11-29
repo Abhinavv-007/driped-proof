@@ -7,5 +7,5 @@ __pycache__/
 .turbo/
 .DS_Store
 *.log
-spec/vectors/differential.json
+spec/vectors/differential-full.json
 *.test-output

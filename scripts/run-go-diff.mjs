@@ -1,6 +1,13 @@
 import { spawnSync } from "node:child_process";
+import { basename } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
+
+const outputName = process.argv[2] ?? "differential.json";
+if (basename(outputName) !== outputName) {
+  process.stderr.write("Usage: node scripts/run-go-diff.mjs [output.json]\n");
+  process.exit(2);
+}
 
 const result = spawnSync(
   "go",
@@ -9,7 +16,7 @@ const result = spawnSync(
     ".",
     "-count=10000",
     "-out",
-    "../vectors/differential.json",
+    `../vectors/${outputName}`,
     "-verify-ts",
     "../vectors/ts-cosignature.json"
   ],

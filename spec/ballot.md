@@ -333,6 +333,7 @@ The shared first-error code enum is:
 | `MANIFEST_INVALID`     | Manifest schema or id is invalid                  |
 | `EVENT_ORDER`          | Entry kinds or ballot timing are out of order     |
 | `CEREMONY_INVALID`     | Trustee ceremony proof or joint key is invalid    |
+| `DKG_DEGENERATE_KEY`   | The combined election key is the identity         |
 | `CREDENTIALS_INVALID`  | Credential set or count is invalid                |
 | `BALLOT_INVALID`       | Ballot membership, signature, or proof is invalid |
 | `TALLY_INVALID`        | Decryption proof, tally, or result is invalid     |
@@ -381,5 +382,5 @@ Ballot object gains required key `"prev"`: "" for a credential's first cast, oth
 - Ballot bundle and body numbers are restricted to safe JSON integers before JCS hashing. This keeps the ballot verifier's accepted JSON subset identical in TypeScript and Python, even though the shared Proof Core JCS helper also supports finite fractional numbers.
 - A manifest must have `opens < closes`; empty or reversed election windows are rejected.
 - The deterministic vector file uses `valid` and `validRevote` bundles, a `mutations` array of `{name,bundle,expected}`, and `ristrettoMultiplications` entries of `{scalar,element}`. The revote case proves last-ballot selection can change the winner. The 25-voter end-to-end case is also built in the TypeScript test fixture.
-- Trustee backup plaintext uses the spec's `{e_i,a_i,s_i}` fields. Its local encrypted envelope uses `{v:1,salt,nonce,ciphertext}` with padded Base64 salt, nonce, and ciphertext.
+- Trustee backup plaintext uses the spec's `{e_i,a_i,s_i}` fields. New local encrypted backups use `{v:2,salt,nonce,ciphertext}` with padded Base64 salt, nonce, and ciphertext; the plaintext also contains the election id, manifest digest, and trustee index, authenticated by AES-GCM. Restore accepts legacy v1 backups as unbound (`context: undefined`) but the app refuses them for election use.
 - Oversized bodies map to `BODY_COMMITMENT`, the shared body-validation error; entries and bodies must each be smaller than 64 KiB.

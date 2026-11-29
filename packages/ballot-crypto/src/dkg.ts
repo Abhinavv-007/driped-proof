@@ -121,12 +121,33 @@ export function createTrustee(
   if (!Number.isSafeInteger(index) || index < 1 || index > manifest.trustees.n) {
     throw new RangeError("Trustee index is outside manifest");
   }
-  const digest = manifestHash(manifest);
   const e = randomNonzeroScalar(rng);
   const coefficients = Array.from({ length: manifest.trustees.k }, () => randomNonzeroScalar(rng));
+  const secrets = { index, e, coefficients };
+  return { secrets, commit: createTrusteeCommit(secrets, manifest, rng) };
+}
+
+export function createTrusteeCommit(
+  secrets: TrusteeSecrets,
+  manifest: BallotManifest,
+  rng: RandomBytes
+): TrusteeCommit {
+  if (
+    !Number.isSafeInteger(secrets.index) ||
+    secrets.index < 1 ||
+    secrets.index > manifest.trustees.n ||
+    secrets.coefficients.length !== manifest.trustees.k ||
+    secrets.coefficients.some((coefficient) => coefficient < 0n || coefficient >= SCALAR_ORDER) ||
+    secrets.e <= 0n ||
+    secrets.e >= SCALAR_ORDER
+  ) {
+    throw new RangeError("Invalid trustee secrets");
+  }
+  const digest = manifestHash(manifest);
+  const { index, e, coefficients } = secrets;
   const E = multiplyBase(e);
   const commitments = coefficients.map((coefficient) => multiplyBase(coefficient));
-  const commit: TrusteeCommit = {
+  return {
     index,
     E: encodeElementHex(E),
     Epok: proofOfKnowledge(digest, index, 255, E, e, rng),
@@ -135,7 +156,6 @@ export function createTrustee(
       proofOfKnowledge(digest, index, j, point, coefficients[j] ?? 0n, rng)
     )
   };
-  return { secrets: { index, e, coefficients }, commit };
 }
 
 function validateCommitShape(commit: unknown, manifest: BallotManifest): commit is TrusteeCommit {

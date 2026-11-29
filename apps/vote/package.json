@@ -1,0 +1,43 @@
+{
+  "name": "@driped/vote",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.vite.json && vite build && node scripts/finalize-pages-headers.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "preview:e2e": "node scripts/preview-with-headers.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.vite.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:e2e-workers": "pnpm --filter @driped/proof-core-worker... build && pnpm --filter @driped/proof-core-worker exec wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml && pnpm --filter @driped/ballot-api-worker... build && pnpm --filter @driped/ballot-api-worker exec wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml",
+    "build:e2e": "VITE_BALLOT_API=http://127.0.0.1:8787 VITE_PUBLIC_BASE=http://127.0.0.1:4173 vite build && VITE_BALLOT_API=http://127.0.0.1:8787 node scripts/finalize-pages-headers.mjs",
+    "test:e2e": "pnpm build:e2e-workers && pnpm build:e2e && playwright test",
+    "start:e2e-services": "node scripts/e2e-services.mjs"
+  },
+  "dependencies": {
+    "@driped/ballot-crypto": "workspace:*",
+    "@driped/proof": "workspace:*",
+    "@noble/hashes": "^2.0.1",
+    "@fontsource/instrument-serif": "^5.3.0",
+    "@fontsource-variable/inter-tight": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "motion": "^12.43.0",
+    "react": "^19.1.10",
+    "react-dom": "^19.1.10",
+    "react-router": "^7.18.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.19.1",
+    "@types/react": "^19.1.10",
+    "@types/react-dom": "^19.1.10",
+    "@vitejs/plugin-react": "^4.7.0",
+    "miniflare": "5.20261127.0-beta",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
+  }
+}

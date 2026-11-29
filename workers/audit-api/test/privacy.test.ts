@@ -1,0 +1,576 @@
+import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import { encodeBase64 } from "@driped/proof";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { decryptEventPayload, payloadKey, storeHostedEvent } from "../src/events.js";
+import { createApiKey as generateApiKey, subjectHash } from "../src/crypto.js";
+import {
+  createApiKey as createKeyRecord,
+  createAlert,
+  createExport,
+  createLog,
+  createTenant,
+  claimAlertEventWindow,
+  destroySubjectDek,
+  dueErasures,
+  getErasure,
+  getEvent,
+  getLog,
+  getWrappedDek,
+  insertEvent,
+  insertEvents,
+  markExportReady,
+  searchEvents,
+  scheduleErasure,
+  updateEventStatus
+} from "../src/data.js";
+import auditWorker, { app, runScheduled } from "../src/index.js";
+import type { AuditEventRow, Env } from "../src/types.js";
+
+const now = 1_700_000_000_000;
+const day = 86_400_000;
+
+beforeEach(async () => {
+  await env.DB.exec(
+    "DELETE FROM alert_fires; DELETE FROM alerts; DELETE FROM audit_exports; DELETE FROM heartbeat_gaps; DELETE FROM subject_erasures; DELETE FROM wrapped_deks; DELETE FROM audit_events; DELETE FROM api_keys; DELETE FROM memberships; DELETE FROM logs; DELETE FROM tenants; DELETE FROM rate_limits; DELETE FROM ingest_dead_letters;"
+  );
+});
+
+function testEnv(overrides: Partial<Env> = {}): Env {
+  return Object.assign({}, env, {
+    AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(13)),
+    INGEST: { sendBatch: vi.fn(async () => undefined) },
+    TEST_NOW: String(now),
+    ...overrides
+  }) as Env;
+}
+
+describe("Audit retention and erasure", () => {
+  it("destroys an erased subject DEK while preserving payload and proof metadata", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-erase-1234";
+    const subject = "employee@example.test";
+    const eventId = crypto.randomUUID();
+    const secrets = testEnv();
+    await createTenant(
+      tenantId,
+      "erase-tenant",
+      "Erase",
+      "owner",
+      "erase-tenant-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Erase", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing erasure log");
+    await storeHostedEvent(
+      secrets,
+      log,
+      {
+        id: eventId,
+        actor: "application",
+        action: "record.read",
+        resource: "/records/1",
+        ts: now - 401 * day,
+        subject
+      },
+      now
+    );
+    await updateEventStatus(tenantId, logId, eventId, "integrated", 7, env.DB);
+    const digest = await subjectHash(secrets, tenantId, subject);
+    const scheduledAt = await scheduleErasure(
+      tenantId,
+      logId,
+      digest,
+      now,
+      log.retentionDays,
+      "subject request",
+      env.DB
+    );
+    expect(scheduledAt).toBe(now);
+
+    await runScheduled(secrets, now);
+
+    const event = await getEvent(tenantId, logId, eventId, env.DB);
+    expect((await getErasure(tenantId, logId, digest, env.DB))?.state).toBe("destroyed");
+    expect(await env.EVENTS.get(payloadKey(tenantId, logId, eventId))).not.toBeNull();
+    expect(event).toMatchObject({
+      commitment: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      eventTs: now - 401 * day,
+      logIndex: 7,
+      actor: null,
+      action: null,
+      resource: null
+    });
+    expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).toBeNull();
+    expect(event).not.toBeNull();
+    expect(await decryptEventPayload(secrets, event!, new Map(), now)).toEqual({ erased: true });
+    for (const filter of [
+      { actor: "application" },
+      { action: "record.read" },
+      { resource: "/records/1" }
+    ]) {
+      expect(await searchEvents(tenantId, logId, { ...filter, limit: 10 }, env.DB)).toEqual([]);
+    }
+  });
+
+  it("does not destroy DEKs after a due erasure is rescheduled", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-erasure-race";
+    const subject = "employee@example.test";
+    const secrets = testEnv();
+    await createTenant(
+      tenantId,
+      "erasure-race",
+      "Erasure race",
+      "owner",
+      "erasure-race-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Erasure race", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing erasure race log");
+    const digest = await subjectHash(secrets, tenantId, subject);
+    await storeHostedEvent(
+      secrets,
+      log,
+      {
+        id: crypto.randomUUID(),
+        actor: "service",
+        action: "read",
+        resource: "/before",
+        ts: now - 1,
+        subject
+      },
+      now
+    );
+    await scheduleErasure(tenantId, logId, digest, now, 0, "first request", env.DB);
+    const selected = await dueErasures(now, 10, env.DB);
+    expect(selected).toHaveLength(1);
+    const [selectedErasure] = selected;
+    if (selectedErasure === undefined) throw new Error("missing selected erasure");
+    expect(selectedErasure).toMatchObject({ scheduledAt: now, dekGeneration: 1 });
+
+    await storeHostedEvent(
+      secrets,
+      log,
+      {
+        id: crypto.randomUUID(),
+        actor: "service",
+        action: "read",
+        resource: "/after",
+        ts: now + 1_000,
+        subject
+      },
+      now + 1_000
+    );
+    await scheduleErasure(tenantId, logId, digest, now + 1_000, 0, "rescheduled request", env.DB);
+    await destroySubjectDek(selectedErasure, now, env.DB);
+
+    expect(await getErasure(tenantId, logId, digest, env.DB)).toMatchObject({
+      state: "scheduled",
+      dekGeneration: 2
+    });
+    expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).not.toBeNull();
+    expect(await getWrappedDek(tenantId, logId, digest, 1, env.DB)).not.toBeNull();
+  });
+
+  it("returns corrupt hosted payloads as unavailable search results", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-unavailable-1234";
+    const eventId = crypto.randomUUID();
+    const secrets = testEnv();
+    await createTenant(
+      tenantId,
+      "unavailable-tenant",
+      "Unavailable",
+      "owner",
+      "unavailable-tenant-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Unavailable", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing unavailable log");
+    await storeHostedEvent(
+      secrets,
+      log,
+      { id: eventId, actor: "service", action: "read", resource: "/item", ts: now },
+      now
+    );
+    await updateEventStatus(tenantId, logId, eventId, "integrated", 0, env.DB);
+    await env.EVENTS.put(payloadKey(tenantId, logId, eventId), new Uint8Array([1, 2, 3]));
+    const key = generateApiKey("live");
+    await createKeyRecord(
+      {
+        keyId: crypto.randomUUID(),
+        keyHash: key.keyHash,
+        tenantId,
+        logId,
+        label: "search",
+        scopes: ["read"],
+        now
+      },
+      env.DB
+    );
+    const response = await app.request(
+      `/v1/logs/${logId}/events`,
+      { headers: { authorization: `Bearer ${key.key}` } },
+      secrets
+    );
+    expect(response.status).toBe(200);
+    const result = (await response.json()) as { events: Array<Record<string, unknown>> };
+    expect(result.events[0]).toMatchObject({ id: eventId, unavailable: true });
+    expect(result.events[0]).not.toHaveProperty("erased");
+  });
+
+  it("deletes expired R2 payloads and keeps only proof-facing event metadata", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-expire-1234";
+    const eventId = crypto.randomUUID();
+    await createTenant(
+      tenantId,
+      "expire-tenant",
+      "Expire",
+      "owner",
+      "expire-tenant-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Expire", "hosted", 400, now, env.DB);
+    const event: AuditEventRow = {
+      tenantId,
+      logId,
+      eventId,
+      mode: "hosted",
+      commitment: "b".repeat(64),
+      eventTs: now,
+      actor: "application",
+      action: "record.read",
+      resource: "/records/2",
+      source: "test",
+      seq: 2,
+      subjectHash: "c".repeat(64),
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex: 12,
+      createdAt: now,
+      expiresAt: now
+    };
+    const key = payloadKey(tenantId, logId, eventId);
+    await insertEvent(event, env.DB);
+    await env.EVENTS.put(key, new Uint8Array([1, 2, 3]));
+
+    await runScheduled(testEnv(), now);
+
+    const stored = await getEvent(tenantId, logId, eventId, env.DB);
+    expect(await env.EVENTS.get(key)).toBeNull();
+    expect(stored).toMatchObject({
+      commitment: event.commitment,
+      eventTs: event.eventTs,
+      logIndex: event.logIndex,
+      actor: null,
+      action: null,
+      resource: null,
+      source: null,
+      seq: null,
+      subjectHash: null
+    });
+  });
+
+  it("keeps post-schedule DEKs readable and returns mixed erased search pages", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-dek-gen-1234";
+    const subject = "employee@example.test";
+    const secrets = testEnv();
+    await createTenant(
+      tenantId,
+      "dek-generation",
+      "Generation",
+      "owner",
+      "dek-generation-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Generation", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing generation log");
+    const digest = await subjectHash(secrets, tenantId, subject);
+    const beforeId = crypto.randomUUID();
+    await storeHostedEvent(
+      secrets,
+      log,
+      { id: beforeId, actor: "service", action: "read", resource: "/before", ts: now, subject },
+      now
+    );
+    await scheduleErasure(tenantId, logId, digest, now, 0, "erase", env.DB);
+    const afterId = crypto.randomUUID();
+    await storeHostedEvent(
+      secrets,
+      log,
+      {
+        id: afterId,
+        actor: "service",
+        action: "read",
+        resource: "/after",
+        ts: now + 1_000,
+        subject
+      },
+      now + 1_000
+    );
+    await updateEventStatus(tenantId, logId, beforeId, "integrated", 0, env.DB);
+    await updateEventStatus(tenantId, logId, afterId, "integrated", 1, env.DB);
+    const generated = generateApiKey("live");
+    await createKeyRecord(
+      {
+        keyId: crypto.randomUUID(),
+        keyHash: generated.keyHash,
+        tenantId,
+        logId,
+        label: "search",
+        scopes: ["read"],
+        now
+      },
+      env.DB
+    );
+
+    await runScheduled(secrets, now);
+
+    expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).toBeNull();
+    expect(await getWrappedDek(tenantId, logId, digest, 1, env.DB)).not.toBeNull();
+    const response = await app.request(
+      `/v1/logs/${logId}/events`,
+      { headers: { authorization: `Bearer ${generated.key}` } },
+      secrets
+    );
+    expect(response.status).toBe(200);
+    const result = (await response.json()) as { events: Array<Record<string, unknown>> };
+    expect(result.events).toHaveLength(2);
+    expect(result.events[0]).toMatchObject({ id: beforeId, erased: true });
+    expect(result.events[1]).toMatchObject({
+      id: afterId,
+      event: { resource: "/after" }
+    });
+  });
+
+  it("runs due erasure and export cleanup despite a retention backlog", async () => {
+    const tenantId = crypto.randomUUID();
+    const backlogLogId = "audit-retention-backlog";
+    const erasureLogId = "audit-retention-erasure";
+    const exportId = crypto.randomUUID();
+    const objectKey = `exports/${tenantId}/${erasureLogId}/${exportId}.zip`;
+    await createTenant(
+      tenantId,
+      "retention-backlog",
+      "Retention backlog",
+      "owner",
+      "retention-backlog-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, backlogLogId, "Backlog", "hosted", 400, now, env.DB);
+    await createLog(tenantId, erasureLogId, "Erasure", "hosted", 400, now, env.DB);
+    const backlog = Array.from({ length: 501 }, (_, index): AuditEventRow => ({
+      tenantId,
+      logId: backlogLogId,
+      eventId: crypto.randomUUID(),
+      mode: "hosted",
+      commitment: index.toString(16).padStart(64, "0"),
+      eventTs: now - 1,
+      actor: "service",
+      action: "record.read",
+      resource: `/records/${index}`,
+      source: null,
+      seq: null,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex: index,
+      createdAt: now - 1,
+      expiresAt: now
+    }));
+    await insertEvents(backlog, env.DB);
+
+    const digest = "a".repeat(64);
+    await insertEvent(
+      {
+        tenantId,
+        logId: erasureLogId,
+        eventId: crypto.randomUUID(),
+        mode: "hosted",
+        commitment: "f".repeat(64),
+        eventTs: now - 1,
+        actor: "subject",
+        action: "record.read",
+        resource: "/records/erase",
+        source: null,
+        seq: null,
+        subjectHash: digest,
+        dekGeneration: 0,
+        status: "integrated",
+        logIndex: 0,
+        createdAt: now - 1,
+        expiresAt: now + 1
+      },
+      env.DB
+    );
+    await createExport(
+      exportId,
+      tenantId,
+      erasureLogId,
+      undefined,
+      undefined,
+      "{}",
+      now - 1,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([1]));
+    await scheduleErasure(tenantId, erasureLogId, digest, now, 0, "backlog test", env.DB);
+    const alertId = crypto.randomUUID();
+    await createAlert(
+      {
+        alertId,
+        tenantId,
+        logId: erasureLogId,
+        action: "record.read",
+        perActor: false,
+        threshold: 1,
+        windowSeconds: 60,
+        webhookUrl: "https://hooks.example.com/audit",
+        encryptedSecret: new Uint8Array(32).fill(1),
+        createdAt: now
+      },
+      env.DB
+    );
+    const expiredWindowTo = now - 120_000;
+    await claimAlertEventWindow(
+      alertId,
+      "",
+      expiredWindowTo - 60_000,
+      expiredWindowTo,
+      Math.floor(now / 1000) - 401 * 86_400,
+      env.DB
+    );
+    await claimAlertEventWindow(alertId, "", now - 60_000, now, Math.floor(now / 1000), env.DB);
+
+    let statements = 0;
+    const budget = 600;
+    const baseDb = env.DB;
+    const budgetDb = {
+      prepare(query: string) {
+        statements += 1;
+        if (statements > budget)
+          throw new Error(`Scheduled D1 query budget exceeded: ${statements}`);
+        return baseDb.prepare(query);
+      },
+      batch(batch: Parameters<Env["DB"]["batch"]>[0]) {
+        statements += batch.length;
+        if (statements > budget)
+          throw new Error(`Scheduled D1 query budget exceeded: ${statements}`);
+        return baseDb.batch(batch);
+      }
+    } as unknown as Env["DB"];
+    const scheduledEnv = testEnv({
+      DB: budgetDb,
+      AUDIT_EXPORT: { send: vi.fn(async () => undefined) }
+    });
+
+    await expect(runScheduled(scheduledEnv, now, budget)).resolves.toBeUndefined();
+    expect((await getErasure(tenantId, erasureLogId, digest, env.DB))?.state).toBe("destroyed");
+    expect(await env.EVENTS.get(objectKey)).toBeNull();
+    const remainingAlertFires = await env.DB.prepare(
+      "SELECT window_to FROM alert_fires WHERE alert_id = ? ORDER BY window_to"
+    )
+      .bind(alertId)
+      .all<{ window_to: number }>();
+    expect(remainingAlertFires.results?.map((row) => row.window_to)).toEqual([now]);
+    const remaining = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND actor IS NOT NULL"
+    )
+      .bind(tenantId, backlogLogId)
+      .first<{ count: number }>();
+    expect(remaining?.count).toBeGreaterThan(0);
+  });
+
+  it("drains retention in budgeted chunks and finishes queued continuations", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-retention-continuation";
+    await createTenant(
+      tenantId,
+      "retention-continuation",
+      "Retention continuation",
+      "owner",
+      "retention-continuation-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Retention continuation", "hosted", 400, now, env.DB);
+    const events = Array.from({ length: 1_000 }, (_, index): AuditEventRow => ({
+      tenantId,
+      logId,
+      eventId: `retention-event-${String(index).padStart(4, "0")}`,
+      mode: "hosted",
+      commitment: index.toString(16).padStart(64, "0"),
+      eventTs: now - 1,
+      actor: "service",
+      action: "record.read",
+      resource: `/records/${index}`,
+      source: null,
+      seq: null,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex: index,
+      createdAt: now - 1,
+      expiresAt: now
+    }));
+    await insertEvents(events, env.DB);
+
+    const retentionJobs: Array<{ type: "retention" }> = [];
+    const send = vi.fn(async (message: { type: "retention" }) => {
+      retentionJobs.push(message);
+    });
+    const scheduledEnv = testEnv({
+      AUDIT_EXPORT: { send }
+    });
+
+    await runScheduled(scheduledEnv, now);
+
+    const remaining = async () =>
+      (
+        await env.DB.prepare(
+          "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND actor IS NOT NULL"
+        )
+          .bind(tenantId, logId)
+          .first<{ count: number }>()
+      )?.count ?? 0;
+    expect(1_000 - (await remaining())).toBeGreaterThan(200);
+    expect(send).toHaveBeenCalledWith({ type: "retention" });
+
+    let processedJobs = 0;
+    while (processedJobs < retentionJobs.length && processedJobs < 10) {
+      const message = retentionJobs[processedJobs];
+      if (message === undefined) throw new Error("missing queued retention message");
+      const batch = createMessageBatch("audit-export", [
+        {
+          id: `retention-${processedJobs}`,
+          timestamp: new Date(now),
+          attempts: 1,
+          body: message
+        }
+      ]);
+      const context = createExecutionContext();
+      await auditWorker.queue(batch, scheduledEnv, context);
+      expect((await getQueueResult(batch, context)).explicitAcks).toEqual([
+        `retention-${processedJobs}`
+      ]);
+      processedJobs += 1;
+    }
+
+    expect(processedJobs).toBeLessThan(10);
+    expect(await remaining()).toBe(0);
+    expect(retentionJobs.length).toBe(processedJobs);
+  });
+});

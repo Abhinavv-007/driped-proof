@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { verifyAuditBundleFile } from "./audit.js";
 import {
   consistencyProofFromTiles,
   decodeEntry,
@@ -29,6 +30,7 @@ function parse(argv: string[]): ParsedArguments {
     allowPositionals: true,
     options: {
       key: { type: "string", multiple: true },
+      "log-key": { type: "string" },
       cosigner: { type: "string", multiple: true },
       "min-cosigners": { type: "string" },
       base: { type: "string" },
@@ -316,8 +318,17 @@ export async function runCli(argv: string[]): Promise<number> {
         required(list(values.old)[0], "old"),
         keys
       );
+    } else if (command === "audit") {
+      if (positionals.length !== 1)
+        throw new Error("Usage: driped-verify audit <bundle.zip> --log-key <vkey>");
+      await verifyAuditBundleFile(
+        positionals[0] ?? "",
+        required(typeof values["log-key"] === "string" ? values["log-key"] : undefined, "log-key")
+      );
     } else {
-      throw new Error("Expected checkpoint, receipt, consistency, or tile-inclusion command");
+      throw new Error(
+        "Expected checkpoint, receipt, consistency, tile-inclusion, or audit command"
+      );
     }
     return 0;
   } catch (error) {

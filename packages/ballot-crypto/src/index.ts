@@ -39,6 +39,7 @@ export {
 } from "./manifest.js";
 export {
   createTrustee,
+  createTrusteeCommit,
   createTrusteeShares,
   decryptAndVerifyShare,
   verifyTrusteeCommit,
@@ -56,6 +57,7 @@ export {
 export {
   createCredential,
   createCredentials,
+  credentialPublicKey,
   credentialKeys,
   validateCredentialKeys,
   type Credential
@@ -67,6 +69,7 @@ export {
   type EncryptedBackup
 } from "./backup.js";
 export {
+  createBallotWithReveal,
   createBallot,
   verifyBallot,
   verifyRangeProof,
@@ -74,6 +77,8 @@ export {
   ballotTrackerDigest,
   verifyBallotReveal,
   type Ballot,
+  type BallotCreation,
+  type BallotCreationProgress,
   type BallotAnswer,
   type EncryptedChoice,
   type VoteSelection,
@@ -81,6 +86,7 @@ export {
   type BallotReveal
 } from "./ballot.js";
 export {
+  createAggregateAccumulator,
   aggregateLastBallots,
   createPartialDecryption,
   createPartialDecryptionBody,
@@ -90,6 +96,7 @@ export {
   recoverOptionTally,
   verifyResultTotals,
   type Aggregate,
+  type AggregateAccumulator,
   type PartialDecryption,
   type PartialDecryptionBody
 } from "./tally.js";

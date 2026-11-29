@@ -1,0 +1,29 @@
+{
+  "name": "@driped/ballot-api-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "wrangler dev",
+    "pretest": "pnpm --filter @driped/proof build && pnpm --filter @driped/ballot-crypto build && pnpm --filter @driped/proof-core-worker build",
+    "test": "wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml && vitest run --config vitest.cli.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@driped/ballot-crypto": "workspace:*",
+    "@driped/proof": "workspace:*",
+    "@driped/worker-kit": "workspace:*",
+    "@noble/hashes": "^2.0.1",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "@driped/proof-core-worker": "workspace:*",
+    "@types/node": "^22.19.1",
+    "miniflare": "5.20261127.0-beta",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.169.0"
+  }
+}

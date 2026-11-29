@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { Hono } from "hono";
+import { securityTxtResponse } from "@driped/worker-kit";
 import type { WitnessRecord, WitnessStateStore } from "./protocol.js";
 import { handleAddCheckpoint, readBoundedBody, witnessVerifierKey } from "./protocol.js";
 import { withWitnessLock } from "./mutex.js";
@@ -77,6 +78,7 @@ export class WitnessStore extends DurableObject<Env> implements WitnessStateStor
 }
 
 const app = new Hono<{ Bindings: Env }>();
+app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
 app.get("/", (context) =>
   context.text(witnessVerifierKey(context.env.WITNESS_SEED, context.env.WITNESS_NAME))
 );

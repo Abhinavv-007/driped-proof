@@ -13,6 +13,15 @@ const proofCore = (
 ).ProofCore;
 
 describe("proof-core HTTP surface", () => {
+  it("serves security.txt with public security headers", async () => {
+    const response = await SELF.fetch("https://proof.driped.in/.well-known/security.txt");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("strict-transport-security")).toBe(
+      "max-age=63072000; includeSubDomains"
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
   it("serves health checks with security headers", async () => {
     const response = await SELF.fetch("https://proof.driped.in/healthz");
     expect(response.status).toBe(200);

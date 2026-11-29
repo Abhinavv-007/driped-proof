@@ -270,11 +270,16 @@ export class Sequencer extends DurableObject<Env> {
   private async integrateBatch(): Promise<void> {
     const origin = this.metaText("origin");
     if (origin === "") return;
+    const configuredBatchSize = Number(this.env.TEST_MAX_BATCH_ENTRIES);
+    const batchSize =
+      this.env.ENVIRONMENT === "test" &&
+      this.env.TEST_MAX_BATCH_ORIGIN === origin &&
+      Number.isSafeInteger(configuredBatchSize) &&
+      configuredBatchSize > 0
+        ? Math.min(configuredBatchSize, MAX_BATCH_ENTRIES)
+        : MAX_BATCH_ENTRIES;
     const rows = this.ctx.storage.sql
-      .exec<PoolRow>(
-        "SELECT seq, leaf_hash, entry FROM pool ORDER BY seq LIMIT ?",
-        MAX_BATCH_ENTRIES
-      )
+      .exec<PoolRow>("SELECT seq, leaf_hash, entry FROM pool ORDER BY seq LIMIT ?", batchSize)
       .toArray();
     if (rows.length === 0) return;
 

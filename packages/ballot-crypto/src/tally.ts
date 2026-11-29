@@ -26,6 +26,11 @@ export interface Aggregate {
   values: Map<string, Map<string, { A: Element; B: Element }>>;
 }
 
+export interface AggregateAccumulator {
+  add(ballot: Ballot): void;
+  finish(): Aggregate;
+}
+
 export interface PartialDecryption {
   q: string;
   o: string;
@@ -55,22 +60,34 @@ export function aggregateLastBallots(
 ): Aggregate {
   const last = new Map<string, Ballot>();
   for (const ballot of ballots) last.set(ballot.credential, ballot);
+  const accumulator = createAggregateAccumulator(manifest);
+  for (const ballot of last.values()) accumulator.add(ballot);
+  return accumulator.finish();
+}
+
+export function createAggregateAccumulator(manifest: BallotManifest): AggregateAccumulator {
   const values = emptyValues(manifest);
-  for (const ballot of last.values()) {
-    for (const answer of ballot.answers) {
-      const row = values.get(answer.q);
-      if (row === undefined) throw new TypeError("Unknown ballot question");
-      for (const choice of answer.choices) {
-        const previous = row.get(choice.o);
-        if (previous === undefined) throw new TypeError("Unknown ballot option");
-        row.set(choice.o, {
-          A: add(previous.A, decodeElementHex(choice.alpha)),
-          B: add(previous.B, decodeElementHex(choice.beta))
-        });
+  let counted = 0;
+  return {
+    add(ballot) {
+      counted += 1;
+      for (const answer of ballot.answers) {
+        const row = values.get(answer.q);
+        if (row === undefined) throw new TypeError("Unknown ballot question");
+        for (const choice of answer.choices) {
+          const previous = row.get(choice.o);
+          if (previous === undefined) throw new TypeError("Unknown ballot option");
+          row.set(choice.o, {
+            A: add(previous.A, decodeElementHex(choice.alpha)),
+            B: add(previous.B, decodeElementHex(choice.beta))
+          });
+        }
       }
+    },
+    finish() {
+      return { counted, values };
     }
-  }
-  return { counted: last.size, values };
+  };
 }
 
 function cpChallenge(
