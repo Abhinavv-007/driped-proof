@@ -1,0 +1,960 @@
+import { verifyReceipt } from "@driped/proof";
+import {
+  bearerToken,
+  buildSecurityHeaders,
+  hasExactKeys,
+  HttpFailure,
+  integer,
+  isRecord,
+  objectString,
+  readJson,
+  verifyFirebaseToken
+} from "@driped/worker-kit";
+import { Hono } from "hono";
+import type { Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import {
+  createAlert,
+  createApiKey as insertApiKey,
+  createExport,
+  createLog,
+  createTenant,
+  deleteOldRateLimits,
+  deleteMember,
+  dueErasures,
+  expiredEvents,
+  expireEventMetadata,
+  findApiKey,
+  getErasure,
+  getEvent,
+  getExport,
+  getLog,
+  getLogForMember,
+  getMembershipRole,
+  getTenant,
+  listAlerts,
+  listApiKeys,
+  listLogs,
+  listMemberTenants,
+  listMembers,
+  listSourceEvents,
+  logStats,
+  revokeAlert,
+  revokeApiKey,
+  scheduleErasure,
+  searchEvents,
+  setMember,
+  takeRateLimit,
+  destroySubjectDek,
+  heartbeatCandidates,
+  claimHeartbeatGap,
+  clearHeartbeatGap
+} from "./data.js";
+import {
+  auditLogId,
+  auditSlug,
+  createApiKey,
+  createWebhookSecret,
+  encryptAlertSecret,
+  parseApiKey,
+  randomId,
+  subjectHash,
+  webhookUrl
+} from "./crypto.js";
+import { decryptEventPayload, storeCommitEvent, storeHostedEvent, payloadKey } from "./events.js";
+import { buildAuditBundle } from "./export.js";
+import { auditOrigin, consumeQueue, requeuePendingEvents } from "./queue.js";
+import type { AlertRow, ApiKeyRow, Env, LogMode, LogRow, MemberRole } from "./types.js";
+import { parseEventBody, parseLimit, parseTimestamp, type HostedEvent } from "./validation.js";
+
+const app = new Hono<{ Bindings: Env }>();
+const validScopes = new Set(["append", "read", "export", "admin"]);
+type AuditContext = Context<{ Bindings: Env }>;
+
+function currentTime(env: Env): number {
+  if (env.ENVIRONMENT === "test" && env.TEST_NOW !== undefined) {
+    const timestamp = Number(env.TEST_NOW);
+    if (Number.isSafeInteger(timestamp) && timestamp >= 0) return timestamp;
+  }
+  return Date.now();
+}
+
+function allowedOrigins(env: Env): Set<string> {
+  return new Set(
+    (env.ALLOWED_ORIGINS ?? "https://driped.in,https://www.driped.in")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+  );
+}
+
+function appendErrorDetails(context: AuditContext, error: unknown) {
+  if (error instanceof HttpFailure && error.retryAfter !== undefined) {
+    context.header("retry-after", String(error.retryAfter));
+  }
+  if (error instanceof HttpFailure && error.code === "export_too_large") {
+    return context.json(
+      { error: error.code, guidance: "Split the requested date range into smaller exports." },
+      413
+    );
+  }
+  if (error instanceof HttpFailure) {
+    return context.json(
+      {
+        error: error.code,
+        ...(error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter })
+      },
+      error.status as ContentfulStatusCode
+    );
+  }
+  return context.json({ error: "internal_error" }, 500);
+}
+
+app.use("*", async (context, next) => {
+  const policy = buildSecurityHeaders(context.req.raw, allowedOrigins(context.env));
+  policy.headers.forEach((value, name) => context.header(name, value));
+  if (!policy.allowedOrigin) return context.json({ error: "origin_not_allowed" }, 403);
+  await next();
+});
+
+app.onError((error, context) => appendErrorDetails(context, error));
+app.options("*", (context) => context.body(null, 204));
+
+async function enforceRate(
+  env: Env,
+  kind: "key" | "console",
+  subject: string,
+  limit: number,
+  now: number
+): Promise<void> {
+  const result = await takeRateLimit(kind, subject, now, env.DB);
+  if (result.count > limit) throw new HttpFailure(429, "rate_limited", result.retryAfter);
+}
+
+async function apiKeyContext(
+  request: Request,
+  env: Env,
+  requestedLog: string,
+  scope: string
+): Promise<{ key: ApiKeyRow; log: LogRow; keyHash: string }> {
+  const authorization = request.headers.get("authorization");
+  const token = authorization?.startsWith("Bearer ") === true ? authorization.slice(7) : null;
+  if (token === null || token.length === 0 || token.length > 8192) {
+    throw new HttpFailure(401, "unauthorized");
+  }
+  const parsed = parseApiKey(token);
+  if (parsed === null) throw new HttpFailure(401, "unauthorized");
+  const key = await findApiKey(parsed.hash, env.DB);
+  if (key === null) throw new HttpFailure(401, "unauthorized");
+  if (key.logId !== requestedLog) throw new HttpFailure(404, "not_found");
+  const log = await getLog(key.tenantId, key.logId, env.DB);
+  if (log === null) throw new HttpFailure(404, "not_found");
+  if ((log.testMode ? "test" : "live") !== parsed.mode) throw new HttpFailure(401, "unauthorized");
+  if (!key.scopes.includes(scope)) throw new HttpFailure(403, "insufficient_scope");
+  return { key, log, keyHash: parsed.hash };
+}
+
+async function consoleUser(request: Request, env: Env): Promise<string> {
+  const token = bearerToken(request);
+  if (token === null) throw new HttpFailure(401, "unauthorized");
+  const userId = await verifyFirebaseToken(token, env);
+  if (userId === null) throw new HttpFailure(401, "unauthorized");
+  await enforceRate(env, "console", userId, 120, currentTime(env));
+  return userId;
+}
+
+async function tenantRole(
+  tenantId: string,
+  userId: string,
+  allowed: readonly MemberRole[],
+  env: Env
+): Promise<MemberRole> {
+  const tenant = await getTenant(tenantId, env.DB);
+  if (tenant === null) throw new HttpFailure(404, "not_found");
+  const role = await getMembershipRole(tenantId, userId, env.DB);
+  if (role === null) throw new HttpFailure(404, "not_found");
+  if (!allowed.includes(role)) throw new HttpFailure(403, "forbidden");
+  return role;
+}
+
+async function consoleLog(
+  logId: string,
+  userId: string,
+  allowed: readonly MemberRole[],
+  env: Env
+): Promise<{ log: LogRow; role: MemberRole }> {
+  const log = await getLogForMember(logId, userId, env.DB);
+  if (log === null) throw new HttpFailure(404, "not_found");
+  const role = await tenantRole(log.tenantId, userId, allowed, env);
+  return { log, role };
+}
+
+async function recordConsoleAction(
+  env: Env,
+  tenantId: string,
+  userId: string,
+  action: string,
+  resource: string,
+  metadata: Record<string, unknown> = {}
+): Promise<void> {
+  const tenant = await getTenant(tenantId, env.DB);
+  if (tenant === null) throw new HttpFailure(404, "not_found");
+  const log = await getLog(tenantId, `${tenant.slug}-console`, env.DB);
+  if (log === null) throw new HttpFailure(503, "console_log_unavailable");
+  const event: HostedEvent = {
+    actor: userId,
+    action: `console.${action}`,
+    resource,
+    ts: currentTime(env),
+    meta: metadata
+  };
+  await storeHostedEvent(env, log, event, currentTime(env));
+}
+
+async function logForApi(request: Request, env: Env, logId: string, scope: string) {
+  return apiKeyContext(request, env, logId, scope);
+}
+
+async function createExportForLog(
+  env: Env,
+  log: LogRow,
+  from?: number,
+  to?: number
+): Promise<string> {
+  const exportId = randomId();
+  const bytes = await buildAuditBundle(env, log, from, to);
+  const objectKey = `exports/${log.tenantId}/${log.logId}/${exportId}.zip`;
+  await env.EVENTS.put(objectKey, bytes, {
+    httpMetadata: { contentType: "application/zip" }
+  });
+  await createExport(exportId, log.tenantId, log.logId, objectKey, currentTime(env), env.DB);
+  return exportId;
+}
+
+function searchParameters(url: URL) {
+  const from = parseTimestamp(url.searchParams.get("from") ?? undefined);
+  const to = parseTimestamp(url.searchParams.get("to") ?? undefined);
+  if (from !== undefined && to !== undefined && from > to) {
+    throw new HttpFailure(400, "invalid_query");
+  }
+  const cursor = url.searchParams.get("cursor") ?? undefined;
+  const actor = url.searchParams.get("actor") ?? undefined;
+  const action = url.searchParams.get("action") ?? undefined;
+  const resource = url.searchParams.get("resource") ?? undefined;
+  let parsedCursor: { eventTs: number; eventId: string } | undefined;
+  if (cursor !== undefined) {
+    const match = /^(0|[1-9][0-9]*):([0-9a-f-]{36})$/iu.exec(cursor);
+    if (match === null || !integer(Number(match[1]))) throw new HttpFailure(400, "invalid_query");
+    parsedCursor = { eventTs: Number(match[1]), eventId: match[2] ?? "" };
+  }
+  return {
+    ...(actor === undefined ? {} : { actor }),
+    ...(action === undefined ? {} : { action }),
+    ...(resource === undefined ? {} : { resource }),
+    ...(from === undefined ? {} : { from }),
+    ...(to === undefined ? {} : { to }),
+    ...(parsedCursor === undefined ? {} : { cursor: parsedCursor }),
+    limit: parseLimit(url.searchParams.get("limit") ?? undefined, 100, 200)
+  };
+}
+
+async function searchResult(
+  env: Env,
+  log: LogRow,
+  filters: ReturnType<typeof searchParameters>
+): Promise<{ events: Array<Record<string, unknown>>; nextCursor: string | null }> {
+  if (log.mode !== "hosted") throw new HttpFailure(400, "hosted_only");
+  const rows = await searchEvents(log.tenantId, log.logId, filters, env.DB);
+  const hasMore = rows.length > filters.limit;
+  const page = rows.slice(0, filters.limit);
+  const events: Array<Record<string, unknown>> = [];
+  for (const row of page) {
+    const payload = await decryptEventPayload(env, row);
+    events.push(
+      payload === null
+        ? {
+            id: row.eventId,
+            index: row.logIndex,
+            ts: row.eventTs,
+            c: row.commitment,
+            erased: true
+          }
+        : {
+            id: row.eventId,
+            index: row.logIndex,
+            ts: row.eventTs,
+            c: row.commitment,
+            event: payload.event
+          }
+    );
+  }
+  const last = page.at(-1);
+  const nextCursor = hasMore && last !== undefined ? `${last.eventTs}:${last.eventId}` : null;
+  return { events, nextCursor };
+}
+
+function validRetention(value: unknown): value is number {
+  return integer(value, 365) && value <= 3650;
+}
+
+app.get("/healthz", (context) => context.json({ ok: true }));
+
+app.post("/v1/console/tenants", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const body: unknown = await readJson(context.req.raw);
+  if (!isRecord(body) || !hasExactKeys(body, ["name"])) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const name = objectString(body, "name", 200);
+  const tenantId = randomId();
+  const slug = `${auditSlug(name).slice(0, 40)}-${tenantId.replaceAll("-", "").slice(0, 8)}`;
+  const logId = `${slug}-console`;
+  const now = currentTime(context.env);
+  await createTenant(tenantId, slug, name, userId, logId, now, context.env.DB);
+  await recordConsoleAction(context.env, tenantId, userId, "tenant.create", `tenant/${tenantId}`, {
+    slug
+  });
+  return context.json({ tenantId, slug, consoleLogId: logId }, 201);
+});
+
+app.get("/v1/console/tenants", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const tenants = await listMemberTenants(userId, context.env.DB);
+  for (const tenant of tenants) {
+    await recordConsoleAction(context.env, tenant.tenantId, userId, "tenant.list", "tenants");
+  }
+  return context.json({ tenants });
+});
+
+app.get("/v1/console/tenants/:tenantId/logs", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const tenantId = context.req.param("tenantId");
+  await tenantRole(tenantId, userId, ["owner", "admin", "auditor"], context.env);
+  const logs = await listLogs(tenantId, context.env.DB);
+  await recordConsoleAction(context.env, tenantId, userId, "log.list", `tenant/${tenantId}/logs`);
+  return context.json({ logs });
+});
+
+app.post("/v1/console/tenants/:tenantId/logs", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const tenantId = context.req.param("tenantId");
+  await tenantRole(tenantId, userId, ["owner", "admin"], context.env);
+  const body: unknown = await readJson(context.req.raw);
+  if (
+    !isRecord(body) ||
+    (!hasExactKeys(body, ["name", "mode"]) &&
+      !hasExactKeys(body, ["name", "mode", "retentionDays"]) &&
+      !hasExactKeys(body, ["name", "mode", "testMode"]) &&
+      !hasExactKeys(body, ["name", "mode", "retentionDays", "testMode"])) ||
+    typeof body.mode !== "string" ||
+    !["hosted", "commit"].includes(body.mode) ||
+    (body.testMode !== undefined && typeof body.testMode !== "boolean") ||
+    (body.retentionDays !== undefined && !validRetention(body.retentionDays))
+  ) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const name = objectString(body, "name", 200);
+  const tenant = await getTenant(tenantId, context.env.DB);
+  if (tenant === null) throw new HttpFailure(404, "not_found");
+  const logId = auditLogId(tenant.slug);
+  const log: LogRow = {
+    tenantId,
+    logId,
+    name,
+    mode: body.mode as LogMode,
+    retentionDays: (body.retentionDays as number | undefined) ?? 400,
+    testMode: body.testMode === true,
+    createdAt: currentTime(context.env)
+  };
+  await createLog(
+    tenantId,
+    logId,
+    name,
+    log.mode,
+    log.retentionDays,
+    log.createdAt,
+    context.env.DB,
+    log.testMode
+  );
+  await recordConsoleAction(context.env, tenantId, userId, "log.create", `log/${logId}`, {
+    mode: log.mode,
+    retentionDays: log.retentionDays
+  });
+  return context.json({ log }, 201);
+});
+
+app.get("/v1/console/logs/:logId/keys", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin"],
+    context.env
+  );
+  const keys = await listApiKeys(log.tenantId, log.logId, context.env.DB);
+  await recordConsoleAction(context.env, log.tenantId, userId, "key.list", `log/${log.logId}/keys`);
+  return context.json({ keys });
+});
+
+app.get("/v1/console/logs/:logId/stats", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin", "auditor"],
+    context.env
+  );
+  const stats = await logStats(log.tenantId, log.logId, context.env.DB);
+  await recordConsoleAction(context.env, log.tenantId, userId, "stats.read", `log/${log.logId}`);
+  return context.json(stats);
+});
+
+app.post("/v1/console/logs/:logId/keys", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin"],
+    context.env
+  );
+  const body: unknown = await readJson(context.req.raw);
+  if (
+    !isRecord(body) ||
+    !hasExactKeys(body, ["label", "scopes"]) ||
+    !Array.isArray(body.scopes) ||
+    body.scopes.length < 1 ||
+    body.scopes.some((scope) => typeof scope !== "string" || !validScopes.has(scope)) ||
+    new Set(body.scopes).size !== body.scopes.length
+  ) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const label = objectString(body, "label", 100);
+  const mode = log.testMode ? "test" : "live";
+  const generated = createApiKey(mode);
+  const keyId = randomId();
+  await insertApiKey(
+    {
+      keyId,
+      keyHash: generated.keyHash,
+      tenantId: log.tenantId,
+      logId: log.logId,
+      label,
+      scopes: body.scopes as string[],
+      now: currentTime(context.env)
+    },
+    context.env.DB
+  );
+  await recordConsoleAction(
+    context.env,
+    log.tenantId,
+    userId,
+    "key.create",
+    `log/${log.logId}/keys`,
+    {
+      keyId,
+      scopes: body.scopes
+    }
+  );
+  return context.json({ keyId, key: generated.key, scopes: body.scopes }, 201);
+});
+
+app.delete("/v1/console/logs/:logId/keys/:keyId", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin"],
+    context.env
+  );
+  const revoked = await revokeApiKey(
+    log.tenantId,
+    log.logId,
+    context.req.param("keyId"),
+    currentTime(context.env),
+    context.env.DB
+  );
+  if (!revoked) throw new HttpFailure(404, "not_found");
+  await recordConsoleAction(
+    context.env,
+    log.tenantId,
+    userId,
+    "key.revoke",
+    `key/${context.req.param("keyId")}`
+  );
+  return context.body(null, 204);
+});
+
+app.get("/v1/console/tenants/:tenantId/members", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const tenantId = context.req.param("tenantId");
+  await tenantRole(tenantId, userId, ["owner"], context.env);
+  const members = await listMembers(tenantId, context.env.DB);
+  await recordConsoleAction(
+    context.env,
+    tenantId,
+    userId,
+    "member.list",
+    `tenant/${tenantId}/members`
+  );
+  return context.json({ members });
+});
+
+app.put("/v1/console/tenants/:tenantId/members/:memberId", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const tenantId = context.req.param("tenantId");
+  await tenantRole(tenantId, userId, ["owner"], context.env);
+  const body: unknown = await readJson(context.req.raw);
+  if (
+    !isRecord(body) ||
+    !hasExactKeys(body, ["role"]) ||
+    !["owner", "admin", "auditor"].includes(String(body.role))
+  ) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const memberId = context.req.param("memberId");
+  await setMember(
+    tenantId,
+    memberId,
+    body.role as MemberRole,
+    currentTime(context.env),
+    context.env.DB
+  );
+  await recordConsoleAction(context.env, tenantId, userId, "member.set", `member/${memberId}`, {
+    role: body.role
+  });
+  return context.body(null, 204);
+});
+
+app.delete("/v1/console/tenants/:tenantId/members/:memberId", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const tenantId = context.req.param("tenantId");
+  await tenantRole(tenantId, userId, ["owner"], context.env);
+  const memberId = context.req.param("memberId");
+  if (!(await deleteMember(tenantId, memberId, context.env.DB))) {
+    throw new HttpFailure(409, "owner_membership_protected");
+  }
+  await recordConsoleAction(context.env, tenantId, userId, "member.delete", `member/${memberId}`);
+  return context.body(null, 204);
+});
+
+app.get("/v1/console/logs/:logId/alerts", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin"],
+    context.env
+  );
+  const rows = await listAlerts(log.tenantId, log.logId, context.env.DB);
+  const alerts = rows.map(({ encryptedSecret: _secret, ...alert }) => alert);
+  await recordConsoleAction(
+    context.env,
+    log.tenantId,
+    userId,
+    "alert.list",
+    `log/${log.logId}/alerts`
+  );
+  return context.json({ alerts });
+});
+
+app.post("/v1/console/logs/:logId/alerts", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin"],
+    context.env
+  );
+  const body: unknown = await readJson(context.req.raw);
+  if (
+    !isRecord(body) ||
+    !hasExactKeys(body, ["action", "perActor", "count", "windowSeconds", "webhookUrl"]) ||
+    !validText(body.action, 128) ||
+    typeof body.perActor !== "boolean" ||
+    !integer(body.count, 1) ||
+    !integer(body.windowSeconds, 60) ||
+    body.windowSeconds > 86_400 ||
+    typeof body.webhookUrl !== "string" ||
+    webhookUrl(body.webhookUrl) === null
+  ) {
+    throw new HttpFailure(400, "invalid_alert");
+  }
+  const alertId = randomId();
+  const secret = createWebhookSecret(context.env);
+  const encryptedSecret = await encryptAlertSecret(context.env, log.tenantId, alertId, secret);
+  const alert: AlertRow = {
+    alertId,
+    tenantId: log.tenantId,
+    logId: log.logId,
+    action: body.action,
+    perActor: body.perActor,
+    threshold: body.count,
+    windowSeconds: body.windowSeconds,
+    webhookUrl: body.webhookUrl,
+    encryptedSecret,
+    lastFiredWindow: null,
+    createdAt: currentTime(context.env)
+  };
+  await createAlert(alert, context.env.DB);
+  await recordConsoleAction(context.env, log.tenantId, userId, "alert.create", `alert/${alertId}`, {
+    action: alert.action,
+    count: alert.threshold
+  });
+  let binary = "";
+  for (const byte of secret) binary += String.fromCharCode(byte);
+  return context.json({ alertId, secret: btoa(binary) }, 201);
+});
+
+app.delete("/v1/console/logs/:logId/alerts/:alertId", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin"],
+    context.env
+  );
+  if (
+    !(await revokeAlert(
+      log.tenantId,
+      log.logId,
+      context.req.param("alertId"),
+      currentTime(context.env),
+      context.env.DB
+    ))
+  ) {
+    throw new HttpFailure(404, "not_found");
+  }
+  await recordConsoleAction(
+    context.env,
+    log.tenantId,
+    userId,
+    "alert.revoke",
+    `alert/${context.req.param("alertId")}`
+  );
+  return context.body(null, 204);
+});
+
+app.get("/v1/console/logs/:logId/events", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin", "auditor"],
+    context.env
+  );
+  const result = await searchResult(context.env, log, searchParameters(new URL(context.req.url)));
+  await recordConsoleAction(context.env, log.tenantId, userId, "events.search", `log/${log.logId}`);
+  return context.json(result);
+});
+
+app.post("/v1/console/logs/:logId/exports", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin", "auditor"],
+    context.env
+  );
+  const body: unknown = await readJson(context.req.raw);
+  if (!isRecord(body) || Object.keys(body).some((key) => !["from", "to"].includes(key))) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const from = body.from === undefined ? undefined : body.from;
+  const to = body.to === undefined ? undefined : body.to;
+  if (
+    (from !== undefined && !integer(from)) ||
+    (to !== undefined && !integer(to)) ||
+    (from !== undefined && to !== undefined && from > to)
+  ) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const exportId = await createExportForLog(
+    context.env,
+    log,
+    from as number | undefined,
+    to as number | undefined
+  );
+  await recordConsoleAction(
+    context.env,
+    log.tenantId,
+    userId,
+    "export.create",
+    `export/${exportId}`
+  );
+  return context.json({ exportId }, 202);
+});
+
+app.get("/v1/console/logs/:logId/exports/:exportId", async (context) => {
+  const userId = await consoleUser(context.req.raw, context.env);
+  const { log } = await consoleLog(
+    context.req.param("logId"),
+    userId,
+    ["owner", "admin", "auditor"],
+    context.env
+  );
+  const exported = await getExport(
+    log.tenantId,
+    log.logId,
+    context.req.param("exportId"),
+    context.env.DB
+  );
+  if (exported === null) throw new HttpFailure(404, "not_found");
+  const object = await context.env.EVENTS.get(exported.objectKey);
+  if (object === null) throw new HttpFailure(404, "not_found");
+  await recordConsoleAction(
+    context.env,
+    log.tenantId,
+    userId,
+    "export.download",
+    `export/${exported.exportId}`
+  );
+  return new Response(object.body, {
+    headers: {
+      "content-type": "application/zip",
+      "content-disposition": `attachment; filename="${exported.exportId}.zip"`
+    }
+  });
+});
+
+app.get("/v1/logs/:logId/key", async (context) => {
+  const { log } = await logForApi(context.req.raw, context.env, context.req.param("logId"), "read");
+  return context.json({
+    origin: auditOrigin(log.logId),
+    key: await context.env.PROOF.verifierKey(auditOrigin(log.logId))
+  });
+});
+
+app.post("/v1/logs/:logId/events", async (context) => {
+  const { log, keyHash } = await logForApi(
+    context.req.raw,
+    context.env,
+    context.req.param("logId"),
+    "append"
+  );
+  await enforceRate(context.env, "key", keyHash, 600, currentTime(context.env));
+  const body: unknown = await readJson(context.req.raw, 1_048_576);
+  const events = parseEventBody(body, log.mode);
+  const ids: string[] = [];
+  for (const event of events) {
+    ids.push(
+      log.mode === "hosted"
+        ? await storeHostedEvent(context.env, log, event as HostedEvent, currentTime(context.env))
+        : await storeCommitEvent(context.env, log, event as never, currentTime(context.env))
+    );
+  }
+  return context.json({ ids }, 202);
+});
+
+app.get("/v1/logs/:logId/events/:eventId/receipt", async (context) => {
+  const { log } = await logForApi(context.req.raw, context.env, context.req.param("logId"), "read");
+  const row = await getEvent(log.tenantId, log.logId, context.req.param("eventId"), context.env.DB);
+  if (row === null) throw new HttpFailure(404, "not_found");
+  if (row.status !== "integrated" || row.logIndex === null) {
+    return context.json({ pending: true }, 202);
+  }
+  const origin = auditOrigin(log.logId);
+  const receipt = await context.env.PROOF.receipt(origin, row.logIndex);
+  const verified = verifyReceipt(receipt, [await context.env.PROOF.verifierKey(origin)], {
+    expectedOrigin: origin,
+    expectedCommitment: row.commitment
+  });
+  if (!verified.ok) throw new HttpFailure(503, "proof_unavailable");
+  return context.json(receipt);
+});
+
+app.get("/v1/logs/:logId/events", async (context) => {
+  const { log } = await logForApi(context.req.raw, context.env, context.req.param("logId"), "read");
+  const result = await searchResult(context.env, log, searchParameters(new URL(context.req.url)));
+  return context.json(result);
+});
+
+app.get("/v1/logs/:logId/sources", async (context) => {
+  const { log } = await logForApi(context.req.raw, context.env, context.req.param("logId"), "read");
+  const rows = await listSourceEvents(log.tenantId, log.logId, context.env.DB);
+  const grouped = new Map<string, typeof rows>();
+  for (const row of rows) {
+    if (row.source === null) continue;
+    const values = grouped.get(row.source) ?? [];
+    values.push(row);
+    grouped.set(row.source, values);
+  }
+  const now = currentTime(context.env);
+  const sources = [...grouped.entries()].map(([source, values]) => {
+    const sequences = [
+      ...new Set(values.flatMap((value) => (value.seq === null ? [] : [value.seq])))
+    ].sort((left, right) => left - right);
+    const gaps: Array<[number, number]> = [];
+    for (let index = 1; index < sequences.length; index += 1) {
+      const previous = sequences[index - 1] ?? 0;
+      const current = sequences[index] ?? previous + 1;
+      if (current > previous + 1) gaps.push([previous + 1, current - 1]);
+    }
+    const heartbeats = values.filter((value) => value.action === "audit.heartbeat");
+    const lastHeartbeat = heartbeats.reduce<number | null>(
+      (latest, row) => (latest === null || row.eventTs > latest ? row.eventTs : latest),
+      null
+    );
+    return {
+      source,
+      lastSeq: sequences.at(-1) ?? null,
+      gaps,
+      lastHeartbeat,
+      silent: lastHeartbeat === null || now - lastHeartbeat > 900_000
+    };
+  });
+  return context.json({ sources });
+});
+
+app.post("/v1/logs/:logId/exports", async (context) => {
+  const { log } = await logForApi(
+    context.req.raw,
+    context.env,
+    context.req.param("logId"),
+    "export"
+  );
+  const body: unknown = await readJson(context.req.raw);
+  if (!isRecord(body) || Object.keys(body).some((key) => !["from", "to"].includes(key))) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const from = body.from === undefined ? undefined : body.from;
+  const to = body.to === undefined ? undefined : body.to;
+  if (
+    (from !== undefined && !integer(from)) ||
+    (to !== undefined && !integer(to)) ||
+    (from !== undefined && to !== undefined && from > to)
+  ) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const exportId = await createExportForLog(
+    context.env,
+    log,
+    from as number | undefined,
+    to as number | undefined
+  );
+  return context.json({ exportId }, 202);
+});
+
+app.get("/v1/logs/:logId/exports/:exportId", async (context) => {
+  const { log } = await logForApi(
+    context.req.raw,
+    context.env,
+    context.req.param("logId"),
+    "export"
+  );
+  const exported = await getExport(
+    log.tenantId,
+    log.logId,
+    context.req.param("exportId"),
+    context.env.DB
+  );
+  if (exported === null) throw new HttpFailure(404, "not_found");
+  const object = await context.env.EVENTS.get(exported.objectKey);
+  if (object === null) throw new HttpFailure(404, "not_found");
+  return new Response(object.body, {
+    headers: {
+      "content-type": "application/zip",
+      "content-disposition": `attachment; filename="${exported.exportId}.zip"`
+    }
+  });
+});
+
+app.post("/v1/logs/:logId/subjects/:subject/erase", async (context) => {
+  const { key, log } = await logForApi(
+    context.req.raw,
+    context.env,
+    context.req.param("logId"),
+    "admin"
+  );
+  if (!key.scopes.includes("admin")) throw new HttpFailure(403, "insufficient_scope");
+  if (log.mode !== "hosted") throw new HttpFailure(400, "hosted_only");
+  const body: unknown = await readJson(context.req.raw);
+  if (!isRecord(body) || !hasExactKeys(body, ["reason"]) || !validText(body.reason, 256)) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const digest = await subjectHash(context.env, log.tenantId, context.req.param("subject"));
+  const scheduledAt = await scheduleErasure(
+    log.tenantId,
+    log.logId,
+    digest,
+    currentTime(context.env),
+    log.retentionDays,
+    body.reason,
+    context.env.DB
+  );
+  return context.json({ subjectHash: digest, scheduledAt, state: "scheduled" }, 202);
+});
+
+app.get("/v1/logs/:logId/subjects/:subject/erase", async (context) => {
+  const { log } = await logForApi(
+    context.req.raw,
+    context.env,
+    context.req.param("logId"),
+    "admin"
+  );
+  const digest = await subjectHash(context.env, log.tenantId, context.req.param("subject"));
+  const status = await getErasure(log.tenantId, log.logId, digest, context.env.DB);
+  if (status === null) throw new HttpFailure(404, "not_found");
+  return context.json(status);
+});
+
+app.notFound((context) => context.json({ error: "not_found" }, 404));
+
+function validText(value: unknown, maximum: number): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= maximum;
+}
+
+export async function runScheduled(env: Env, now = Date.now()): Promise<void> {
+  await requeuePendingEvents(env, now);
+  const expired = await expiredEvents(now, 500, env.DB);
+  for (const row of expired) {
+    await env.EVENTS.delete(payloadKey(row.tenantId, row.logId, row.eventId));
+    await expireEventMetadata(row.tenantId, row.logId, row.eventId, env.DB);
+  }
+  const erasures = await dueErasures(now, 500, env.DB);
+  for (const erasure of erasures) {
+    await destroySubjectDek(erasure.tenantId, erasure.logId, erasure.subjectHash, now, env.DB);
+  }
+  for (const candidate of await heartbeatCandidates(env.DB)) {
+    const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;
+    if (now - baseline <= 900_000) {
+      await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, env.DB);
+      continue;
+    }
+    if (
+      await claimHeartbeatGap(
+        candidate.tenantId,
+        candidate.logId,
+        candidate.source,
+        baseline,
+        now,
+        env.DB
+      )
+    ) {
+      try {
+        await recordConsoleAction(
+          env,
+          candidate.tenantId,
+          "audit-system",
+          "source.heartbeat_gap",
+          `log/${candidate.logId}/source/${candidate.source}`,
+          { lastHeartbeat: candidate.lastHeartbeat, baseline }
+        );
+      } catch (error) {
+        await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, env.DB);
+        throw error;
+      }
+    }
+  }
+  await deleteOldRateLimits(now, env.DB);
+}
+
+export default {
+  fetch: app.fetch,
+  queue: consumeQueue,
+  scheduled: (controller: ScheduledController, env: Env, ctx: ExecutionContext) => {
+    ctx.waitUntil(runScheduled(env));
+    void controller;
+  }
+};
+
+export { app };

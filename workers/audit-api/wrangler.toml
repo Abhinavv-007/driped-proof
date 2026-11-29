@@ -1,0 +1,43 @@
+name = "driped-audit-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+account_id = "00000000000000000000000000000000"
+
+[vars]
+FIREBASE_PROJECT_ID = "replace-with-firebase-project-id"
+ALLOWED_ORIGINS = "https://driped.in,https://www.driped.in"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "driped-audit"
+database_id = "00000000-0000-0000-0000-000000000002"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "EVENTS"
+bucket_name = "driped-audit-events-replace-me"
+preview_bucket_name = "driped-audit-events-preview-replace-me"
+
+[[services]]
+binding = "PROOF"
+service = "driped-proof-core"
+entrypoint = "ProofCore"
+
+[[queues.producers]]
+binding = "INGEST"
+queue = "audit-ingest"
+
+[[queues.consumers]]
+queue = "audit-ingest"
+max_batch_size = 100
+max_batch_timeout = 2
+dead_letter_queue = "audit-ingest-dlq"
+
+[[queues.consumers]]
+queue = "audit-ingest-dlq"
+max_batch_size = 100
+max_batch_timeout = 2
+
+[triggers]
+crons = ["*/5 * * * *"]

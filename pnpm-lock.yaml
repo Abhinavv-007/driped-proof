@@ -99,6 +99,22 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@6.4.6(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0))
 
+  packages/audit-sdk:
+    dependencies:
+      "@driped/proof":
+        specifier: workspace:*
+        version: link:../proof
+      "@noble/hashes":
+        specifier: ^2.0.1
+        version: 2.4.0
+    devDependencies:
+      "@types/node":
+        specifier: ^22.19.1
+        version: 22.20.7
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0))
+
   packages/ballot-crypto:
     dependencies:
       "@driped/proof":
@@ -144,6 +160,51 @@ importers:
       "@driped/proof":
         specifier: workspace:*
         version: link:../proof
+      "@noble/hashes":
+        specifier: ^2.0.1
+        version: 2.4.0
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.3
+
+  packages/worker-kit: {}
+
+  workers/audit-api:
+    dependencies:
+      "@driped/proof":
+        specifier: workspace:*
+        version: link:../../packages/proof
+      "@driped/worker-kit":
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
+      "@noble/hashes":
+        specifier: ^2.0.1
+        version: 2.4.0
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.3
+      hono:
+        specifier: ^4.13.23
+        version: 4.13.23
+    devDependencies:
+      "@cloudflare/vitest-pool-workers":
+        specifier: 0.23.0
+        version: 0.23.0(@cloudflare/workers-types@5.20261128.1)(@vitest/runner@4.1.12)(@vitest/snapshot@4.1.12)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)))
+      "@cloudflare/workers-types":
+        specifier: ^5.20261128.1
+        version: 5.20261128.1
+      "@types/node":
+        specifier: ^22.19.1
+        version: 22.20.7
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0))
+      wrangler:
+        specifier: ^4.169.0
+        version: 4.169.0(@cloudflare/workers-types@5.20261128.1)(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)))
 
   workers/ballot-api:
     dependencies:
@@ -215,6 +276,9 @@ importers:
       "@driped/rights":
         specifier: workspace:*
         version: link:../../packages/rights
+      "@driped/worker-kit":
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
       hono:
         specifier: ^4.13.23
         version: 4.13.23
