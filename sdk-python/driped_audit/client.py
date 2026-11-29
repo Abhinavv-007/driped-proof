@@ -65,6 +65,32 @@ def _valid_string(value: Any, maximum: int) -> bool:
     )
 
 
+def _contains_unsafe_integer(value: Any) -> bool:
+    pending = [value]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if isinstance(current, bool):
+            continue
+        if isinstance(current, int):
+            if not -MAX_SAFE_INTEGER <= current <= MAX_SAFE_INTEGER:
+                return True
+        elif isinstance(current, dict):
+            identity = id(current)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            pending.extend(current.keys())
+            pending.extend(current.values())
+        elif isinstance(current, (list, tuple)):
+            identity = id(current)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            pending.extend(current)
+    return False
+
+
 def _validate_event(event: Any) -> None:
     if not isinstance(event, dict) or set(event) - EVENT_KEYS:
         raise ValueError("Invalid Audit event")
@@ -195,7 +221,15 @@ class AuditClient:
                 normalized["source"] = self._source
                 normalized["seq"] = next_sequence
             try:
-                normalized = json.loads(jcs(copy.deepcopy(normalized), allow_floats=True))
+                normalized = copy.deepcopy(normalized)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError("Invalid Audit event") from error
+            if "meta" in normalized and _contains_unsafe_integer(normalized["meta"]):
+                raise ValueError(
+                    "integer exceeds the JSON safe range; send large identifiers as strings"
+                )
+            try:
+                normalized = json.loads(jcs(normalized, allow_floats=True))
                 _validate_event(normalized)
             except (TypeError, ValueError, OverflowError) as error:
                 raise ValueError("Invalid Audit event") from error

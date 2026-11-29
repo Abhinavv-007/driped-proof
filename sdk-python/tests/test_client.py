@@ -154,6 +154,74 @@ def test_log_rejects_invalid_events_immediately_and_keeps_buffer_usable():
             client.close()
 
 
+def test_log_rejects_unsafe_metadata_integers_and_delivers_safe_events():
+    for mode in ("hosted", "commit"):
+        sent: list[dict] = []
+        notices: list[dict] = []
+
+        class Response:
+            status = 202
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def read(self):
+                return b"{}"
+
+        def opener(request, **_kwargs):
+            sent.append(json.loads(request.data))
+            return Response()
+
+        client = AuditClient(
+            api_key=_api_key(),
+            log="test-log-1234",
+            mode=mode,
+            on_commit=notices.append,
+            opener=opener,
+        )
+        base_event = {
+            "actor": "app",
+            "action": "read",
+            "resource": "/items",
+            "ts": 1,
+        }
+        try:
+            try:
+                client.log({
+                    **base_event,
+                    "meta": {"nested": [{"identifier": 2**53}]},
+                })
+            except ValueError as error:
+                assert str(error) == (
+                    "integer exceeds the JSON safe range; send large identifiers as strings"
+                )
+            else:
+                raise AssertionError("expected unsafe metadata integer to be rejected")
+
+            handle = client.log({
+                **base_event,
+                "meta": {"nested": [{"identifier": 2**53 - 1}]},
+            })
+            client.flush()
+            assert len(sent) == 1
+            if mode == "hosted":
+                assert sent[0]["events"][0]["meta"]["nested"][0]["identifier"] == 2**53 - 1
+            else:
+                assert len(notices) == 1
+                assert (
+                    notices[0]["event"]["meta"]["nested"][0]["identifier"]
+                    == 2**53 - 1
+                )
+                assert sent[0]["events"][0]["c"] == notices[0]["c"]
+            assert sent[0]["events"][0]["id"] == handle.id
+        finally:
+            client.close()
+
+
 def test_oversized_metadata_is_rejected_without_blocking_later_events():
     seen: list[dict] = []
     errors: list[Exception] = []
@@ -384,7 +452,7 @@ def test_commit_mode_calls_on_commit_and_full_buffer_raises():
     assert first.id == notices[0]["id"]
 
 
-def test_commit_mode_round_trips_large_metadata_in_jcs():
+def test_commit_mode_round_trips_metadata_in_jcs():
     notices: list[dict] = []
     sent: list[dict] = []
 
@@ -419,8 +487,8 @@ def test_commit_mode_round_trips_large_metadata_in_jcs():
             "resource": "/items",
             "ts": 1000,
             "meta": {
-                "wide": 100000000000000000000,
-                "rounded": 12345678901234567890,
+                "wide": 2**53 - 1,
+                "rounded": 1234567890123456,
             },
         })
         client.flush()
