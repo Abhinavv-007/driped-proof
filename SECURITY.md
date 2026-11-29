@@ -17,7 +17,7 @@ production services, access or alter user data, or perform destructive testing.
 
 ## Reporting a vulnerability
 
-Please email **security@driped.in** with a description, reproduction steps, and
+Please email **abhnv@abhnv.in** with a description, reproduction steps, and
 the potential impact. Do not open a public issue for an unpatched vulnerability.
 We will acknowledge a report within five business days, triage it within ten
 business days, and target a fix within 90 days. We will coordinate disclosure
