@@ -58,7 +58,8 @@ import {
   markExportFailed,
   oldExports,
   pendingExpiredExports,
-  markExportCleanupComplete
+  markExportCleanupComplete,
+  expireHostedExportsForEvent
 } from "./data.js";
 import {
   auditLogId,
@@ -1016,6 +1017,9 @@ export async function runScheduled(env: Env, now = Date.now()): Promise<void> {
   const expired = await expiredEvents(now, 500, env.DB);
   for (const row of expired) {
     await env.EVENTS.delete(payloadKey(row.tenantId, row.logId, row.eventId));
+    if (row.mode === "hosted") {
+      await expireHostedExportsForEvent(row.tenantId, row.logId, row.eventTs, env.DB);
+    }
     await expireEventMetadata(row.tenantId, row.logId, row.eventId, env.DB);
   }
   const erasures = await dueErasures(now, 500, env.DB);

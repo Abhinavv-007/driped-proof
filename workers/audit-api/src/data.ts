@@ -1353,17 +1353,27 @@ export async function expiredEvents(
   now: number,
   limit: number,
   db: D1Database
-): Promise<Array<{ tenantId: string; logId: string; eventId: string }>> {
+): Promise<
+  Array<{ tenantId: string; logId: string; eventId: string; mode: LogMode; eventTs: number }>
+> {
   const rows = await db
     .prepare(
-      "SELECT tenant_id, log_id, event_id FROM audit_events WHERE expires_at <= ? AND (actor IS NOT NULL OR action IS NOT NULL OR resource IS NOT NULL OR source IS NOT NULL OR seq IS NOT NULL OR subject_hash IS NOT NULL) ORDER BY expires_at LIMIT ?"
+      "SELECT tenant_id, log_id, event_id, mode, event_ts FROM audit_events WHERE expires_at <= ? AND (actor IS NOT NULL OR action IS NOT NULL OR resource IS NOT NULL OR source IS NOT NULL OR seq IS NOT NULL OR subject_hash IS NOT NULL) ORDER BY expires_at LIMIT ?"
     )
     .bind(now, limit)
-    .all<{ tenant_id: string; log_id: string; event_id: string }>();
+    .all<{
+      tenant_id: string;
+      log_id: string;
+      event_id: string;
+      mode: LogMode;
+      event_ts: number;
+    }>();
   return (rows.results ?? []).map((row) => ({
     tenantId: row.tenant_id,
     logId: row.log_id,
-    eventId: row.event_id
+    eventId: row.event_id,
+    mode: row.mode,
+    eventTs: row.event_ts
   }));
 }
 
@@ -1378,6 +1388,20 @@ export async function expireEventMetadata(
       "UPDATE audit_events SET actor = NULL, action = NULL, resource = NULL, source = NULL, seq = NULL, subject_hash = NULL WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
     )
     .bind(tenantId, logId, eventId)
+    .run();
+}
+
+export async function expireHostedExportsForEvent(
+  tenantId: string,
+  logId: string,
+  eventTs: number,
+  db: D1Database
+): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE audit_exports SET state = 'expired', cursor = 'cleanup' WHERE tenant_id = ? AND log_id = ? AND state IN ('building', 'ready') AND (from_ts IS NULL OR from_ts <= ?) AND (to_ts IS NULL OR to_ts >= ?)"
+    )
+    .bind(tenantId, logId, eventTs, eventTs)
     .run();
 }
 

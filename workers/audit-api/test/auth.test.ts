@@ -9,6 +9,7 @@ import {
   createTenant,
   createExport,
   findApiKey,
+  insertEvent,
   insertEvents,
   markExportFailed,
   markExportReady,
@@ -16,6 +17,7 @@ import {
   setMember
 } from "../src/data.js";
 import { app, runScheduled } from "../src/index.js";
+import { payloadKey } from "../src/events.js";
 import type { Env, ProofCoreClient } from "../src/types.js";
 
 const now = 1_700_000_000_000;
@@ -392,6 +394,82 @@ describe("Audit API key tenancy and scopes", () => {
     expect(await response.json()).toEqual({ state: "expired" });
     expect(await env.EVENTS.get(objectKey)).toBeNull();
     expect(await env.EVENTS.get(partKey)).toBeNull();
+  });
+
+  it("expires ready hosted exports whose range includes a retention-expired event", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const eventId = crypto.randomUUID();
+    const eventTs = now - 10;
+    const exportId = crypto.randomUUID();
+    const unrelatedExportId = crypto.randomUUID();
+    const objectKey = `exports/${tenantId}/audit-log-1234/${exportId}.zip`;
+    const unrelatedObjectKey = `exports/${tenantId}/audit-log-1234/${unrelatedExportId}.zip`;
+    await insertEvent(
+      {
+        tenantId,
+        logId: "audit-log-1234",
+        eventId,
+        mode: "hosted",
+        commitment: "a".repeat(64),
+        eventTs,
+        actor: "service",
+        action: "record.read",
+        resource: "/records/1",
+        source: null,
+        seq: null,
+        subjectHash: null,
+        dekGeneration: 0,
+        status: "integrated",
+        logIndex: 0,
+        createdAt: eventTs,
+        expiresAt: now
+      },
+      env.DB
+    );
+    await env.EVENTS.put(payloadKey(tenantId, "audit-log-1234", eventId), new Uint8Array([1]));
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      eventTs,
+      eventTs,
+      null,
+      now - 1,
+      env.DB
+    );
+    await createExport(
+      unrelatedExportId,
+      tenantId,
+      "audit-log-1234",
+      eventTs + 1,
+      eventTs + 100,
+      null,
+      now - 1,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await markExportReady(unrelatedExportId, unrelatedObjectKey, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([2]));
+    await env.EVENTS.put(unrelatedObjectKey, new Uint8Array([3]));
+
+    await runScheduled(requestEnv(), now);
+
+    const expired = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(expired.status).toBe(410);
+    expect(await expired.json()).toEqual({ state: "expired" });
+    expect(await env.EVENTS.get(objectKey)).toBeNull();
+
+    const unrelated = await app.request(
+      `/v1/logs/audit-log-1234/exports/${unrelatedExportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(unrelated.status).toBe(200);
+    expect(await env.EVENTS.get(unrelatedObjectKey)).not.toBeNull();
   });
 
   it("creates a bounded background export and enqueues its worker job", async () => {
