@@ -328,4 +328,32 @@ describe("proof-core RPC and durable storage", () => {
     expect(body).not.toHaveProperty("CF_ANALYTICS_TOKEN");
     expect(body).not.toHaveProperty("CF_ACCOUNT_ID");
   });
+
+  it("blocks receipt, consistency, and sync append RPCs when reads are frozen", async () => {
+    const logOrigin = "proof.driped.in/ballot/read-quota-test";
+    await proofCore.append(logOrigin, [makeEntry(0)]);
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    const before = await registry.getOrigin(logOrigin);
+    await registry.setR2Budget({
+      writesFrozen: false,
+      readsFrozen: true,
+      reasons: ["class_b_limit"],
+      storageBytes: 0,
+      classA: 0,
+      classB: 9_000_000,
+      checkedAt: Date.now()
+    });
+
+    const receiptError = await proofCore.receipt(logOrigin, 0).catch((error: unknown) => error);
+    expect(receiptError).toHaveProperty("message", "read_quota_reached");
+    const consistencyError = await proofCore
+      .consistency(logOrigin, 0n)
+      .catch((error: unknown) => error);
+    expect(consistencyError).toHaveProperty("message", "read_quota_reached");
+    const appendError = await proofCore
+      .append(logOrigin, [makeEntry(1)])
+      .catch((error: unknown) => error);
+    expect(appendError).toHaveProperty("message", "read_quota_reached");
+    expect((await registry.getOrigin(logOrigin))?.size).toBe(before?.size);
+  });
 });

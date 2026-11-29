@@ -281,7 +281,9 @@ export class ProofCore extends WorkerEntrypoint<Env> {
 
   async append(origin: string, entries: Uint8Array[]): Promise<Receipt[]> {
     this.validateAppend(origin, entries);
-    if ((await budget(this.env)).writesFrozen) throw new Error("storage_quota_reached");
+    const currentBudget = await budget(this.env);
+    if (currentBudget.writesFrozen) throw new Error("storage_quota_reached");
+    if (currentBudget.readsFrozen) throw new Error("read_quota_reached");
     const indices = await sequencerStub(this.env, origin).enqueue(origin, entries);
     return Promise.all(indices.map((index) => this.receipt(origin, Number(index))));
   }
@@ -312,6 +314,7 @@ export class ProofCore extends WorkerEntrypoint<Env> {
   }
 
   async receipt(origin: string, index: number): Promise<Receipt> {
+    if ((await budget(this.env)).readsFrozen) throw new Error("read_quota_reached");
     const prefix = originPath(origin);
     if (!Number.isSafeInteger(index) || index < 0) throw new Error("Invalid receipt index");
     const checkpoint = await latestCheckpoint(this.env, origin);
@@ -347,6 +350,7 @@ export class ProofCore extends WorkerEntrypoint<Env> {
     origin: string,
     oldSize: bigint
   ): Promise<{ checkpoint: string; proof: string[] }> {
+    if ((await budget(this.env)).readsFrozen) throw new Error("read_quota_reached");
     const prefix = originPath(origin);
     if (oldSize < 0n) throw new Error("Invalid old tree size");
     const checkpoint = await latestCheckpoint(this.env, origin);
