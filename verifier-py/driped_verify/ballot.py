@@ -337,7 +337,7 @@ class _VerifierKey:
 
 
 def _parse_vkey(value: str, expected_type: int | None = None) -> _VerifierKey:
-    parts = value.split("+")
+    parts = value.split("+", 2)
     if len(parts) != 3 or not parts[0] or not re.fullmatch(r"[0-9a-f]{8}", parts[1]):
         raise ValueError("invalid verifier key")
     name, key_id_text, encoded = parts

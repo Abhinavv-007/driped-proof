@@ -899,10 +899,7 @@ export class ElectionRoom extends DurableObject<Env> {
       );
   }
 
-  private withTransition<T>(
-    operation: () => Promise<T>,
-    reconcilePending = true
-  ): Promise<T> {
+  private withTransition<T>(operation: () => Promise<T>, reconcilePending = true): Promise<T> {
     const run = async (): Promise<T> => {
       if (reconcilePending) await this.reconcilePending();
       return operation();
@@ -1164,12 +1161,7 @@ export class ElectionRoom extends DurableObject<Env> {
         });
         continue;
       }
-      await this.publishPending(
-        this.origin(),
-        row,
-        false,
-        options.throwBeforePublish === true
-      );
+      await this.publishPending(this.origin(), row, false, options.throwBeforePublish === true);
     }
   }
 
@@ -1202,9 +1194,7 @@ export class ElectionRoom extends DurableObject<Env> {
   private hasPendingNonClose(): boolean {
     return (
       (this.ctx.storage.sql
-        .exec<CountRow>(
-          "SELECT COUNT(*) AS count FROM pending WHERE kind <> 'ballot.close'"
-        )
+        .exec<CountRow>("SELECT COUNT(*) AS count FROM pending WHERE kind <> 'ballot.close'")
         .toArray()[0]?.count ?? 0) > 0
     );
   }

@@ -49,9 +49,7 @@ function setCorsHeaders(context: AppContext, origin: string): void {
 }
 
 function testProofFault(context: AppContext, fault: string): boolean {
-  return (
-    context.env.ENVIRONMENT === "test" && context.req.header("x-test-proof-fault") === fault
-  );
+  return context.env.ENVIRONMENT === "test" && context.req.header("x-test-proof-fault") === fault;
 }
 
 function apiError(context: AppContext, status: number, code: string): Response {
@@ -192,10 +190,7 @@ app.all("/v1/elections", async (context) => {
 app.all("/v1/elections/:id", async (context) => {
   if (context.req.method !== "GET") return methodNotAllowed(context, "GET, OPTIONS");
   const room = context.env.ROOMS.get(context.env.ROOMS.idFromName(context.req.param("id")));
-  return roomResponse(
-    context,
-    await room.election(testProofFault(context, "before-publish"))
-  );
+  return roomResponse(context, await room.election(testProofFault(context, "before-publish")));
 });
 
 app.all("/v1/elections/:id/board", async (context) => {

@@ -173,7 +173,7 @@ async function verifyBundleInPython(
       { cwd: verifierRoot, encoding: "utf8" }
     );
     if (result.error !== undefined) throw result.error;
-    expect(result.status).toBe(0);
+    expect(result.status, result.stderr || result.stdout).toBe(0);
     const output = JSON.parse(result.stdout) as {
       ok: boolean;
       errors: string[];
@@ -270,11 +270,7 @@ async function finishElectionAndVerify(
     if (partial === undefined || trusteeToken === undefined) {
       throw new Error("Missing trustee partial or token");
     }
-    const response = await post(
-      `/v1/elections/${id}/partial-decrypt`,
-      partial,
-      trusteeToken
-    );
+    const response = await post(`/v1/elections/${id}/partial-decrypt`, partial, trusteeToken);
     expect(response.response.status).toBe(200);
   }
   const summary = await request<{ verifierKey: string }>(`/v1/elections/${id}`);
