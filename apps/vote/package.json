@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build:e2e-workers": "pnpm --filter @driped/proof-core-worker... build && pnpm --filter @driped/proof-core-worker exec wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml && pnpm --filter @driped/ballot-api-worker... build && pnpm --filter @driped/ballot-api-worker exec wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml",
-    "build:e2e": "VITE_BALLOT_API=http://127.0.0.1:8787 VITE_PUBLIC_BASE=http://127.0.0.1:4173 vite build && VITE_BALLOT_API=http://127.0.0.1:8787 node scripts/finalize-pages-headers.mjs",
+    "build:e2e": "VITE_BALLOT_API=http://127.0.0.1:${PLAYWRIGHT_API_PORT:-8787} VITE_PUBLIC_BASE=http://127.0.0.1:${PLAYWRIGHT_PREVIEW_PORT:-4173} vite build && VITE_BALLOT_API=http://127.0.0.1:${PLAYWRIGHT_API_PORT:-8787} node scripts/finalize-pages-headers.mjs",
     "test:e2e": "pnpm build:e2e-workers && pnpm build:e2e && playwright test",
     "start:e2e-services": "node scripts/e2e-services.mjs"
   },

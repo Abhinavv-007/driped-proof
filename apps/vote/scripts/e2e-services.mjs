@@ -7,6 +7,8 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = resolve(appRoot, "../..");
+const apiPort = Number(process.env.PLAYWRIGHT_API_PORT ?? 8787);
+const previewPort = Number(process.env.PLAYWRIGHT_PREVIEW_PORT ?? 4173);
 const miniflare = new Miniflare(
   convertV4MiniflareOptions({
     rootPath: repoRoot,
@@ -17,7 +19,7 @@ const miniflare = new Miniflare(
         modules: true,
         compatibilityDate: "2026-11-01",
         bindings: {
-          ALLOWED_ORIGINS: "http://127.0.0.1:4173",
+          ALLOWED_ORIGINS: `http://127.0.0.1:${previewPort}`,
           PUBLIC_BASE: "https://vote.driped.in",
           ENVIRONMENT: "test",
           TEST_PAGE_SIZE: "4"
@@ -89,9 +91,9 @@ const server = createServer((incoming, outgoing) => {
 
 await new Promise((resolveListen, reject) => {
   server.once("error", reject);
-  server.listen(8787, "127.0.0.1", resolveListen);
+  server.listen(apiPort, "127.0.0.1", resolveListen);
 });
-globalThis.console.log("Local ballot API + Proof Core listening on http://127.0.0.1:8787");
+globalThis.console.log(`Local ballot API + Proof Core listening on http://127.0.0.1:${apiPort}`);
 
 async function shutdown() {
   await new Promise((resolveClose) => server.close(resolveClose));
