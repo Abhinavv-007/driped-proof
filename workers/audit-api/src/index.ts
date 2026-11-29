@@ -78,6 +78,7 @@ import {
   drainExpiredEvents,
   EXPIRED_EXPORT_CLEANUP_LIMIT,
   requeuePendingEvents,
+  requeueStaleExports,
   SCHEDULED_D1_QUERY_BUDGET
 } from "./queue.js";
 import type { AlertRow, ApiKeyRow, Env, LogMode, LogRow, MemberRole } from "./types.js";
@@ -1063,6 +1064,9 @@ export async function runScheduled(
   }
   await pruneAlertFires(now, env.DB);
   const budget = await r2Budget(env);
+  if (!budget.readsFrozen && !budget.writesFrozen) {
+    await requeueStaleExports(env, now);
+  }
   const candidates =
     budget.readsFrozen || budget.writesFrozen ? [] : await heartbeatCandidates(env.DB);
   for (const candidate of candidates) {

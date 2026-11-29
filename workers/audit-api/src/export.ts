@@ -20,6 +20,7 @@ import {
   getLog,
   markExportFailed,
   markExportReady,
+  touchBuildingExport,
   updateExportCursor
 } from "./data.js";
 import { decryptEventPayload } from "./events.js";
@@ -491,6 +492,7 @@ export async function processAuditExport(env: Env, message: ExportMessage): Prom
   await requireR2Writes(env);
   const row = await getExportById(message.exportId, env);
   if (row === null || row.state !== "building") return;
+  await touchBuildingExport(row.exportId, Date.now(), env.DB);
   const cursor = cursorFor(row);
 
   if (cursor.phase === "events") {

@@ -9,6 +9,8 @@ import {
   listPendingEvents,
   recordDeadLetter,
   markExportFailed,
+  staleBuildingExports,
+  touchStaleBuildingExport,
   deleteEvents
 } from "./data.js";
 import { processAlertJob } from "./alerts.js";
@@ -181,8 +183,8 @@ export async function consumeQueue(
   }
   if (batch.queue === "audit-export") {
     for (const message of batch.messages) {
+      const body = message.body as unknown as AuditExportMessage;
       try {
-        const body = message.body as unknown as AuditExportMessage;
         if ("type" in body && body.type === "retention") {
           await drainExpiredEvents(env);
         } else if ("type" in body && body.type === "alerts") {
@@ -194,10 +196,15 @@ export async function consumeQueue(
         }
         message.ack();
       } catch (error) {
-        if (
+        const quotaFailure =
           error instanceof HttpFailure &&
-          (error.code === "storage_quota_reached" || error.code === "read_quota_reached")
-        ) {
+          (error.code === "storage_quota_reached" || error.code === "read_quota_reached");
+        const remoteQuotaFailure =
+          error instanceof Error &&
+          (error.message === "storage_quota_reached" || error.message === "read_quota_reached");
+        if ((quotaFailure || remoteQuotaFailure) && "exportId" in body) {
+          message.ack();
+        } else if (quotaFailure || remoteQuotaFailure) {
           message.retry({ delaySeconds: 3600 });
         } else {
           message.retry();
@@ -255,4 +262,16 @@ export async function requeuePendingEvents(env: Env, now = Date.now()): Promise<
     await env.INGEST.sendBatch(messages);
   }
   return rows.length;
+}
+
+export async function requeueStaleExports(env: Env, now = Date.now()): Promise<number> {
+  const cutoff = now - 3_600_000;
+  const stale = await staleBuildingExports(cutoff, 100, env.DB);
+  let requeued = 0;
+  for (const exported of stale) {
+    if (!(await touchStaleBuildingExport(exported.exportId, cutoff, now, env.DB))) continue;
+    await env.AUDIT_EXPORT.send({ exportId: exported.exportId });
+    requeued += 1;
+  }
+  return requeued;
 }

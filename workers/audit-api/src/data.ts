@@ -1085,20 +1085,63 @@ export async function createExport(
 ): Promise<void> {
   await db
     .prepare(
-      "INSERT INTO audit_exports (export_id, tenant_id, log_id, state, from_ts, to_ts, cursor, created_at) VALUES (?, ?, ?, 'building', ?, ?, ?, ?)"
+      "INSERT INTO audit_exports (export_id, tenant_id, log_id, state, from_ts, to_ts, cursor, created_at, updated_at) VALUES (?, ?, ?, 'building', ?, ?, ?, ?, ?)"
     )
-    .bind(exportId, tenantId, logId, from ?? null, to ?? null, cursor, now)
+    .bind(exportId, tenantId, logId, from ?? null, to ?? null, cursor, now, now)
     .run();
 }
 
 export async function updateExportCursor(
   exportId: string,
   cursor: string,
+  db: D1Database,
+  now = Date.now()
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      "UPDATE audit_exports SET cursor = ?, updated_at = ? WHERE export_id = ? AND state = 'building'"
+    )
+    .bind(cursor, now, exportId)
+    .run();
+  return (result.meta.changes ?? 0) === 1;
+}
+
+export async function touchBuildingExport(
+  exportId: string,
+  now: number,
+  db: D1Database
+): Promise<void> {
+  await db
+    .prepare("UPDATE audit_exports SET updated_at = ? WHERE export_id = ? AND state = 'building'")
+    .bind(now, exportId)
+    .run();
+}
+
+export async function staleBuildingExports(
+  cutoff: number,
+  limit: number,
+  db: D1Database
+): Promise<Array<{ exportId: string }>> {
+  const rows = await db
+    .prepare(
+      "SELECT export_id FROM audit_exports WHERE state = 'building' AND updated_at <= ? ORDER BY updated_at, created_at LIMIT ?"
+    )
+    .bind(cutoff, limit)
+    .all<{ export_id: string }>();
+  return (rows.results ?? []).map((row) => ({ exportId: row.export_id }));
+}
+
+export async function touchStaleBuildingExport(
+  exportId: string,
+  cutoff: number,
+  now: number,
   db: D1Database
 ): Promise<boolean> {
   const result = await db
-    .prepare("UPDATE audit_exports SET cursor = ? WHERE export_id = ? AND state = 'building'")
-    .bind(cursor, exportId)
+    .prepare(
+      "UPDATE audit_exports SET updated_at = ? WHERE export_id = ? AND state = 'building' AND updated_at <= ?"
+    )
+    .bind(now, exportId, cutoff)
     .run();
   return (result.meta.changes ?? 0) === 1;
 }

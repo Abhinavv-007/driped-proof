@@ -23,7 +23,7 @@ import {
   insertEvents,
   logStats
 } from "../src/data.js";
-import auditWorker from "../src/index.js";
+import auditWorker, { runScheduled } from "../src/index.js";
 import { auditEntry, processQueueMessages } from "../src/queue.js";
 import { storeCommitEvent } from "../src/events.js";
 import { r2Budget } from "../src/r2-budget.js";
@@ -88,6 +88,75 @@ describe("Audit queue ingestion", () => {
     await auditWorker.queue(batch, testEnv, createExecutionContext());
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 3600 });
     expect(ack).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges frozen export work and cron requeues its cursor when usage clears", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-export-resume";
+    const createdAt = Date.now() - 2 * 3_600_000;
+    await createTenant(
+      tenantId,
+      "export-resume",
+      "Export Resume",
+      "owner",
+      "export-resume-console",
+      createdAt,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Export Resume", "hosted", 400, createdAt, env.DB);
+    const exportId = crypto.randomUUID();
+    const cursor = JSON.stringify({ phase: "events" });
+    await createExport(exportId, tenantId, logId, undefined, undefined, cursor, createdAt, env.DB);
+
+    const ack = vi.fn();
+    const retry = vi.fn();
+    const message = {
+      id: "frozen-export",
+      timestamp: new Date(),
+      attempts: 1,
+      body: { exportId },
+      ack,
+      retry
+    };
+    const batch = { queue: "audit-export", messages: [message] } as unknown as MessageBatch;
+    const frozenEnv = Object.assign(Object.create(env), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: true,
+          reasons: ["usage_unknown"],
+          storageBytes: 0,
+          classA: 0,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    await auditWorker.queue(batch, frozenEnv, createExecutionContext());
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(await getExport(tenantId, logId, exportId, env.DB)).toMatchObject({
+      state: "building",
+      cursor
+    });
+
+    const send = vi.fn(async () => undefined);
+    const cronEnv = Object.assign(Object.create(env), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: { r2Budget: safeR2Budget },
+      AUDIT_EXPORT: { send },
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
+    }) as Env;
+    const cronNow = Date.now();
+    await runScheduled(cronEnv, cronNow);
+    await runScheduled(cronEnv, cronNow);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ exportId });
+    expect(await getExport(tenantId, logId, exportId, env.DB)).toMatchObject({
+      state: "building",
+      cursor
+    });
   });
 
   it("returns the existing id for a duplicate commit-only commitment and second", async () => {
