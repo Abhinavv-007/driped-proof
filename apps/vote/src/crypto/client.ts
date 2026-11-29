@@ -1,4 +1,47 @@
 import type { RpcMethod, RpcPayloads, RpcProgress, RpcResponse, RpcResults } from "./protocol";
+import workerUrl from "./worker.ts?worker&url";
+
+interface ScriptURLPolicy {
+  createScriptURL(value: string): unknown;
+}
+
+interface ScriptURLPolicyFactory {
+  createPolicy(name: string, policy: { createScriptURL(value: string): string }): ScriptURLPolicy;
+}
+
+export function createWorkerScriptPolicy(
+  workerUrl: URL,
+  origin: string,
+  trustedTypes?: ScriptURLPolicyFactory
+): ScriptURLPolicy | undefined {
+  if (workerUrl.origin !== origin) throw new TypeError("Worker URL must be same-origin");
+  if (trustedTypes === undefined) return undefined;
+  return trustedTypes.createPolicy("glass-worker", {
+    createScriptURL(value) {
+      if (value !== workerUrl.href || new URL(value).origin !== origin) {
+        throw new TypeError("Worker URL is not the bundled same-origin worker");
+      }
+      return value;
+    }
+  });
+}
+
+let workerPolicy: ScriptURLPolicy | undefined;
+let policyWorkerUrl: string | undefined;
+
+function bundledWorkerUrl(): string {
+  const url = new URL(workerUrl, window.location.href);
+  const factory = (window as Window & { trustedTypes?: ScriptURLPolicyFactory }).trustedTypes;
+  if (factory === undefined) return url.href;
+  if (workerPolicy === undefined) {
+    workerPolicy = createWorkerScriptPolicy(url, window.location.origin, factory);
+    policyWorkerUrl = url.href;
+  }
+  if (url.href !== policyWorkerUrl || workerPolicy === undefined) {
+    throw new TypeError("Worker URL does not match the trusted bundle");
+  }
+  return workerPolicy.createScriptURL(url.href) as string;
+}
 
 interface PendingCall {
   resolve(value: unknown): void;
@@ -11,7 +54,7 @@ export class CryptoClient {
   private nextId = 1;
   private readonly pending = new Map<number, PendingCall>();
 
-  constructor(worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })) {
+  constructor(worker = new Worker(bundledWorkerUrl(), { type: "module" })) {
     this.worker = worker;
     this.worker.addEventListener("message", (event: MessageEvent<unknown>) => {
       const message = event.data;

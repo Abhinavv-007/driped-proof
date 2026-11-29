@@ -14,11 +14,11 @@ export default defineConfig({
     {
       command: "pnpm start:e2e-services",
       port: 8787,
-      reuseExistingServer: false,
+      reuseExistingServer: !process.env.CI,
       timeout: 120_000
     },
     {
-      command: "pnpm preview -- --port 4173 --host 127.0.0.1",
+      command: "pnpm preview:e2e",
       port: 4173,
       reuseExistingServer: false,
       timeout: 30_000
