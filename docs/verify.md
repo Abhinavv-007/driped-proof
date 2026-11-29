@@ -62,5 +62,7 @@ Application code decodes the receipt JSON to a map and calls
 `verifyReceipt(receipt, logVerifierKey, witnessKeys: pinnedWitnessKeys,
 expectedOrigin: 'proof.driped.in/rights')`. `VerificationResult` reports
 `origin`, `signature`, `inclusion`, optional `consistency`,
-`cosignatureCount`, `pinnedWitnessCount`, and `isFinal`; finality requires
+`cosignatureCount`, `cosignaturesEvaluated`, `pinnedWitnessCount`, and
+`isFinal`; inclusion is `null` until the log signature verifies, and witness
+checks are pending while `cosignaturesEvaluated` is false. Finality requires
 three distinct pinned witness keys and at least two verified cosignatures.

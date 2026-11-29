@@ -9,6 +9,15 @@ Map<String, dynamic> readVector(String name) => jsonDecode(
       File('../../spec/vectors/$name').readAsStringSync(),
     ) as Map<String, dynamic>;
 
+Map<String, Object?> _compactReceipt(Map<String, dynamic> compact) => {
+      'v': 1,
+      'origin': 'proof.driped.in/root',
+      'index': 0,
+      'entry': compact['receiptEntry'],
+      'checkpoint': compact['checkpoint'],
+      'proof': compact['receiptProof'],
+    };
+
 void main() {
   test('verifies the Rights receipt from the shared Board-pack vector',
       () async {
@@ -31,19 +40,14 @@ void main() {
     expect(result.signature, isTrue);
     expect(result.inclusion, isTrue);
     expect(result.consistency, isNull);
+    expect(result.cosignaturesEvaluated, isTrue);
   });
 
   test('consumes compact, differential and TypeScript cosignature vectors',
       () async {
     final compact = readVector('compact.json');
-    final compactReceipt = <String, Object?>{
-      'v': 1,
-      'origin': 'proof.driped.in/root',
-      'index': 0,
-      'entry': compact['receiptEntry'],
-      'checkpoint': compact['cosignedCheckpoint'],
-      'proof': compact['receiptProof'],
-    };
+    final compactReceipt = _compactReceipt(compact)
+      ..['checkpoint'] = compact['cosignedCheckpoint'];
     final compactResult = await verifyReceipt(
       compactReceipt,
       compact['verifierKey'] as String,
@@ -111,6 +115,83 @@ void main() {
       nowSeconds: 1900000000,
     );
     expect(badPath.inclusion, isFalse);
+  });
+
+  test('bounds inclusion traversal for tree sizes above 2^62', () {
+    expect(
+      verifyInclusion(
+        List<int>.filled(32, 0),
+        0,
+        4611686018427387905,
+        const [],
+        List<int>.filled(32, 0),
+      ),
+      isFalse,
+    );
+  });
+
+  test('rejects checkpoint sizes outside TypeScript bounds', () async {
+    final compact = readVector('compact.json');
+    for (final size in ['9223372036854775808', '18446744073709551615']) {
+      final checkpointLines = (compact['checkpoint'] as String).split('\n')
+        ..[1] = size;
+      final result = await verifyReceipt(
+        {
+          ..._compactReceipt(compact),
+          'checkpoint': checkpointLines.join('\n'),
+        },
+        compact['verifierKey'] as String,
+        nowSeconds: 1900000000,
+      );
+
+      expect(result.ok, isFalse);
+      expect(result.signature, isFalse);
+      expect(result.inclusion, isNull);
+      expect(result.cosignaturesEvaluated, isFalse);
+      expect(result.errors, isNotEmpty);
+    }
+  });
+
+  test('rejects receipt indexes outside the JavaScript safe-integer range',
+      () async {
+    final compact = readVector('compact.json');
+    final result = await verifyReceipt(
+      {..._compactReceipt(compact), 'index': 9007199254740992},
+      compact['verifierKey'] as String,
+      nowSeconds: 1900000000,
+    );
+
+    expect(result.ok, isFalse);
+    expect(result.inclusion, isNull);
+    expect(result.errors, contains('Invalid receipt shape'));
+  });
+
+  test('leaves proof checks pending after a bad signature on a giant tree',
+      () async {
+    final compact = readVector('compact.json');
+    final checkpointLines = (compact['checkpoint'] as String).split('\n')
+      ..[1] = '9223372036854775807';
+    final result = await verifyReceipt(
+      {
+        ..._compactReceipt(compact),
+        'checkpoint': checkpointLines.join('\n'),
+      },
+      compact['verifierKey'] as String,
+      witnessKeys: [compact['cosignerKey'] as String],
+      previousCheckpoint: {
+        'size': 1,
+        'root': base64Encode(List<int>.filled(32, 0)),
+      },
+      consistencyProof: const [],
+      nowSeconds: 1900000000,
+    );
+
+    expect(result.ok, isFalse);
+    expect(result.signature, isFalse);
+    expect(result.inclusion, isNull);
+    expect(result.consistency, isNull);
+    expect(result.cosignatureCount, 0);
+    expect(result.cosignaturesEvaluated, isFalse);
   });
 
   test('matches valid and tampered receipt verdict vectors', () async {

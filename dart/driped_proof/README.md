@@ -27,8 +27,10 @@ if (!result.isFinal) {
 
 The public API is `verifyReceipt`, `verifyInclusion`, and
 `verifyConsistency`. Receipt results separately report origin, log signature,
-inclusion, consistency, and verified cosignatures. A receipt is final only
-when at least two of three distinct pinned witness keys verify.
+inclusion, consistency, and verified cosignatures. Inclusion is `null` until
+the log signature verifies; `cosignaturesEvaluated` distinguishes pending
+witness checks from an evaluated count of zero. A receipt is final only when at
+least two of three distinct pinned witness keys verify.
 
 Flutter applications can use the same package without Flutter-specific
 dependencies:

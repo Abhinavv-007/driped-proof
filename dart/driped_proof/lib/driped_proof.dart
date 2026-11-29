@@ -6,6 +6,8 @@ import 'package:cryptography/cryptography.dart';
 
 const int _logSignature = 1;
 const int _cosignature = 4;
+const int _maxReceiptIndex = 9007199254740991;
+final BigInt _maxCheckpointSize = BigInt.parse('9223372036854775807');
 
 class VerificationResult {
   const VerificationResult({
@@ -15,6 +17,7 @@ class VerificationResult {
     required this.inclusion,
     required this.consistency,
     required this.cosignatureCount,
+    required this.cosignaturesEvaluated,
     required this.pinnedWitnessCount,
     required this.errors,
     this.entry,
@@ -23,14 +26,19 @@ class VerificationResult {
   final bool ok;
   final bool origin;
   final bool signature;
-  final bool inclusion;
+  final bool? inclusion;
   final bool? consistency;
   final int cosignatureCount;
+  final bool cosignaturesEvaluated;
   final int pinnedWitnessCount;
   final List<String> errors;
   final Map<String, Object?>? entry;
 
-  bool get isFinal => ok && pinnedWitnessCount == 3 && cosignatureCount >= 2;
+  bool get isFinal =>
+      ok &&
+      pinnedWitnessCount == 3 &&
+      cosignaturesEvaluated &&
+      cosignatureCount >= 2;
 }
 
 class _Key {
@@ -198,11 +206,12 @@ _Checkpoint _parseCheckpoint(String body) {
   final lines = body.substring(0, body.length - 1).split('\n');
   if (lines.length < 3 ||
       !_validName(lines[0]) ||
-      !RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(lines[1])) {
+      !RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(lines[1]) ||
+      lines[1].length > 19) {
     throw const FormatException('Invalid checkpoint fields');
   }
   final size = BigInt.parse(lines[1]);
-  if (size > BigInt.parse('9223372036854775807')) {
+  if (size > _maxCheckpointSize) {
     throw const FormatException('Checkpoint size exceeds limit');
   }
   final root = _decodeBase64(lines[2]);
@@ -217,6 +226,12 @@ _Checkpoint _parseCheckpoint(String body) {
     throw const FormatException('Invalid checkpoint root or extensions');
   }
   return _Checkpoint(lines[0], size, root, body);
+}
+
+BigInt? _treeSize(Object? value) {
+  if (value is BigInt && value >= BigInt.zero) return value;
+  if (value is int && value >= 0) return BigInt.from(value);
+  return null;
 }
 
 Future<bool> _verifySignature(
@@ -267,16 +282,37 @@ bool verifyInclusion(
   if (leaf.length != 32 ||
       root.length != 32 ||
       size < 1 ||
+      BigInt.from(size) > _maxCheckpointSize ||
       index < 0 ||
+      index >= size) {
+    return false;
+  }
+  return _verifyInclusionBigInt(
+      leaf, BigInt.from(index), BigInt.from(size), proof, root);
+}
+
+bool _verifyInclusionBigInt(
+  List<int> leaf,
+  BigInt index,
+  BigInt size,
+  List<Uint8List> proof,
+  List<int> root,
+) {
+  if (leaf.length != 32 ||
+      root.length != 32 ||
+      size < BigInt.one ||
+      size > _maxCheckpointSize ||
+      index < BigInt.zero ||
       index >= size) {
     return false;
   }
   var expectedLength = 0;
   var position = index;
   var count = size;
-  while (count > 1) {
+  while (count > BigInt.one) {
     final split = _largestPowerOfTwoLessThan(count);
     expectedLength++;
+    if (expectedLength > 63) return false;
     if (position < split) {
       count = split;
     } else {
@@ -286,8 +322,8 @@ bool verifyInclusion(
   }
   if (proof.length != expectedLength || proof.any((item) => item.length != 32))
     return false;
-  var fn = BigInt.from(index);
-  var sn = BigInt.from(size - 1);
+  var fn = index;
+  var sn = size - BigInt.one;
   var computed = _bytes(leaf);
   for (final sibling in proof) {
     if (fn.isOdd || fn == sn) {
@@ -305,12 +341,11 @@ bool verifyInclusion(
   return sn == BigInt.zero && _equal(computed, root);
 }
 
-int _largestPowerOfTwoLessThan(int value) {
-  var power = 1;
-  while ((power << 1) < value) {
-    power <<= 1;
+BigInt _largestPowerOfTwoLessThan(BigInt value) {
+  if (value <= BigInt.one || value > _maxCheckpointSize) {
+    throw const FormatException('Invalid tree size');
   }
-  return power;
+  return BigInt.one << ((value - BigInt.one).bitLength - 1);
 }
 
 bool verifyConsistency(
@@ -322,18 +357,47 @@ bool verifyConsistency(
 ) {
   if (oldSize < 0 ||
       newSize < oldSize ||
+      BigInt.from(newSize) > _maxCheckpointSize ||
       oldRoot.length != 32 ||
       newRoot.length != 32 ||
       proof.any((item) => item.length != 32)) {
     return false;
   }
-  if (oldSize == 0) return proof.isEmpty && _equal(oldRoot, _hash([]));
+  return _verifyConsistencyBigInt(
+    BigInt.from(oldSize),
+    BigInt.from(newSize),
+    oldRoot,
+    newRoot,
+    proof,
+  );
+}
+
+bool _verifyConsistencyBigInt(
+  BigInt oldSize,
+  BigInt newSize,
+  List<int> oldRoot,
+  List<int> newRoot,
+  List<Uint8List> proof,
+) {
+  if (oldSize < BigInt.zero ||
+      newSize < oldSize ||
+      newSize > _maxCheckpointSize ||
+      oldRoot.length != 32 ||
+      newRoot.length != 32 ||
+      proof.any((item) => item.length != 32)) {
+    return false;
+  }
+  if (oldSize == BigInt.zero) {
+    return proof.isEmpty && _equal(oldRoot, _hash([]));
+  }
   if (oldSize == newSize) return proof.isEmpty && _equal(oldRoot, newRoot);
   if (proof.isEmpty) return false;
   final path = List<Uint8List>.from(proof);
-  if ((oldSize & (oldSize - 1)) == 0) path.insert(0, _bytes(oldRoot));
-  var fn = BigInt.from(oldSize - 1);
-  var sn = BigInt.from(newSize - 1);
+  if ((oldSize & (oldSize - BigInt.one)) == BigInt.zero) {
+    path.insert(0, _bytes(oldRoot));
+  }
+  var fn = oldSize - BigInt.one;
+  var sn = newSize - BigInt.one;
   while (fn.isOdd) {
     fn >>= 1;
     sn >>= 1;
@@ -369,9 +433,10 @@ Future<VerificationResult> verifyReceipt(
 }) async {
   var originOk = false;
   var signatureOk = false;
-  var inclusionOk = false;
+  bool? inclusionOk;
   bool? consistencyOk;
   var cosignatureCount = 0;
+  var cosignaturesEvaluated = false;
   var pinnedWitnessCount = 0;
   Map<String, Object?>? entry;
   final errors = <String>[];
@@ -395,6 +460,7 @@ Future<VerificationResult> verifyReceipt(
         input['origin'] is! String ||
         indexValue is! int ||
         indexValue < 0 ||
+        indexValue > _maxReceiptIndex ||
         input['entry'] is! String ||
         input['checkpoint'] is! String ||
         input['proof'] is! List) {
@@ -415,20 +481,26 @@ Future<VerificationResult> verifyReceipt(
           'Pinned witness keys must be distinct and no more than three');
     }
     pinnedWitnessCount = parsedWitnessKeys.length;
-    final keys = [logKey, ...parsedWitnessKeys];
     if (logKey.type != _logSignature ||
-        keys.skip(1).any((key) => key.type != _cosignature)) {
+        parsedWitnessKeys.any((key) => key.type != _cosignature)) {
       throw const FormatException('Verifier key has the wrong signature type');
     }
-    final seenWitnesses = <String>{};
     for (final signed in note.signatures) {
-      for (final key in keys) {
-        if (signed.name != key.name || !_equal(signed.id, key.id)) continue;
-        if (key.type == _logSignature) {
-          signatureOk =
-              await _verifySignature(signed.value, utf8.encode(note.body), key);
-          if (!signatureOk) errors.add('Log signature did not verify');
-        } else {
+      if (signed.name == logKey.name && _equal(signed.id, logKey.id)) {
+        signatureOk = await _verifySignature(
+            signed.value, utf8.encode(note.body), logKey);
+        if (!signatureOk) errors.add('Log signature did not verify');
+        break;
+      }
+    }
+    if (!signatureOk) {
+      errors.add('No trusted log signature verified');
+    } else {
+      cosignaturesEvaluated = true;
+      final seenWitnesses = <String>{};
+      for (final signed in note.signatures) {
+        for (final key in parsedWitnessKeys) {
+          if (signed.name != key.name || !_equal(signed.id, key.id)) continue;
           final timestamp = _readUint64(signed.value.take(8).toList());
           final now = BigInt.from(nowSeconds ??
               DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000);
@@ -437,51 +509,50 @@ Future<VerificationResult> verifyReceipt(
                   signed.value, utf8.encode(note.body), key)) {
             seenWitnesses.add(key.identity);
           }
+          break;
         }
-        break;
       }
-    }
-    cosignatureCount = seenWitnesses.length;
-    if (!signatureOk) errors.add('No trusted log signature verified');
-    final rawEntry = _decodeBase64(input['entry']);
-    final decoded = jsonDecode(utf8.decode(rawEntry));
-    if (decoded is! Map<String, Object?> ||
-        decoded.keys.toSet().difference({'v', 'kind', 't', 'c'}).isNotEmpty ||
-        decoded.keys.length != 4 ||
-        decoded['v'] != 1 ||
-        decoded['kind'] is! String ||
-        decoded['kind'] == '' ||
-        decoded['t'] is! int ||
-        (decoded['t'] as int).abs() > 9007199254740991 ||
-        decoded['c'] is! String ||
-        !RegExp(r'^[0-9a-f]{64}$').hasMatch(decoded['c']! as String) ||
-        _canonical(decoded) != utf8.decode(rawEntry)) {
-      throw const FormatException('Invalid or noncanonical log entry');
-    }
-    entry = decoded;
-    final index = input['index']! as int;
-    final hashes = (input['proof']! as List).map(_decodeBase64).toList();
-    final leaf = _hash(_concat([
-      [0],
-      rawEntry
-    ]));
-    inclusionOk = index < checkpoint.size.toInt() &&
-        verifyInclusion(
-            leaf, index, checkpoint.size.toInt(), hashes, checkpoint.root);
-    if (!inclusionOk) errors.add('Receipt inclusion proof does not verify');
-    if (previousCheckpoint != null && consistencyProof != null) {
-      final previousSize = previousCheckpoint['size'];
-      final previousRoot = previousCheckpoint['root'];
-      if (previousSize is int && previousRoot is String) {
-        consistencyOk = verifyConsistency(
-          previousSize,
-          checkpoint.size.toInt(),
-          _decodeBase64(previousRoot),
-          checkpoint.root,
-          consistencyProof.map(_decodeBase64).toList(),
-        );
-      } else {
-        consistencyOk = false;
+      cosignatureCount = seenWitnesses.length;
+      final rawEntry = _decodeBase64(input['entry']);
+      final decoded = jsonDecode(utf8.decode(rawEntry));
+      if (decoded is! Map<String, Object?> ||
+          decoded.keys.toSet().difference({'v', 'kind', 't', 'c'}).isNotEmpty ||
+          decoded.keys.length != 4 ||
+          decoded['v'] != 1 ||
+          decoded['kind'] is! String ||
+          decoded['kind'] == '' ||
+          decoded['t'] is! int ||
+          (decoded['t'] as int).abs() > 9007199254740991 ||
+          decoded['c'] is! String ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(decoded['c']! as String) ||
+          _canonical(decoded) != utf8.decode(rawEntry)) {
+        throw const FormatException('Invalid or noncanonical log entry');
+      }
+      entry = decoded;
+      final index = input['index']! as int;
+      final hashes = (input['proof']! as List).map(_decodeBase64).toList();
+      final leaf = _hash(_concat([
+        [0],
+        rawEntry
+      ]));
+      inclusionOk = _verifyInclusionBigInt(
+          leaf, BigInt.from(index), checkpoint.size, hashes, checkpoint.root);
+      if (inclusionOk != true)
+        errors.add('Receipt inclusion proof does not verify');
+      if (previousCheckpoint != null && consistencyProof != null) {
+        final previousSize = _treeSize(previousCheckpoint['size']);
+        final previousRoot = previousCheckpoint['root'];
+        if (previousSize != null && previousRoot is String) {
+          consistencyOk = _verifyConsistencyBigInt(
+            previousSize,
+            checkpoint.size,
+            _decodeBase64(previousRoot),
+            checkpoint.root,
+            consistencyProof.map(_decodeBase64).toList(),
+          );
+        } else {
+          consistencyOk = false;
+        }
       }
     }
   } catch (error) {
@@ -492,7 +563,7 @@ Future<VerificationResult> verifyReceipt(
   return VerificationResult(
     ok: originOk &&
         signatureOk &&
-        inclusionOk &&
+        inclusionOk == true &&
         consistencyOk != false &&
         errors.isEmpty,
     origin: originOk,
@@ -500,6 +571,7 @@ Future<VerificationResult> verifyReceipt(
     inclusion: inclusionOk,
     consistency: consistencyOk,
     cosignatureCount: cosignatureCount,
+    cosignaturesEvaluated: cosignaturesEvaluated,
     pinnedWitnessCount: pinnedWitnessCount,
     errors: errors,
     entry: entry,
