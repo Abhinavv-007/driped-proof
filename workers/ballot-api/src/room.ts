@@ -381,12 +381,19 @@ export class ElectionRoom extends DurableObject<Env> {
   }
 
   async isInitialized(): Promise<boolean> {
-    try {
-      await this.reconcilePending();
-    } catch (error) {
-      if (this.metaValue("manifest") === undefined || !isLogUnavailable(error)) throw error;
-    }
-    return this.metaValue("manifest") !== undefined;
+    return this.hasReservation();
+  }
+
+  private hasReservation(): boolean {
+    let reserved = false;
+    this.ctx.storage.transactionSync(() => {
+      const hasManifest = this.metaValue("manifest") !== undefined;
+      const tokenCount =
+        this.ctx.storage.sql.exec<CountRow>("SELECT COUNT(*) AS count FROM tokens").toArray()[0]
+          ?.count ?? 0;
+      reserved = hasManifest || tokenCount > 0;
+    });
+    return reserved;
   }
 
   initialize(
@@ -397,7 +404,7 @@ export class ElectionRoom extends DurableObject<Env> {
   ): Promise<RoomResult<null>> {
     return this.execute(() =>
       this.withTransition(async () => {
-        if (this.metaValue("manifest") !== undefined) fail(409, "id_taken");
+        if (this.hasReservation()) fail(409, "id_taken");
         try {
           validateManifest(manifestInput);
         } catch {
@@ -426,7 +433,7 @@ export class ElectionRoom extends DurableObject<Env> {
           }
         );
         return null;
-      })
+      }, false)
     );
   }
 

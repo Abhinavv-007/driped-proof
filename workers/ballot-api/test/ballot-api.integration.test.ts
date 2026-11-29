@@ -728,6 +728,30 @@ describe("ballot-api HTTP Worker", () => {
     }
   });
 
+  it("reserves a pending manifest before reconciling concurrent duplicate creates", async () => {
+    const manifest = { ...fixtureManifest(1), id: "concurrent-create-reservation" };
+    const fixture = await makeFixture(1, manifest);
+    const create = () =>
+      request<Tokens & { logPending?: boolean }>("/v1/elections", {
+        method: "POST",
+        body: { manifest, "cf-turnstile-response": "pass" },
+        headers: { "x-test-proof-fault": "before-publish" }
+      });
+    const results = await Promise.all([create(), create()]);
+    expect(results.map((result) => result.response.status).sort()).toEqual([202, 409]);
+    const pending = results.find((result) => result.response.status === 202);
+    const duplicate = results.find((result) => result.response.status === 409);
+    if (pending === undefined || duplicate === undefined) {
+      throw new Error("Missing pending or duplicate creation response");
+    }
+    expect(pending.body.logPending).toBe(true);
+    expectError(duplicate, 409, "id_taken");
+    const reconciled = await request<{ logPending: boolean }>(`/v1/elections/${manifest.id}`);
+    expect(reconciled.response.status).toBe(200);
+    expect(reconciled.body.logPending).toBe(false);
+    await finishElectionAndVerify(fixture, pending.body);
+  });
+
   it("reconciles a pending cast before publishing close", async () => {
     const manifest = { ...fixtureManifest(1), id: "pending-cast-close-election" };
     const fixture = await makeFixture(1, manifest);
