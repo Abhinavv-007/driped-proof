@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
+  aggregateLastBallots,
   createBallot,
   createBallotWithReveal,
   decryptAndVerifyShare,
@@ -12,15 +13,27 @@ import {
   recoverOptionTally,
   verifyBallot,
   verifyBallotReveal,
+  verifyClosedElectionPrefix,
   verifyElectionBundle,
   verifyResultTotals,
   verifyTrusteeCommit,
   ballotTracker,
   ballotTrackerDigest,
   type Ballot,
+  type ElectionBundle,
+  type ElectionBundleEntry,
   type EncryptedBackup
 } from "../src/index.js";
-import { encodeBase64, encodeHex, jcsBytes } from "@driped/proof";
+import {
+  decodeBase64,
+  decodeEntry,
+  encodeBase64,
+  encodeHex,
+  formatCheckpoint,
+  jcsBytes,
+  rootFromLeaves,
+  signNote
+} from "@driped/proof";
 import {
   add,
   bigIntToBytesLE,
@@ -57,6 +70,21 @@ function signBallot(ballot: Ballot, seed: Uint8Array, manifest: BallotManifest):
 
 function nextScalar(encoded: string): string {
   return encodeScalarHex((decodeScalarHex(encoded) + 1n) % SCALAR_ORDER);
+}
+
+function signedPrefix(bundle: ElectionBundle, entries: ElectionBundleEntry[]): ElectionBundle {
+  const seed = new Uint8Array(32).fill(9);
+  const checkpoint = signNote(
+    formatCheckpoint({
+      origin: bundle.origin,
+      size: BigInt(entries.length),
+      root: rootFromLeaves(entries.map((item) => decodeBase64(item.entry))),
+      extensions: []
+    }),
+    "log.example",
+    seed
+  );
+  return { ...bundle, checkpoint, entries };
 }
 
 async function encryptBackupFixture(
@@ -108,6 +136,61 @@ describe("Glass Ballot v1", () => {
     expect(result).toEqual({ ok: true, errors: [], totals: fixture.totals });
     expect(result.totals?.mayor.alice).toBeDefined();
     expect(fixture.ballots.length).toBe(30);
+  });
+
+  it("verifies a closed untallied prefix and recomputes its aggregate", () => {
+    const closeIndex = fixture.bundle.entries.findIndex(
+      (entry) => decodeEntry(decodeBase64(entry.entry)).kind === "ballot.close"
+    );
+    const prefix = signedPrefix(fixture.bundle, fixture.bundle.entries.slice(0, closeIndex + 1));
+    const full = verifyElectionBundle(fixture.bundle, fixture.opts);
+    const verified = verifyClosedElectionPrefix(prefix, fixture.opts);
+
+    expect(full.ok).toBe(true);
+    expect(verified.ok).toBe(true);
+    if (!verified.ok) throw new Error("Closed election prefix did not verify");
+    expect(verified.manifest).toEqual(fixture.manifest);
+    expect(verified.commits).toEqual(fixture.commits);
+    expect(verified.aggregate).toEqual(aggregateLastBallots(fixture.manifest, fixture.ballots));
+  });
+
+  it("rejects open, tampered, and untrusted election prefixes", () => {
+    const closeIndex = fixture.bundle.entries.findIndex(
+      (entry) => decodeEntry(decodeBase64(entry.entry)).kind === "ballot.close"
+    );
+    const openBundle = signedPrefix(fixture.bundle, fixture.bundle.entries.slice(0, closeIndex));
+    expect(verifyClosedElectionPrefix(openBundle, fixture.opts)).toMatchObject({
+      ok: false,
+      errors: ["EVENT_ORDER"]
+    });
+
+    const closedBundle = signedPrefix(
+      fixture.bundle,
+      fixture.bundle.entries.slice(0, closeIndex + 1)
+    );
+    const tampered = structuredClone(closedBundle);
+    const cast = tampered.entries.find(
+      (entry) => decodeEntry(decodeBase64(entry.entry)).kind === "ballot.cast"
+    );
+    if (cast === undefined || typeof cast.body !== "object" || cast.body === null) {
+      throw new Error("Missing cast body");
+    }
+    cast.body = { ...cast.body, sig: "00".repeat(64) };
+    expect(verifyClosedElectionPrefix(tampered, fixture.opts)).toMatchObject({
+      ok: false,
+      errors: ["BODY_COMMITMENT"]
+    });
+    expect(
+      verifyClosedElectionPrefix(closedBundle, { ...fixture.opts, logKey: "wrong-key" })
+    ).toMatchObject({ ok: false, errors: ["CHECKPOINT_UNTRUSTED"] });
+  });
+
+  it("accepts a full tallied bundle in closed-prefix mode", () => {
+    expect(verifyClosedElectionPrefix(fixture.bundle, fixture.opts)).toMatchObject({
+      ok: true,
+      manifest: fixture.manifest,
+      commits: fixture.commits
+    });
   });
 
   it("returns a verifiable Benaloh reveal from the worker-safe ballot API", () => {

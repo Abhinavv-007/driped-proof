@@ -857,6 +857,19 @@ export class ElectionRoom extends DurableObject<Env> {
     );
   }
 
+  entryReceipt(index: number): Promise<RoomResult<{ index: number; receipt: Receipt }>> {
+    return this.execute(() =>
+      this.withTransition(async () => {
+        this.manifest();
+        if (!Number.isSafeInteger(index) || index < 0) fail(400, "invalid_index");
+        const { count } = await this.latestLog();
+        if (index >= count) fail(404, "not_found");
+        const receipt = await this.env.PROOF.receipt(this.origin(), index);
+        return { index, receipt };
+      })
+    );
+  }
+
   lastTracker(credential: string): Promise<RoomResult<{ lastTracker: string }>> {
     return this.execute(() =>
       this.withTransition(async () => {

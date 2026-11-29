@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ballotTracker } from "@driped/ballot-crypto";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
@@ -6,6 +11,7 @@ import {
   encodeEntry,
   encodeHex,
   formatCheckpoint,
+  inclusionProof,
   jcsBytes,
   leafHash,
   rootFromLeaves,
@@ -15,6 +21,7 @@ import {
 import { api, assertBallotIdentity } from "../src/api/client";
 import { createWorkerScriptPolicy, CryptoClient } from "../src/crypto/client";
 import { verifyTrackerReceipt } from "../src/crypto/tracker";
+import { verifySetupReceipts } from "../src/crypto/setup-receipts";
 import { backupContextMatches, trusteeCommitmentMatches } from "../src/crypto/trustee-backup";
 import { chunkCredentialKeys } from "../src/credential-chunks";
 import { completeQuestionSelection } from "../src/utils";
@@ -114,6 +121,41 @@ function trackerReceipt(body: unknown, committedBody = body) {
   };
 }
 
+function setupReceipts(manifest: typeof summary.manifest, commits: unknown[]) {
+  const origin = `proof.driped.in/ballot/${manifest.id}`;
+  const seed = new Uint8Array(32).fill(0x53);
+  const kinds = ["ballot.manifest", ...commits.map(() => "ballot.trustee-commit")];
+  const bodies = [manifest, ...commits];
+  const entries = bodies.map((body, index) =>
+    encodeEntry({
+      v: 1,
+      kind: kinds[index] ?? "",
+      t: index + 1,
+      c: encodeHex(sha256(jcsBytes(body)))
+    })
+  );
+  const root = rootFromLeaves(entries);
+  const checkpoint = signNote(
+    formatCheckpoint({ origin, size: BigInt(entries.length), root, extensions: [] }),
+    "proof.driped.in/root",
+    seed
+  );
+  return {
+    origin,
+    verifierKey: verifierKeyForSeed("proof.driped.in/root", seed),
+    receipts: entries.map((entry, index) => ({
+      v: 1 as const,
+      origin,
+      index,
+      entry: encodeBase64(entry),
+      checkpoint,
+      proof: inclusionProof(index, entries.length, (position) =>
+        leafHash(entries[Number(position)] ?? new Uint8Array())
+      ).map(encodeBase64)
+    }))
+  };
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ballot selection", () => {
@@ -168,6 +210,68 @@ describe("API runtime guards", () => {
       code: "invalid_response"
     });
   });
+
+  it("accepts a strictly shaped entry receipt response", async () => {
+    const receipt = trackerReceipt(summary.manifest);
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ index: 0, receipt }), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(api.entryReceipt("garden-vote-2026", 0)).resolves.toEqual({
+      index: 0,
+      receipt
+    });
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "https://ballot-api.driped.in/v1/elections/garden-vote-2026/entries/0/receipt"
+    );
+
+    fetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ index: 0, receipt, surprise: true }), { status: 200 })
+    );
+    await expect(api.entryReceipt("garden-vote-2026", 0)).rejects.toMatchObject({
+      code: "invalid_response"
+    });
+  });
+});
+
+describe("voter setup receipts", () => {
+  it("binds manifest and trustee commits to their signed log positions", () => {
+    const commits = Array.from({ length: summary.manifest.trustees.n }, (_, index) => ({
+      index: index + 1,
+      key: `trustee-${index + 1}`
+    }));
+    const proof = setupReceipts(summary.manifest, commits);
+    const input = {
+      manifest: summary.manifest,
+      commits,
+      setupReceipts: proof.receipts,
+      verifierKey: proof.verifierKey,
+      origin: proof.origin,
+      minCosigners: 0
+    };
+
+    expect(() => verifySetupReceipts(input)).not.toThrow();
+    expect(() =>
+      verifySetupReceipts({
+        ...input,
+        setupReceipts: input.setupReceipts.map((receipt, index) =>
+          index === 1 ? { ...receipt, index: 0 } : receipt
+        )
+      })
+    ).toThrow("Setup receipt 1 has an unexpected log index.");
+    expect(() =>
+      verifySetupReceipts({
+        ...input,
+        commits: [{ ...commits[0], key: "changed" }, ...commits.slice(1)]
+      })
+    ).toThrow("Setup receipt 1 did not verify as ballot.trustee-commit.");
+    expect(() => verifySetupReceipts({ ...input, verifierKey: "wrong-key" })).toThrow(
+      "Setup receipt 0 did not verify as ballot.manifest."
+    );
+    expect(() => verifySetupReceipts({ ...input, origin: `${proof.origin}/other` })).toThrow(
+      "Setup receipt 0 did not verify as ballot.manifest."
+    );
+  });
 });
 
 describe("Turnstile integration", () => {
@@ -206,6 +310,35 @@ describe("Turnstile integration", () => {
     expect(withWidget).toContain("script-src 'self' https://challenges.cloudflare.com");
     expect(withWidget).toContain("frame-src https://challenges.cloudflare.com");
     expect(withWidget).toContain("trusted-types glass-worker glass-turnstile");
+  });
+
+  it("loads Vite production env values when finalizing Pages headers", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vote-pages-headers-"));
+    const headersPath = join(directory, "dist", "_headers");
+    const source =
+      "Content-Security-Policy: script-src 'self'; connect-src 'self' __BALLOT_API_ORIGIN__; " +
+      "frame-ancestors 'none'; trusted-types glass-worker";
+    const script = fileURLToPath(new URL("../scripts/finalize-pages-headers.mjs", import.meta.url));
+    const env = { ...process.env, MODE: "production" };
+    delete env.VITE_BALLOT_API;
+    delete env.VITE_TURNSTILE_SITEKEY;
+    try {
+      await mkdir(join(directory, "dist"));
+      await writeFile(headersPath, source);
+      await writeFile(
+        join(directory, ".env.production"),
+        "VITE_BALLOT_API=https://api-from-env.example/path\n" +
+          "VITE_TURNSTILE_SITEKEY=site-key-from-env\n"
+      );
+      execFileSync(process.execPath, [script], { cwd: directory, env });
+      const finalized = await readFile(headersPath, "utf8");
+      expect(finalized).toContain("connect-src 'self' https://api-from-env.example");
+      expect(finalized).toContain("script-src 'self' https://challenges.cloudflare.com");
+      expect(finalized).toContain("frame-src https://challenges.cloudflare.com");
+      expect(finalized).toContain("trusted-types glass-worker glass-turnstile");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 

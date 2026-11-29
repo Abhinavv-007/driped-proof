@@ -1024,15 +1024,17 @@ export function OrganizerPage() {
               <Metric label="SECRET LINKS" value="CSV" note="download once, share privately" />
             </div>
             <div className="button-row">
-              {kit !== null && uploadedCredentials > 0 && credentials.length === 0 && (
-                <Button
-                  variant="secondary"
-                  onClick={() => voterFileInput.current?.click()}
-                  disabled={busy}
-                >
-                  Load voters.csv to resume
-                </Button>
-              )}
+              {kit !== null &&
+                credentials.length === 0 &&
+                uploadedCredentials < manifest.voters && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => voterFileInput.current?.click()}
+                    disabled={busy}
+                  >
+                    Load voters.csv to resume
+                  </Button>
+                )}
               <Button
                 variant="secondary"
                 onClick={() => void generateCredentials()}

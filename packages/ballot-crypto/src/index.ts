@@ -101,7 +101,9 @@ export {
   type PartialDecryptionBody
 } from "./tally.js";
 export {
+  verifyClosedElectionPrefix,
   verifyElectionBundle,
+  type ClosedElectionPrefixVerification,
   type ElectionBundle,
   type ElectionBundleEntry,
   type VerifyElectionOptions,

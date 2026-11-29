@@ -89,9 +89,16 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
+      - run: python -m venv verifier-py/.venv
+      - run: verifier-py/.venv/bin/pip install -r verifier-py/requirements.txt -e verifier-py -e sdk-python
       - run: pnpm test:deep
+        env:
+          PYTHON_VERIFIER: ${{ github.workspace }}/verifier-py/.venv/bin/python
 
   go-differential:
     runs-on: ubuntu-latest

@@ -9,7 +9,6 @@ import {
   createTrusteeShares,
   decryptAndVerifyShare,
   decryptBackup,
-  decodeElementHex,
   decodeScalarHex,
   equal,
   encodeScalarHex,
@@ -21,18 +20,13 @@ import {
   secureRandomBytes,
   trusteeVerificationKey,
   validateManifest,
+  verifyClosedElectionPrefix,
   verifyBallot,
   verifyBallotReveal,
   verifyElectionBundle,
   verifyTrusteeCommit
 } from "@driped/ballot-crypto";
-import type {
-  Aggregate,
-  Ballot,
-  BallotManifest,
-  TrusteeCommit,
-  TrusteeSecrets
-} from "@driped/ballot-crypto";
+import type { Ballot, BallotManifest, TrusteeCommit, TrusteeSecrets } from "@driped/ballot-crypto";
 import {
   decodeBase64,
   encodeBase64,
@@ -42,6 +36,7 @@ import {
 } from "@driped/proof";
 import type { RpcMethod, RpcPayloads, RpcProgress, RpcRequest, RpcResponse } from "./protocol";
 import { verifyTrackerReceipt } from "./tracker";
+import { verifySetupReceipts } from "./setup-receipts";
 import { backupContextMatches, trusteeCommitmentMatches } from "./trustee-backup";
 
 interface TrusteeSession {
@@ -143,6 +138,7 @@ async function dispatch<M extends RpcMethod>(
     case "ballot.create": {
       const input = payload as RpcPayloads["ballot.create"];
       validateManifest(input.manifest);
+      verifySetupReceipts(input);
       const commits = checkedCommits(input.commits, input.manifest);
       const publicKey = jointElectionKey(commits);
       const seed = secretFromUrl(input.credentialSecret);
@@ -159,6 +155,7 @@ async function dispatch<M extends RpcMethod>(
     case "ballot.verifyReveal": {
       const input = payload as RpcPayloads["ballot.verifyReveal"];
       validateManifest(input.manifest);
+      verifySetupReceipts(input);
       const commits = checkedCommits(input.commits, input.manifest);
       const credential =
         isRecord(input.ballot) && typeof input.ballot.credential === "string"
@@ -321,41 +318,30 @@ async function dispatch<M extends RpcMethod>(
       if (current.secretShare === undefined || !current.finalShare) {
         fail("Restore the final trustee backup first");
       }
-      const commits = checkedCommits(input.commits, input.manifest);
-      assertPublishedCommitMatches(current.secrets, input.manifest, commits);
-      if (!Array.isArray(input.aggregates)) fail("Tally aggregates are invalid");
-      const values: Aggregate["values"] = new Map();
-      for (const question of input.manifest.questions) {
-        values.set(question.id, new Map());
+      if (!isRecord(input.bundle) || input.bundle.origin !== input.origin) {
+        fail("The election bundle origin does not match the expected election.");
       }
-      for (const item of input.aggregates) {
-        if (
-          item === null ||
-          typeof item !== "object" ||
-          !("q" in item) ||
-          !("o" in item) ||
-          !("A" in item) ||
-          !("B" in item) ||
-          typeof item.q !== "string" ||
-          typeof item.o !== "string" ||
-          typeof item.A !== "string" ||
-          typeof item.B !== "string"
-        ) {
-          fail("Tally aggregate shape is invalid");
-        }
-        const row = values.get(item.q);
-        if (row === undefined) fail("Tally question is unknown");
-        row.set(item.o, { A: decodeElementHex(item.A), B: decodeElementHex(item.B) });
+      const verified = verifyClosedElectionPrefix(input.bundle, {
+        logKey: input.verifierKey,
+        witnessKeys: input.witnessKeys,
+        minCosigners: input.minCosigners
+      });
+      if (!verified.ok)
+        fail(`The closed election bundle did not verify: ${verified.errors.join(", ")}.`);
+      const manifest = verified.manifest;
+      if (encodeHex(manifestHash(manifest)) !== encodeHex(manifestHash(input.manifest))) {
+        fail("The closed election bundle manifest does not match this trustee session.");
       }
-      const aggregate: Aggregate = { counted: 0, values };
+      const commits = checkedCommits(verified.commits, manifest);
+      assertPublishedCommitMatches(current.secrets, manifest, commits);
       return createPartialDecryptionBody(
-        manifestHash(input.manifest),
+        manifestHash(manifest),
         jointElectionKey(commits),
         current.secrets.index,
         current.secretShare,
         trusteeVerificationKey(commits, current.secrets.index),
-        input.manifest,
-        aggregate,
+        manifest,
+        verified.aggregate,
         secureRandomBytes
       );
     }

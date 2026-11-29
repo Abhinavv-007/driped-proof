@@ -16,6 +16,10 @@ export interface RpcPayloads {
   "ballot.create": {
     manifest: BallotManifest;
     commits: unknown[];
+    setupReceipts: unknown[];
+    verifierKey: string;
+    origin: string;
+    minCosigners: number;
     credentialSecret: string;
     selection: Record<string, string[]>;
     prev: string;
@@ -23,6 +27,10 @@ export interface RpcPayloads {
   "ballot.verifyReveal": {
     manifest: BallotManifest;
     commits: unknown[];
+    setupReceipts: unknown[];
+    verifierKey: string;
+    origin: string;
+    minCosigners: number;
     ballot: unknown;
     reveal: unknown;
   };
@@ -51,8 +59,11 @@ export interface RpcPayloads {
   "trustee.partial": {
     handle: string;
     manifest: BallotManifest;
-    commits: unknown[];
-    aggregates: unknown[];
+    bundle: unknown;
+    origin: string;
+    verifierKey: string;
+    witnessKeys: string[];
+    minCosigners: number;
   };
   "receipt.verify": {
     receipt: unknown;

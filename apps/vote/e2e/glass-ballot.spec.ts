@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { Buffer } from "node:buffer";
 import { resolve } from "node:path";
 import { expect, test, type Page, type Route } from "@playwright/test";
@@ -8,6 +8,7 @@ import type { BallotManifest } from "../src/model";
 const id = "garden-vote-2026";
 const origin = `proof.driped.in/ballot/${id}`;
 const previewOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PREVIEW_PORT ?? "4173"}`;
+const apiOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_API_PORT ?? "8787"}`;
 const secret = "A".repeat(43);
 const turnstileConfigured = Boolean(process.env.VITE_TURNSTILE_SITEKEY?.trim());
 const now = Math.floor(Date.now() / 1000);
@@ -100,7 +101,7 @@ test("serves the deployment Content Security Policy", async ({ page }) => {
   const response = await page.goto("/");
   const policy = response?.headers()["content-security-policy"] ?? "";
   expect(policy).toContain("trusted-types glass-worker");
-  expect(policy).toContain("connect-src 'self' http://127.0.0.1:8787");
+  expect(policy).toContain(`connect-src 'self' ${apiOrigin}`);
   if (turnstileConfigured) {
     expect(policy).toContain("script-src 'self' https://challenges.cloudflare.com");
     expect(policy).toContain("frame-src https://challenges.cloudflare.com");
@@ -170,7 +171,7 @@ async function installMocks(
             case "credentials.generate":
               return Array.from({ length: Number(message.payload.count) }, (_, index) => ({
                 publicKey: (index + 1).toString(16).padStart(64, "0"),
-                secret: "A".repeat(43)
+                secret: String(index + 1).padStart(43, "0")
               }));
             case "trustee.create":
               return { handle: "trustee-handle", commit: { index: message.payload.index } };
@@ -319,6 +320,14 @@ async function installMocks(
         json: { v: 1, origin, checkpoint: "signed-checkpoint", entries: [] }
       });
     if (path.endsWith("/aggregates")) return route.fulfill({ status: 200, headers, json: [] });
+    if (path.includes("/entries/") && path.endsWith("/receipt")) {
+      const index = Number(path.split("/").at(-2));
+      return route.fulfill({
+        status: 200,
+        headers,
+        json: { index, receipt: { ...receipt, index } }
+      });
+    }
     if (path.endsWith("/last"))
       return route.fulfill({ status: 200, headers, json: { lastTracker: "" } });
     if (path.includes("/ballots/"))
@@ -462,6 +471,54 @@ test("reloads a partial credential upload, resumes from voters.csv, and opens", 
   );
   await page.getByRole("button", { name: "Resume upload" }).click();
   await expect(page.getByText(`${voters} / ${voters} public keys`, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Prepare to open/ }).click();
+  await page.getByRole("button", { name: "Open election" }).click();
+  await expect(page.getByRole("button", { name: "Force close election" })).toBeVisible();
+});
+
+test("reloads before the first credential upload and resumes from the downloaded voters.csv", async ({
+  page
+}) => {
+  await installMocks(
+    page,
+    { value: "setup" },
+    { chunks: 0, totalChunks: 1, credentials: 0, voters: 3, uploadedChunks: [] }
+  );
+  await page.goto("/organize");
+  const accessKit = JSON.stringify({
+    election: id,
+    organizerToken: token,
+    trusteeTokens: [token, token, token],
+    credentialToken: token
+  });
+  const accessKitFile = {
+    name: "organizer-kit.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(accessKit)
+  };
+  await page.getByLabel("Access kit JSON").setInputFiles(accessKitFile);
+  await page.getByRole("button", { name: "Generate voter keys" }).click();
+  await expect(page.getByRole("button", { name: "Credentials generated" })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download voters.csv" }).click();
+  const download = await downloadPromise;
+  const downloadedPath = await download.path();
+  if (downloadedPath === null) throw new Error("The voters.csv download did not produce a file");
+  const csv = await readFile(downloadedPath);
+
+  await page.reload();
+  await page.getByLabel("Access kit JSON").setInputFiles(accessKitFile);
+  await expect(page.getByRole("button", { name: "Load voters.csv to resume" })).toBeVisible();
+  await page.getByLabel("Voters CSV").setInputFiles({
+    name: "voters.csv",
+    mimeType: "text/csv",
+    buffer: csv
+  });
+  await expect(
+    page.getByText(/Voters file verified against the uploaded credentials/)
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Upload public keys" }).click();
+  await expect(page.getByText("3 / 3 public keys", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Prepare to open/ }).click();
   await page.getByRole("button", { name: "Open election" }).click();
   await expect(page.getByRole("button", { name: "Force close election" })).toBeVisible();

@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const previewPort = Number(process.env.PLAYWRIGHT_PREVIEW_PORT ?? 4173);
+const apiPort = Number(process.env.PLAYWRIGHT_API_PORT ?? 8787);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -15,9 +16,13 @@ export default defineConfig({
   webServer: [
     {
       command: "pnpm start:e2e-services",
-      port: 8787,
+      port: apiPort,
       reuseExistingServer: !process.env.CI,
-      timeout: 120_000
+      timeout: 120_000,
+      env: {
+        PLAYWRIGHT_API_PORT: String(apiPort),
+        PLAYWRIGHT_PREVIEW_PORT: String(previewPort)
+      }
     },
     {
       command: "pnpm preview:e2e",

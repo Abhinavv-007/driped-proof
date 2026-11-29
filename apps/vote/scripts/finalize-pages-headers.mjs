@@ -2,6 +2,7 @@ import process from "node:process";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { URL, fileURLToPath } from "node:url";
+import { loadEnv } from "vite";
 
 /**
  * @param {string} headers
@@ -28,11 +29,17 @@ export function finalizePagesHeaders(
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const configuredBase = process.env.VITE_BALLOT_API ?? "https://ballot-api.driped.in";
+  const viteEnv = loadEnv(process.env.MODE ?? "production", process.cwd(), "VITE_");
+  const configuredBase =
+    process.env.VITE_BALLOT_API ?? viteEnv.VITE_BALLOT_API ?? "https://ballot-api.driped.in";
   const headersPath = resolve("dist/_headers");
   const headers = await readFile(headersPath, "utf8");
   await writeFile(
     headersPath,
-    finalizePagesHeaders(headers, configuredBase, process.env.VITE_TURNSTILE_SITEKEY ?? "")
+    finalizePagesHeaders(
+      headers,
+      configuredBase,
+      process.env.VITE_TURNSTILE_SITEKEY ?? viteEnv.VITE_TURNSTILE_SITEKEY ?? ""
+    )
   );
 }

@@ -239,12 +239,15 @@ export function TrusteePage() {
     setBusy(true);
     setActionError("");
     try {
-      const aggregates = await api.aggregates(id);
+      const bundle = await api.exportBundle(id);
       const body = await cryptoClient.call("trustee.partial", {
         handle,
         manifest: summary.manifest,
-        commits: commitBodies,
-        aggregates
+        bundle,
+        origin: summary.origin,
+        verifierKey: summary.verifierKey,
+        witnessKeys: [],
+        minCosigners: 0
       });
       await api.partialDecrypt(id, token, body);
       setNotice("Partial decryption published. The count is now publicly checkable.");

@@ -854,6 +854,50 @@ describe("ballot-api HTTP Worker", () => {
     expect(board.body.filter((entry) => entry.kind === "ballot.trustee-commit")).toHaveLength(2);
   });
 
+  it("returns receipts only for published entry indices", async () => {
+    const manifest = { ...fixtureManifest(1), id: "entry-receipt-election" };
+    const fixture = await makeFixture(1, manifest);
+    const tokens = await createElection(fixture);
+    const manifestReceipt = await request<{
+      index: number;
+      receipt: { index: number; origin: string };
+    }>(`/v1/elections/${manifest.id}/entries/0/receipt`);
+    expect(manifestReceipt.response.status).toBe(200);
+    expect(manifestReceipt.body.index).toBe(0);
+    expect(manifestReceipt.body.receipt.index).toBe(0);
+    expect(manifestReceipt.body.receipt.origin).toBe(`proof.driped.in/ballot/${manifest.id}`);
+
+    for (const index of ["not-an-index", "-1", "9007199254740992"]) {
+      const invalid = await request(`/v1/elections/${manifest.id}/entries/${index}/receipt`);
+      expectError(invalid, 400, "invalid_index");
+    }
+    const unpublished = await request(`/v1/elections/${manifest.id}/entries/1/receipt`);
+    expectError(unpublished, 404, "not_found");
+
+    const commit = fixture.commits[0];
+    const trusteeToken = tokens.trusteeTokens[0];
+    if (commit === undefined || trusteeToken === undefined) {
+      throw new Error("Missing first trustee commitment");
+    }
+    const appended = await post(
+      `/v1/elections/${manifest.id}/trustee-commit`,
+      commit,
+      trusteeToken
+    );
+    expect(appended.response.status).toBe(200);
+    const commitReceipt = await request<{ index: number; receipt: { index: number } }>(
+      `/v1/elections/${manifest.id}/entries/1/receipt`
+    );
+    expect(commitReceipt.response.status).toBe(200);
+    expect(commitReceipt.body.index).toBe(1);
+    expect(commitReceipt.body.receipt.index).toBe(1);
+
+    const method = await request(`/v1/elections/${manifest.id}/entries/0/receipt`, {
+      method: "POST"
+    });
+    expect(method.response.status).toBe(405);
+  });
+
   it("enforces per-credential cast rate limits", async () => {
     const manifest = { ...fixtureManifest(1), id: "rate-limit-election" };
     const fixture = await makeFixture(1, manifest);

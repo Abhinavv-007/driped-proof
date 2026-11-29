@@ -18,7 +18,7 @@ import { assertSafeJson, canonicalJsonBytes, exactKeys, isRecord } from "./json.
 import { validateManifest } from "./manifest.js";
 import type { BallotManifest } from "./manifest.js";
 import { verifyPartialDecryption, verifyResultTotals, aggregateLastBallots } from "./tally.js";
-import type { PartialDecryptionBody } from "./tally.js";
+import type { Aggregate, PartialDecryptionBody } from "./tally.js";
 
 export interface ElectionBundleEntry {
   index: number;
@@ -111,13 +111,16 @@ function validateShareBody(entry: ParsedEntry, n: number): void {
 
 function verifyEventOrder(
   entries: readonly ParsedEntry[],
-  manifest: BallotManifest
+  manifest: BallotManifest,
+  mode: "complete" | "closed-prefix"
 ): {
   commits: TrusteeCommit[];
   credentialKeys: string[];
   ballots: Ballot[];
   partialEvents: Array<{ index: number; body: PartialDecryptionBody }>;
+  aggregate: Aggregate;
   result: unknown;
+  hasResult: boolean;
 } {
   let cursor = 1;
   const take = (kind: string): ParsedEntry => {
@@ -264,11 +267,180 @@ function verifyEventOrder(
     seenPartials.add(index);
     partialEvents.push({ index, body: body as unknown as PartialDecryptionBody });
   }
-  if (partialEvents.length < manifest.trustees.k)
+  if (mode === "complete" && partialEvents.length < manifest.trustees.k)
     fail("TALLY_INVALID", "Not enough trustee decryptions");
-  const resultEntry = take("ballot.result");
+  const hasResult = mode === "complete" || entries[cursor]?.kind === "ballot.result";
+  let result: unknown = undefined;
+  if (hasResult) {
+    const resultEntry = take("ballot.result");
+    result = resultEntry.body;
+    if (mode === "closed-prefix" && partialEvents.length < manifest.trustees.k) {
+      fail("TALLY_INVALID", "Not enough trustee decryptions");
+    }
+  }
   if (cursor !== entries.length) fail("EVENT_ORDER", "Unexpected entries after ballot.result");
-  return { commits, credentialKeys, ballots, partialEvents, result: resultEntry.body };
+  return { commits, credentialKeys, ballots, partialEvents, aggregate, result, hasResult };
+}
+
+interface VerifiedElectionBundle {
+  manifest: BallotManifest;
+  commits: TrusteeCommit[];
+  aggregate: Aggregate;
+  partialEvents: Array<{ index: number; body: PartialDecryptionBody }>;
+  result: unknown;
+  hasResult: boolean;
+}
+
+export type ClosedElectionPrefixVerification =
+  | {
+      ok: true;
+      manifest: BallotManifest;
+      commits: TrusteeCommit[];
+      aggregate: Aggregate;
+    }
+  | { ok: false; errors: VerifyErrorCode[] };
+
+function verifyElectionBundleData(
+  input: unknown,
+  options: VerifyElectionOptions,
+  mode: "complete" | "closed-prefix"
+): VerifiedElectionBundle {
+  assertSafeJson(input);
+  if (
+    !isRecord(input) ||
+    !exactKeys(input, ["v", "origin", "checkpoint", "entries"]) ||
+    input.v !== 1 ||
+    typeof input.origin !== "string" ||
+    typeof input.checkpoint !== "string" ||
+    !Array.isArray(input.entries)
+  ) {
+    fail("BUNDLE_INVALID", "Invalid election bundle");
+  }
+  const originMatch = /^proof\.driped\.in\/ballot\/([a-z0-9][a-z0-9-]{7,62})$/.exec(input.origin);
+  if (originMatch === null || originMatch[0] !== input.origin) {
+    fail("BUNDLE_INVALID", "Invalid ballot origin");
+  }
+  if (
+    typeof options.logKey !== "string" ||
+    !Array.isArray(options.witnessKeys ?? []) ||
+    !Number.isSafeInteger(options.minCosigners ?? 0) ||
+    (options.minCosigners ?? 0) < 0
+  ) {
+    fail("BUNDLE_INVALID", "Invalid verifier options");
+  }
+  let checkpoint;
+  try {
+    checkpoint = parseCheckpoint(input.checkpoint);
+  } catch {
+    fail("CHECKPOINT_INVALID", "Invalid checkpoint");
+  }
+  let verified;
+  try {
+    verified = verifyCheckpoint(
+      input.checkpoint,
+      [options.logKey],
+      options.witnessKeys ?? [],
+      options.now === undefined ? {} : { now: options.now }
+    );
+  } catch {
+    fail("CHECKPOINT_UNTRUSTED", "Checkpoint signature did not verify");
+  }
+  if (verified.cosigners.length < (options.minCosigners ?? 0)) {
+    fail("COSIGNER_THRESHOLD", "Cosigner threshold was not met");
+  }
+  if (checkpoint.origin !== input.origin || originMatch[1] === undefined) {
+    fail("CHECKPOINT_ORIGIN", "Checkpoint origin does not match bundle");
+  }
+  if (input.entries.length !== Number(checkpoint.size)) fail("ENTRY_COUNT", "Entry count mismatch");
+
+  const parsed: ParsedEntry[] = [];
+  const exactEntries: Uint8Array[] = [];
+  for (let index = 0; index < input.entries.length; index += 1) {
+    const item = input.entries[index];
+    if (
+      !isRecord(item) ||
+      !exactKeys(item, ["index", "entry", "body"]) ||
+      !Number.isSafeInteger(item.index) ||
+      typeof item.entry !== "string"
+    ) {
+      fail("ENTRY_INVALID", "Invalid entry bundle element");
+    }
+    if (item.index !== index) fail("ENTRY_INDEX", "Entry index mismatch");
+    let bytes: Uint8Array;
+    let entry;
+    try {
+      bytes = decodeBase64(item.entry);
+      if (bytes.length >= 65_536) fail("ENTRY_INVALID", "Entry exceeds 64 KiB");
+      entry = decodeEntry(bytes);
+    } catch {
+      fail("ENTRY_INVALID", "Invalid or non-canonical entry");
+    }
+    let bodyBytes: Uint8Array;
+    try {
+      bodyBytes = canonicalJsonBytes(item.body);
+    } catch {
+      fail("BODY_COMMITMENT", "Invalid entry body");
+    }
+    if (bodyBytes.length >= 65_536) fail("BODY_COMMITMENT", "Entry body exceeds 64 KiB");
+    const bodyDigest = encodeHex(sha256(bodyBytes));
+    if (bodyDigest !== entry.c) fail("BODY_COMMITMENT", "Entry body commitment mismatch");
+    exactEntries.push(bytes);
+    parsed.push({ index, kind: entry.kind, t: entry.t, c: entry.c, bytes, body: item.body });
+  }
+  if (exactEntries.length === 0 || parsed[0]?.kind !== "ballot.manifest") {
+    fail("MANIFEST_INVALID", "Entry zero must be ballot.manifest");
+  }
+  if (!equalBytes(rootFromLeaves(exactEntries), checkpoint.root)) {
+    fail("ROOT_MISMATCH", "Election bundle root does not match checkpoint");
+  }
+  const manifestEntry = parsed[0];
+  if (manifestEntry === undefined) fail("MANIFEST_INVALID", "Missing manifest entry");
+  try {
+    validateManifest(manifestEntry.body);
+  } catch {
+    fail("MANIFEST_INVALID", "Invalid manifest");
+  }
+  const manifest = manifestEntry.body as BallotManifest;
+  if (manifest.id !== originMatch[1])
+    fail("CHECKPOINT_ORIGIN", "Election id does not match origin");
+  if (parsed.length !== Number(checkpoint.size)) fail("ENTRY_COUNT", "Entry count mismatch");
+
+  const events = verifyEventOrder(parsed, manifest, mode);
+  return {
+    manifest,
+    commits: events.commits,
+    aggregate: events.aggregate,
+    partialEvents: events.partialEvents,
+    result: events.result,
+    hasResult: events.hasResult
+  };
+}
+
+function verifyElectionBundleTotals(
+  bundle: VerifiedElectionBundle
+): Record<string, Record<string, number>> | null {
+  if (!bundle.hasResult) return null;
+  const partialMap = new Map<
+    string,
+    Map<string, Map<number, ReturnType<typeof decodeElementHex>>>
+  >();
+  for (const question of bundle.manifest.questions) {
+    const row = new Map<string, Map<number, ReturnType<typeof decodeElementHex>>>();
+    for (const option of question.options) row.set(option.id, new Map());
+    partialMap.set(question.id, row);
+  }
+  for (const event of bundle.partialEvents) {
+    let cursor = 0;
+    for (const question of bundle.manifest.questions) {
+      for (const option of question.options) {
+        const item = event.body.decryptions[cursor];
+        const D = decodeElementHex(item?.D);
+        partialMap.get(question.id)?.get(option.id)?.set(event.index, D);
+        cursor += 1;
+      }
+    }
+  }
+  return verifyResultTotals(bundle.aggregate, bundle.manifest, partialMap, bundle.result);
 }
 
 function verifyElectionBundleInner(
@@ -276,130 +448,8 @@ function verifyElectionBundleInner(
   options: VerifyElectionOptions
 ): ElectionVerification {
   try {
-    assertSafeJson(input);
-    if (
-      !isRecord(input) ||
-      !exactKeys(input, ["v", "origin", "checkpoint", "entries"]) ||
-      input.v !== 1 ||
-      typeof input.origin !== "string" ||
-      typeof input.checkpoint !== "string" ||
-      !Array.isArray(input.entries)
-    ) {
-      fail("BUNDLE_INVALID", "Invalid election bundle");
-    }
-    const originMatch = /^proof\.driped\.in\/ballot\/([a-z0-9][a-z0-9-]{7,62})$/.exec(input.origin);
-    if (originMatch === null || originMatch[0] !== input.origin) {
-      fail("BUNDLE_INVALID", "Invalid ballot origin");
-    }
-    if (
-      typeof options.logKey !== "string" ||
-      !Array.isArray(options.witnessKeys ?? []) ||
-      !Number.isSafeInteger(options.minCosigners ?? 0) ||
-      (options.minCosigners ?? 0) < 0
-    ) {
-      fail("BUNDLE_INVALID", "Invalid verifier options");
-    }
-    let checkpoint;
-    try {
-      checkpoint = parseCheckpoint(input.checkpoint);
-    } catch {
-      fail("CHECKPOINT_INVALID", "Invalid checkpoint");
-    }
-    let verified;
-    try {
-      verified = verifyCheckpoint(
-        input.checkpoint,
-        [options.logKey],
-        options.witnessKeys ?? [],
-        options.now === undefined ? {} : { now: options.now }
-      );
-    } catch {
-      fail("CHECKPOINT_UNTRUSTED", "Checkpoint signature did not verify");
-    }
-    if (verified.cosigners.length < (options.minCosigners ?? 0)) {
-      fail("COSIGNER_THRESHOLD", "Cosigner threshold was not met");
-    }
-    if (checkpoint.origin !== input.origin || originMatch[1] === undefined) {
-      fail("CHECKPOINT_ORIGIN", "Checkpoint origin does not match bundle");
-    }
-    if (input.entries.length !== Number(checkpoint.size))
-      fail("ENTRY_COUNT", "Entry count mismatch");
-
-    const parsed: ParsedEntry[] = [];
-    const exactEntries: Uint8Array[] = [];
-    for (let index = 0; index < input.entries.length; index += 1) {
-      const item = input.entries[index];
-      if (
-        !isRecord(item) ||
-        !exactKeys(item, ["index", "entry", "body"]) ||
-        !Number.isSafeInteger(item.index) ||
-        typeof item.entry !== "string"
-      ) {
-        fail("ENTRY_INVALID", "Invalid entry bundle element");
-      }
-      if (item.index !== index) fail("ENTRY_INDEX", "Entry index mismatch");
-      let bytes: Uint8Array;
-      let entry;
-      try {
-        bytes = decodeBase64(item.entry);
-        if (bytes.length >= 65_536) fail("ENTRY_INVALID", "Entry exceeds 64 KiB");
-        entry = decodeEntry(bytes);
-      } catch {
-        fail("ENTRY_INVALID", "Invalid or non-canonical entry");
-      }
-      let bodyBytes: Uint8Array;
-      try {
-        bodyBytes = canonicalJsonBytes(item.body);
-      } catch {
-        fail("BODY_COMMITMENT", "Invalid entry body");
-      }
-      if (bodyBytes.length >= 65_536) fail("BODY_COMMITMENT", "Entry body exceeds 64 KiB");
-      const bodyDigest = encodeHex(sha256(bodyBytes));
-      if (bodyDigest !== entry.c) fail("BODY_COMMITMENT", "Entry body commitment mismatch");
-      exactEntries.push(bytes);
-      parsed.push({ index, kind: entry.kind, t: entry.t, c: entry.c, bytes, body: item.body });
-    }
-    if (exactEntries.length === 0 || parsed[0]?.kind !== "ballot.manifest") {
-      fail("MANIFEST_INVALID", "Entry zero must be ballot.manifest");
-    }
-    if (!equalBytes(rootFromLeaves(exactEntries), checkpoint.root)) {
-      fail("ROOT_MISMATCH", "Election bundle root does not match checkpoint");
-    }
-    const manifestEntry = parsed[0];
-    if (manifestEntry === undefined) fail("MANIFEST_INVALID", "Missing manifest entry");
-    try {
-      validateManifest(manifestEntry.body);
-    } catch {
-      fail("MANIFEST_INVALID", "Invalid manifest");
-    }
-    const manifest = manifestEntry.body as BallotManifest;
-    if (manifest.id !== originMatch[1])
-      fail("CHECKPOINT_ORIGIN", "Election id does not match origin");
-    if (parsed.length !== Number(checkpoint.size)) fail("ENTRY_COUNT", "Entry count mismatch");
-
-    const events = verifyEventOrder(parsed, manifest);
-    const aggregate = aggregateLastBallots(manifest, events.ballots);
-    const partialMap = new Map<
-      string,
-      Map<string, Map<number, ReturnType<typeof decodeElementHex>>>
-    >();
-    for (const question of manifest.questions) {
-      const row = new Map<string, Map<number, ReturnType<typeof decodeElementHex>>>();
-      for (const option of question.options) row.set(option.id, new Map());
-      partialMap.set(question.id, row);
-    }
-    for (const event of events.partialEvents) {
-      let cursor = 0;
-      for (const question of manifest.questions) {
-        for (const option of question.options) {
-          const item = event.body.decryptions[cursor];
-          const D = decodeElementHex(item?.D);
-          partialMap.get(question.id)?.get(option.id)?.set(event.index, D);
-          cursor += 1;
-        }
-      }
-    }
-    const totals = verifyResultTotals(aggregate, manifest, partialMap, events.result);
+    const bundle = verifyElectionBundleData(input, options, "complete");
+    const totals = verifyElectionBundleTotals(bundle);
     if (totals === null) fail("TALLY_INVALID", "Tally result did not verify");
     return success(totals);
   } catch (error) {
@@ -408,11 +458,41 @@ function verifyElectionBundleInner(
   }
 }
 
+function verifyClosedElectionPrefixInner(
+  input: unknown,
+  options: VerifyElectionOptions
+): ClosedElectionPrefixVerification {
+  try {
+    const bundle = verifyElectionBundleData(input, options, "closed-prefix");
+    if (bundle.hasResult && verifyElectionBundleTotals(bundle) === null) {
+      fail("TALLY_INVALID", "Tally result did not verify");
+    }
+    return {
+      ok: true,
+      manifest: bundle.manifest,
+      commits: bundle.commits,
+      aggregate: bundle.aggregate
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      errors: [error instanceof BallotError ? error.code : "BUNDLE_INVALID"]
+    };
+  }
+}
+
 export function verifyElectionBundle(
   bundle: unknown,
   opts: VerifyElectionOptions
 ): ElectionVerification {
   return verifyElectionBundleInner(bundle, opts);
+}
+
+export function verifyClosedElectionPrefix(
+  bundle: unknown,
+  opts: VerifyElectionOptions
+): ClosedElectionPrefixVerification {
+  return verifyClosedElectionPrefixInner(bundle, opts);
 }
 
 function equalBytes(left: Uint8Array, right: Uint8Array): boolean {

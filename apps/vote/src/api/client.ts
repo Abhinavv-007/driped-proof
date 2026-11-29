@@ -1,5 +1,4 @@
 import type {
-  AggregateItem,
   BallotManifest,
   BoardEntry,
   CastResponse,
@@ -193,20 +192,6 @@ function isBundle(value: unknown): value is ElectionBundle {
   );
 }
 
-function isAggregates(value: unknown): value is AggregateItem[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        exact(item, ["q", "o", "A", "B"]) &&
-        isString(item.q) &&
-        isString(item.o) &&
-        isString(item.A) &&
-        isString(item.B)
-    )
-  );
-}
-
 function responseGuard<T>(guard: Guard<T>, value: unknown): T {
   if (!guard(value)) throw new ApiError(502, "invalid_response");
   return value;
@@ -283,8 +268,12 @@ export const api = {
   exportBundle(id: string) {
     return request(`/v1/elections/${encodeURIComponent(id)}/export`, {}, isBundle);
   },
-  aggregates(id: string) {
-    return request(`/v1/elections/${encodeURIComponent(id)}/aggregates`, {}, isAggregates);
+  entryReceipt(id: string, index: number) {
+    return request(
+      `/v1/elections/${encodeURIComponent(id)}/entries/${index}/receipt`,
+      {},
+      isEntryResponse
+    );
   },
   ballotReceipt(id: string, tracker: string) {
     return request(
