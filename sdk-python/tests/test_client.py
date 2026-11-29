@@ -176,6 +176,78 @@ def test_log_snapshots_nested_metadata_before_mutation():
     assert seen[0]["events"][0]["meta"] == {"nested": {"value": "before"}}
 
 
+def test_log_rejects_unencodable_unicode_immediately():
+    client = AuditClient(api_key=_api_key(), log="test-log-1234", mode="hosted")
+    try:
+        client.log({
+            "actor": "app",
+            "action": "read",
+            "resource": "\ud800",
+            "ts": 1,
+        })
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected JCS to reject a lone surrogate")
+    client.close()
+
+
+def test_flush_worker_reports_unexpected_errors_and_keeps_running():
+    errors: list[Exception] = []
+    sent: list[dict] = []
+
+    class Response:
+        status = 202
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b"{}"
+
+    def opener(request, **_kwargs):
+        sent.append(json.loads(request.data))
+        return Response()
+
+    client = AuditClient(
+        api_key=_api_key(),
+        log="test-log-1234",
+        mode="hosted",
+        opener=opener,
+        on_error=errors.append,
+    )
+    original = client._serialize_batch
+    failures = 1
+
+    def fail_once(batch):
+        nonlocal failures
+        if failures:
+            failures -= 1
+            raise RuntimeError("serialization failed")
+        return original(batch)
+
+    client._serialize_batch = fail_once
+    first = client.log({"actor": "app", "action": "read", "resource": "/one", "ts": 1})
+    client.flush(timeout=2)
+    try:
+        first._appended.result(timeout=2)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("expected the first append to fail")
+    assert errors and str(errors[0]) == "serialization failed"
+    assert client._thread.is_alive()
+    second = client.log({"actor": "app", "action": "read", "resource": "/two", "ts": 2})
+    client.flush(timeout=2)
+    assert second._appended.result(timeout=2) is None
+    assert len(sent) == 1
+    client.close()
+
+
 def test_flush_waits_for_threshold_or_one_second_before_sending():
     started = threading.Event()
 

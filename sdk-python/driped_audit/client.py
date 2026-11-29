@@ -107,6 +107,7 @@ class AuditClient:
         self._sleep = sleep
         self._condition = threading.Condition()
         self._buffer: list[AuditHandle] = []
+        self._active_batch: list[AuditHandle] = []
         self._in_flight = 0
         self._pending_count = 0
         self._flush_at: float | None = None
@@ -138,7 +139,7 @@ class AuditClient:
                 self._sequence += 1
                 normalized["source"] = self._source
                 normalized["seq"] = self._sequence
-            normalized = copy.deepcopy(normalized)
+            normalized = json.loads(jcs(copy.deepcopy(normalized)))
             commitment = None
             if self._mode == "commit":
                 salt = secrets.token_bytes(32)
@@ -227,89 +228,106 @@ class AuditClient:
             } for item in batch]
         return json.dumps({"events": events}, separators=(",", ":"), ensure_ascii=False).encode()
 
+    def _report_error(self, error: Exception) -> None:
+        if self._on_error is not None:
+            try:
+                self._on_error(error)
+            except Exception:
+                pass
+
     def _run(self) -> None:
         heartbeat_at = time.monotonic() + self._heartbeat_seconds
         while True:
-            with self._condition:
-                while True:
-                    current = time.monotonic()
-                    run_heartbeat = self._source is not None and current >= heartbeat_at
-                    should_flush = bool(self._buffer) and (
-                        self._flush_requested
-                        or len(self._buffer) >= MAX_BATCH_SIZE
-                        or (self._flush_at is not None and current >= self._flush_at)
-                        or self._stop
-                    )
-                    if should_flush or run_heartbeat or (self._stop and not self._buffer):
-                        break
-                    deadlines = [current + 1]
-                    if self._source is not None:
-                        deadlines.append(heartbeat_at)
-                    if self._buffer and self._flush_at is not None:
-                        deadlines.append(self._flush_at)
-                    self._condition.wait(timeout=max(0.01, min(deadlines) - current))
-                if self._stop and not self._buffer:
-                    return
-                if run_heartbeat:
-                    heartbeat_at = time.monotonic() + self._heartbeat_seconds
-                if should_flush:
-                    batch = []
-                    oversized = []
-                    while self._buffer and len(batch) < MAX_BATCH_SIZE:
-                        candidate = self._buffer[0]
-                        if len(self._serialize_batch([*batch, candidate])) > MAX_BATCH_BYTES:
-                            if batch:
-                                break
-                            oversized.append(self._buffer.pop(0))
-                            self._pending_count -= 1
-                            continue
-                        batch.append(self._buffer.pop(0))
-                    self._in_flight += int(bool(batch))
-                    self._flush_requested = bool(self._buffer)
-                    self._flush_at = (
-                        time.monotonic() + 1 if self._buffer else None
-                    )
-                else:
-                    batch = []
-                    oversized = []
-            for item in oversized:
-                error = ValueError("Audit event exceeds the maximum request body size")
-                if not item._appended.done():
-                    item._appended.set_exception(error)
-                if self._on_error is not None:
-                    try:
-                        self._on_error(error)
-                    except Exception:
-                        pass
-            if batch:
-                try:
-                    self._append(batch)
-                except Exception as error:
-                    for item in batch:
-                        if not item._appended.done():
-                            item._appended.set_exception(error)
-                    if self._on_error is not None:
-                        self._on_error(error)
-                else:
-                    for item in batch:
-                        if not item._appended.done():
-                            item._appended.set_result(None)
-                finally:
+            batch: list[AuditHandle] = []
+            oversized: list[AuditHandle] = []
+            try:
+                with self._condition:
+                    while True:
+                        current = time.monotonic()
+                        run_heartbeat = self._source is not None and current >= heartbeat_at
+                        should_flush = bool(self._buffer) and (
+                            self._flush_requested
+                            or len(self._buffer) >= MAX_BATCH_SIZE
+                            or (self._flush_at is not None and current >= self._flush_at)
+                            or self._stop
+                        )
+                        if should_flush or run_heartbeat or (self._stop and not self._buffer):
+                            break
+                        deadlines = [current + 1]
+                        if self._source is not None:
+                            deadlines.append(heartbeat_at)
+                        if self._buffer and self._flush_at is not None:
+                            deadlines.append(self._flush_at)
+                        self._condition.wait(timeout=max(0.01, min(deadlines) - current))
+                    if self._stop and not self._buffer:
+                        return
+                    if run_heartbeat:
+                        heartbeat_at = time.monotonic() + self._heartbeat_seconds
+                    if should_flush:
+                        while self._buffer and len(batch) < MAX_BATCH_SIZE:
+                            candidate = self._buffer[0]
+                            if len(self._serialize_batch([*batch, candidate])) > MAX_BATCH_BYTES:
+                                if batch:
+                                    break
+                                oversized.append(self._buffer.pop(0))
+                                continue
+                            batch.append(self._buffer.pop(0))
+                        self._active_batch = batch
+                        self._in_flight += int(bool(batch))
+                        self._flush_requested = bool(self._buffer)
+                        self._flush_at = time.monotonic() + 1 if self._buffer else None
+                for item in oversized:
+                    error = ValueError("Audit event exceeds the maximum request body size")
+                    if not item._appended.done():
+                        item._appended.set_exception(error)
+                    self._report_error(error)
+                if oversized:
                     with self._condition:
-                        self._in_flight -= 1
-                        self._pending_count -= len(batch)
+                        self._pending_count -= len(oversized)
                         self._condition.notify_all()
-            if run_heartbeat and not self._stop:
-                try:
-                    self.log({
-                        "actor": "driped-audit-sdk",
-                        "action": "audit.heartbeat",
-                        "resource": self._source,
-                        "ts": int(time.time() * 1000),
-                    })
-                except Exception as error:
-                    if self._on_error is not None:
-                        self._on_error(error)
+                    oversized.clear()
+                if batch:
+                    try:
+                        self._append(batch)
+                    except Exception as error:
+                        for item in batch:
+                            if not item._appended.done():
+                                item._appended.set_exception(error)
+                        self._report_error(error)
+                    else:
+                        for item in batch:
+                            if not item._appended.done():
+                                item._appended.set_result(None)
+                    finally:
+                        with self._condition:
+                            self._in_flight -= 1
+                            self._pending_count -= len(batch)
+                            self._active_batch = []
+                            self._condition.notify_all()
+                if run_heartbeat and not self._stop:
+                    try:
+                        self.log({
+                            "actor": "driped-audit-sdk",
+                            "action": "audit.heartbeat",
+                            "resource": self._source,
+                            "ts": int(time.time() * 1000),
+                        })
+                    except Exception as error:
+                        self._report_error(error)
+            except Exception as error:
+                self._report_error(error)
+                with self._condition:
+                    stranded = [*self._active_batch, *oversized, *self._buffer]
+                    self._active_batch = []
+                    self._buffer.clear()
+                    self._pending_count = 0
+                    self._in_flight = 0
+                    self._flush_requested = False
+                    self._flush_at = None
+                    self._condition.notify_all()
+                for item in stranded:
+                    if not item._appended.done():
+                        item._appended.set_exception(error)
 
     def flush(self, timeout: float | None = None) -> None:
         deadline = None if timeout is None else time.monotonic() + timeout
