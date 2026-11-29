@@ -582,14 +582,17 @@ export async function clearDeferredPayload(
   tenantId: string,
   logId: string,
   eventId: string,
+  deferredPayload: Uint8Array,
+  now: number,
   db: D1Database
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const result = await db
     .prepare(
-      "UPDATE audit_events SET deferred_payload = NULL WHERE tenant_id = ? AND log_id = ? AND event_id = ? AND deferred_payload IS NOT NULL"
+      "UPDATE audit_events SET deferred_payload = NULL WHERE tenant_id = ? AND log_id = ? AND event_id = ? AND status IN ('pending', 'preparing') AND deferred_payload = ? AND expires_at > ? AND (subject_hash IS NULL OR NOT EXISTS (SELECT 1 FROM subject_erasures WHERE subject_erasures.tenant_id = audit_events.tenant_id AND subject_erasures.log_id = audit_events.log_id AND subject_erasures.subject_hash = audit_events.subject_hash AND subject_erasures.state = 'destroyed' AND subject_erasures.destroyed_generation > audit_events.dek_generation))"
     )
-    .bind(tenantId, logId, eventId)
+    .bind(tenantId, logId, eventId, deferredPayload, now)
     .run();
+  return (result.meta.changes ?? 0) === 1;
 }
 
 export async function setEventPending(

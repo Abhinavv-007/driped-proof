@@ -16,6 +16,7 @@ import {
   createExport,
   createLog,
   createTenant,
+  expireEventMetadata,
   getEvent,
   getExport,
   getLog,
@@ -25,7 +26,7 @@ import {
 } from "../src/data.js";
 import auditWorker, { runScheduled } from "../src/index.js";
 import { auditEntry, processQueueMessages } from "../src/queue.js";
-import { storeCommitEvent } from "../src/events.js";
+import { payloadKey, storeCommitEvent, storeHostedEvents } from "../src/events.js";
 import { r2Budget } from "../src/r2-budget.js";
 import type { AuditEventRow, Env, ProofCoreClient, QueueMessage } from "../src/types.js";
 
@@ -88,6 +89,94 @@ describe("Audit queue ingestion", () => {
     await auditWorker.queue(batch, testEnv, createExecutionContext());
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 3600 });
     expect(ack).not.toHaveBeenCalled();
+  });
+
+  it("does not restore an expired deferred payload after cleanup races with its upload", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-deferred-expiry-race";
+    const eventId = crypto.randomUUID();
+    const now = Date.now();
+    await createTenant(
+      tenantId,
+      "deferred-expiry-race",
+      "Deferred expiry race",
+      "owner",
+      "deferred-expiry-race-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Deferred expiry race", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing deferred expiry race log");
+    const testEnv = Object.assign(Object.create(env), {
+      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(5)),
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
+    }) as Env;
+    await storeHostedEvents(
+      testEnv,
+      log,
+      [
+        {
+          id: eventId,
+          actor: "application",
+          action: "record.read",
+          resource: "/records/1",
+          ts: now
+        }
+      ],
+      now,
+      { deferPayload: true }
+    );
+
+    const bucket = testEnv.EVENTS;
+    const racedBucket = Object.create(bucket) as Env["EVENTS"];
+    Object.defineProperties(racedBucket, {
+      put: {
+        value: vi.fn(async (key: string, body: Uint8Array) => {
+          await bucket.delete(key);
+          await env.DB.prepare(
+            "UPDATE audit_events SET expires_at = ? WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
+          )
+            .bind(now - 1, tenantId, logId, eventId)
+            .run();
+          await expireEventMetadata(tenantId, logId, eventId, env.DB);
+          await bucket.put(key, body);
+        })
+      },
+      delete: {
+        value: vi.fn(async (key: string) => bucket.delete(key))
+      }
+    });
+    const append = vi.fn(async () => []);
+    const proof: ProofCoreClient = {
+      append,
+      r2Budget: safeR2Budget,
+      receipt: async () => {
+        throw new Error("unexpected receipt lookup");
+      },
+      verifierKey: async () => {
+        throw new Error("unexpected verifier key lookup");
+      },
+      consistency: async () => ({ checkpoint: "", proof: [] }),
+      signReadUrl: async () => ""
+    };
+    const queueEnv = Object.assign(Object.create(testEnv), {
+      EVENTS: racedBucket,
+      PROOF: proof
+    }) as Env;
+    await processQueueMessages(queueEnv, [{ tenantId, logId, eventId }], now);
+
+    expect(append).not.toHaveBeenCalled();
+    expect(await bucket.get(payloadKey(tenantId, logId, eventId))).toBeNull();
+    const expired = await getEvent(tenantId, logId, eventId, env.DB);
+    expect(expired).toMatchObject({
+      status: "pending",
+      expiresAt: now - 1,
+      deferredPayload: null,
+      actor: null,
+      action: null,
+      resource: null
+    });
   });
 
   it("acknowledges frozen export work and cron requeues its cursor when usage clears", async () => {

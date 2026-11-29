@@ -17,7 +17,7 @@ import {
 import { processAlertJob } from "./alerts.js";
 import { processAuditExport } from "./export.js";
 import { payloadKey } from "./events.js";
-import type { AuditExportMessage, Env, QueueMessage } from "./types.js";
+import type { AuditEventRow, AuditExportMessage, Env, QueueMessage } from "./types.js";
 import { HttpFailure } from "@driped/worker-kit";
 import { r2Budget, requireR2Writes } from "./r2-budget.js";
 
@@ -91,20 +91,38 @@ export async function processQueueMessages(
   for (const group of groups.values()) {
     const first = group[0];
     if (first === undefined) continue;
-    const rows = await pendingEvents(
+    const pendingRows = await pendingEvents(
       first.tenantId,
       first.logId,
       group.map((message) => message.eventId),
       env.DB
     );
-    if (rows.length === 0) continue;
-    for (const row of rows) {
+    if (pendingRows.length === 0) continue;
+    const rows: AuditEventRow[] = [];
+    for (const row of pendingRows) {
       const deferredPayload = row.deferredPayload;
-      if (deferredPayload === null || deferredPayload === undefined) continue;
+      if (deferredPayload === null || deferredPayload === undefined) {
+        rows.push(row);
+        continue;
+      }
       await requireR2Writes(env);
-      await env.EVENTS.put(payloadKey(row.tenantId, row.logId, row.eventId), deferredPayload);
-      await clearDeferredPayload(row.tenantId, row.logId, row.eventId, env.DB);
+      const key = payloadKey(row.tenantId, row.logId, row.eventId);
+      await env.EVENTS.put(key, deferredPayload);
+      const cleared = await clearDeferredPayload(
+        row.tenantId,
+        row.logId,
+        row.eventId,
+        deferredPayload,
+        now,
+        env.DB
+      );
+      if (!cleared) {
+        await env.EVENTS.delete(key);
+        continue;
+      }
+      rows.push({ ...row, deferredPayload: null });
     }
+    if (rows.length === 0) continue;
     const origin = auditOrigin(first.logId);
     const entries = rows.map((row) => auditEntry(row.commitment, row.eventTs));
     const receipts = await env.PROOF.append(origin, entries);
