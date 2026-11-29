@@ -61,15 +61,22 @@ def _reject_float(_: str) -> None:
     raise ValueError("floating point JSON numbers are not supported")
 
 
+def _parse_float(value: str) -> float:
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("non-finite JSON numbers are not supported")
+    return result
+
+
 def _reject_constant(_: str) -> None:
     raise ValueError("non-finite JSON numbers are not supported")
 
 
-def strict_json_loads(text: str) -> Any:
+def strict_json_loads(text: str, *, allow_floats: bool = False) -> Any:
     return json.loads(
         text,
         object_pairs_hook=_duplicates_rejected,
-        parse_float=_reject_float,
+        parse_float=_parse_float if allow_floats else _reject_float,
         parse_constant=_reject_constant,
     )
 
@@ -78,7 +85,49 @@ def _valid_unicode(value: str) -> None:
     value.encode("utf-8", "strict")
 
 
-def _jcs(value: Any) -> str:
+def _ecmascript_float(value: float) -> str:
+    if not math.isfinite(value):
+        raise ValueError("non-finite JSON numbers are not supported")
+    if value == 0:
+        return "0"
+
+    negative = value < 0
+    number = repr(abs(value)).lower()
+    if "e" in number:
+        mantissa, exponent_text = number.split("e", 1)
+        exponent = int(exponent_text)
+    else:
+        mantissa = number
+        exponent = 0
+    whole, separator, fraction = mantissa.partition(".")
+    digits = whole + (fraction if separator else "")
+    decimal_position = len(whole) + exponent
+    leading_zeroes = len(digits) - len(digits.lstrip("0"))
+    digits = digits[leading_zeroes:]
+    decimal_position -= leading_zeroes
+    digits = digits.rstrip("0") or "0"
+    digit_count = len(digits)
+
+    if digit_count <= decimal_position <= 21:
+        result = digits + "0" * (decimal_position - digit_count)
+    elif 0 < decimal_position <= 21:
+        result = digits[:decimal_position] + "." + digits[decimal_position:]
+    elif -6 < decimal_position <= 0:
+        result = "0." + "0" * -decimal_position + digits
+    else:
+        number_exponent = decimal_position - 1
+        result = digits[0]
+        if digit_count > 1:
+            result += "." + digits[1:]
+        result += "e"
+        if number_exponent >= 0:
+            result += "+"
+        result += str(number_exponent)
+
+    return "-" + result if negative else result
+
+
+def _jcs(value: Any, *, allow_floats: bool = False) -> str:
     if value is None:
         return "null"
     if value is True:
@@ -87,15 +136,25 @@ def _jcs(value: Any) -> str:
         return "false"
     if isinstance(value, int):
         if abs(value) > MAX_SAFE_INTEGER:
-            raise ValueError("non-safe JSON integer")
+            if not allow_floats:
+                raise ValueError("non-safe JSON integer")
+            try:
+                as_float = float(value)
+            except OverflowError as exc:
+                raise ValueError("JSON integer is not representable as a double") from exc
+            if not math.isfinite(as_float) or int(as_float) != value:
+                raise ValueError("JSON integer is not representable as a double")
+            return _ecmascript_float(as_float)
         return str(value)
     if isinstance(value, float):
-        raise ValueError("floating point JSON numbers are not supported")
+        if not allow_floats:
+            raise ValueError("floating point JSON numbers are not supported")
+        return _ecmascript_float(value)
     if isinstance(value, str):
         _valid_unicode(value)
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     if isinstance(value, list):
-        return "[" + ",".join(_jcs(item) for item in value) + "]"
+        return "[" + ",".join(_jcs(item, allow_floats=allow_floats) for item in value) + "]"
     if isinstance(value, dict):
         if any(not isinstance(key, str) for key in value):
             raise ValueError("JSON object keys must be strings")
@@ -103,13 +162,16 @@ def _jcs(value: Any) -> str:
             _valid_unicode(key)
         keys = sorted(value, key=lambda key: key.encode("utf-16-be"))
         return "{" + ",".join(
-            json.dumps(key, ensure_ascii=False) + ":" + _jcs(value[key]) for key in keys
+            json.dumps(key, ensure_ascii=False)
+            + ":"
+            + _jcs(value[key], allow_floats=allow_floats)
+            for key in keys
         ) + "}"
     raise ValueError("value is not JSON-compatible")
 
 
-def jcs(value: Any) -> bytes:
-    return _jcs(value).encode("utf-8", "strict")
+def jcs(value: Any, *, allow_floats: bool = False) -> bytes:
+    return _jcs(value, allow_floats=allow_floats).encode("utf-8", "strict")
 
 
 def _object(value: Any, keys: set[str], label: str) -> dict[str, Any]:

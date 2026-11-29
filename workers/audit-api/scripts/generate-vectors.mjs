@@ -155,9 +155,41 @@ const snapshotCheckpoint = signNote(
 const snapshotRecords = [
   { index: 0, event: events[0], salt: encodeHex(salts[0] ?? new Uint8Array()) }
 ];
+const floatEvent = {
+  id: "00000000-0000-4000-8000-000000000003",
+  actor: "vector-service",
+  action: "read",
+  resource: "record/9",
+  ts: 1_700_000_002_000,
+  meta: { ratio: 1.5e-6 }
+};
+const floatSalt = new Uint8Array(32).fill(17);
+const floatCommitment = commit(floatEvent, floatSalt).c;
+const floatEntry = {
+  index: 0,
+  t: Math.floor(floatEvent.ts / 1000),
+  c: floatCommitment
+};
+const floatEncodedEntry = encodeEntry({
+  v: 1,
+  kind: "audit.event",
+  t: floatEntry.t,
+  c: floatEntry.c
+});
+const floatRoot = rootFromLeaves([floatEncodedEntry]);
+const floatCheckpoint = signNote(
+  formatCheckpoint({ origin, size: 1n, root: floatRoot, extensions: [] }),
+  origin,
+  seed
+);
+const floatRecords = [{ index: 0, event: floatEvent, salt: encodeHex(floatSalt) }];
 
 await Promise.all([
   writeFile(resolve(output, "audit-hosted.zip"), archive("hosted", hostedRecords)),
+  writeFile(
+    resolve(output, "audit-hosted-float.zip"),
+    archive("hosted", floatRecords, [floatEntry], floatCheckpoint, encodeBase64(floatRoot), 1)
+  ),
   writeFile(
     resolve(output, "audit-export-snapshot.zip"),
     archive(

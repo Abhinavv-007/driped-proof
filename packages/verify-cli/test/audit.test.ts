@@ -15,6 +15,9 @@ describe("Audit bundle command", () => {
       0
     );
     expect(
+      await runCli(["audit", `${vectors}/audit-hosted-float.zip`, "--log-key", values.logKey])
+    ).toBe(0);
+    expect(
       verifyAuditBundleBytes(
         new Uint8Array(await readFile(`${vectors}/audit-hosted-erased.zip`)),
         values.logKey

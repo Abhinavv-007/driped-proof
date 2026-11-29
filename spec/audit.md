@@ -37,7 +37,9 @@ Hosted event shape:
 
 `actor` is at most 256 characters, `action` 128, `resource` 512, `subject`
 256, `source` 64; `ts` and `seq` are nonnegative safe integers. `meta` is an
-object whose JCS encoding is at most 8 KiB. For hosted events, the server
+object whose JCS encoding is at most 8 KiB. Finite fractional metadata
+numbers use RFC 8785 / ECMAScript number serialization; non-finite values are
+rejected. For hosted events, the server
 generates a 32-byte random salt and commits to:
 
 ```

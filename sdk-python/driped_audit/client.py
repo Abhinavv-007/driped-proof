@@ -139,11 +139,11 @@ class AuditClient:
                 self._sequence += 1
                 normalized["source"] = self._source
                 normalized["seq"] = self._sequence
-            normalized = json.loads(jcs(copy.deepcopy(normalized)))
+            normalized = json.loads(jcs(copy.deepcopy(normalized), allow_floats=True))
             commitment = None
             if self._mode == "commit":
                 salt = secrets.token_bytes(32)
-                commitment = hashlib.sha256(salt + jcs(normalized)).hexdigest()
+                commitment = hashlib.sha256(salt + jcs(normalized, allow_floats=True)).hexdigest()
                 if self._on_commit is not None:
                     self._on_commit({
                         "event": normalized,

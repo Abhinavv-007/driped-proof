@@ -114,8 +114,11 @@ def _lines(data: bytes, label: str) -> list[Any]:
     lines = text[:-1].split("\n") if text.endswith("\n") else text.split("\n")
     if any(not line for line in lines):
         raise ValueError(f"invalid {label} JSONL")
-    values = [strict_json_loads(line) for line in lines]
-    if any(jcs(value).decode("utf-8") != line for value, line in zip(values, lines, strict=True)):
+    values = [strict_json_loads(line, allow_floats=True) for line in lines]
+    if any(
+        jcs(value, allow_floats=True).decode("utf-8") != line
+        for value, line in zip(values, lines, strict=True)
+    ):
         raise ValueError(f"non-canonical {label} JSONL")
     return values
 
@@ -200,7 +203,9 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
             "from",
             "to",
         }
-        manifest = _object(strict_json_loads(raw_manifest.decode("utf-8")), manifest_keys, "manifest")
+        manifest = _object(
+            strict_json_loads(raw_manifest.decode("utf-8"), allow_floats=True), manifest_keys, "manifest"
+        )
         log_id = manifest["logId"]
         if (
             manifest["format"] != "driped-audit-export-v2"
@@ -316,7 +321,10 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
                 raise ValueError("export events do not cover the requested range")
             if index in event_indexes:
                 commitments[index] = entry["c"]
-            encoded = jcs({"v": 1, "kind": "audit.event", "t": entry["t"], "c": entry["c"]})
+            encoded = jcs(
+                {"v": 1, "kind": "audit.event", "t": entry["t"], "c": entry["c"]},
+                allow_floats=True,
+            )
             _append_leaf(stack, encoded)
         if _root(stack) != checkpoint["root"]:
             raise ValueError("entries do not match checkpoint root")
@@ -353,7 +361,8 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
                     or not 0 <= event["ts"] <= MAX_SAFE_INTEGER
                     or not isinstance(salt, str)
                     or not re.fullmatch(r"[0-9a-f]{64}", salt)
-                    or hashlib.sha256(bytes.fromhex(salt) + jcs(event)).hexdigest() != commitment
+                    or hashlib.sha256(bytes.fromhex(salt) + jcs(event, allow_floats=True)).hexdigest()
+                    != commitment
                     or entries[index]["t"] != event["ts"] // 1000
                 ):
                     raise ValueError("hosted event commitment mismatch")

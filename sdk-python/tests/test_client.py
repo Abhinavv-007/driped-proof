@@ -168,12 +168,15 @@ def test_log_snapshots_nested_metadata_before_mutation():
         return Response()
 
     client = AuditClient(api_key=_api_key(), log="test-log-1234", mode="hosted", opener=opener)
-    meta = {"nested": {"value": "before"}}
+    meta = {"nested": {"value": "before"}, "ratio": 1.5e-6}
     client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 1, "meta": meta})
     meta["nested"]["value"] = "after"
     client.flush()
     client.close()
-    assert seen[0]["events"][0]["meta"] == {"nested": {"value": "before"}}
+    assert seen[0]["events"][0]["meta"] == {
+        "nested": {"value": "before"},
+        "ratio": 1.5e-6,
+    }
 
 
 def test_log_rejects_unencodable_unicode_immediately():
