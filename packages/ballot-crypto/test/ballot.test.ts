@@ -3,6 +3,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
   createBallot,
+  createBallotWithReveal,
   decryptAndVerifyShare,
   decryptBackup,
   discreteLogBounded,
@@ -10,6 +11,7 @@ import {
   jointElectionKey,
   recoverOptionTally,
   verifyBallot,
+  verifyBallotReveal,
   verifyElectionBundle,
   verifyResultTotals,
   verifyTrusteeCommit,
@@ -32,7 +34,7 @@ import { manifestHash } from "../src/manifest.js";
 import type { BallotManifest } from "../src/manifest.js";
 import { verifyPartialDecryption } from "../src/tally.js";
 import { trusteeVerificationKey } from "../src/dkg.js";
-import { makeElectionFixture } from "./fixture.js";
+import { deterministicRandom, makeElectionFixture } from "./fixture.js";
 
 function signBallot(ballot: Ballot, seed: Uint8Array, manifest: BallotManifest): Ballot {
   const unsigned = {
@@ -68,6 +70,32 @@ describe("Glass Ballot v1", () => {
     expect(result).toEqual({ ok: true, errors: [], totals: fixture.totals });
     expect(result.totals?.mayor.alice).toBeDefined();
     expect(fixture.ballots.length).toBe(30);
+  });
+
+  it("returns a verifiable Benaloh reveal from the worker-safe ballot API", () => {
+    const credential = fixture.credentials[0];
+    if (credential === undefined) throw new Error("Missing credential");
+    const selection = Object.fromEntries(
+      fixture.manifest.questions.map((question) => [
+        question.id,
+        question.options.slice(0, question.min).map((option) => option.id)
+      ])
+    );
+    const created = createBallotWithReveal(
+      fixture.manifest,
+      jointElectionKey(fixture.commits),
+      credential.seed,
+      selection,
+      deterministicRandom("ballot-reveal-test")
+    );
+    expect(
+      verifyBallotReveal(
+        fixture.manifest,
+        jointElectionKey(fixture.commits),
+        created.ballot,
+        created.reveal
+      )
+    ).toBe(true);
   });
 
   it("rejects mutated range proofs and signatures", () => {
