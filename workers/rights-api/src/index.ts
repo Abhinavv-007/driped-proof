@@ -21,6 +21,8 @@ import {
   getStoredEvent,
   listDirectory,
   listRequests,
+  reserveEvent,
+  revertEvent,
   upsertDirectoryEntry,
   upsertSubscription
 } from "./data.js";
@@ -88,16 +90,11 @@ async function consumeLimit(env: Env, scope: string, key: string, limit: number)
 }
 
 async function authenticate(request: Request, env: Env, write: boolean): Promise<string | null> {
+  await limitPublicRequest(request, env);
   const token = bearerToken(request);
-  if (token === null) {
-    await limitPublicRequest(request, env);
-    return null;
-  }
+  if (token === null) return null;
   const userId = await verifyFirebaseToken(token, env);
-  if (userId === null) {
-    await limitPublicRequest(request, env);
-    return null;
-  }
+  if (userId === null) return null;
   await consumeLimit(env, `user:${userId}`, write ? "writes" : "reads", write ? 60 : 300);
   return userId;
 }
@@ -540,6 +537,15 @@ app.post("/v1/requests/:id/events", async (context) => {
   } catch {
     throw new HttpFailure(409, "invalid_transition");
   }
+  const reservedVersion = await reserveEvent(
+    userId,
+    requestId,
+    request.version,
+    request.state.status,
+    event,
+    context.env.DB
+  );
+  if (reservedVersion === null) throw new HttpFailure(409, "conflict");
   let receipt: unknown | null = null;
   let logIndex: number | null = null;
   if (cEvents.has(event)) {
@@ -551,13 +557,23 @@ app.post("/v1/requests/:id/events", async (context) => {
       receipt = appended;
       logIndex = appended.index;
     } catch {
+      await revertEvent(
+        userId,
+        requestId,
+        event,
+        reservedVersion,
+        request.state.status,
+        Math.floor(Date.now() / 1000),
+        context.env.DB
+      ).catch(() => undefined);
       throw new HttpFailure(503, "log_unavailable");
     }
   }
-  await commitEvent(
+  const committed = await commitEvent(
     userId,
     requestId,
     event,
+    reservedVersion,
     at,
     typeof commitment === "string" ? commitment : null,
     logIndex,
@@ -566,6 +582,7 @@ app.post("/v1/requests/:id/events", async (context) => {
     Math.floor(Date.now() / 1000),
     context.env.DB
   );
+  if (!committed) throw new HttpFailure(409, "conflict");
   if (nextState.status !== "draft") await rescheduleDeadline(context.env, userId, requestId);
   return context.json({ state: nextState, receipt, logIndex }, 201);
 });

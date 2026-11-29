@@ -7,7 +7,8 @@ CREATE TABLE requests (
   status TEXT NOT NULL,
   state_json TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX requests_user_token ON requests(user_id, token);
@@ -26,6 +27,7 @@ CREATE TABLE request_events (
   log_index INTEGER,
   receipt_json TEXT,
   created_at INTEGER NOT NULL,
+  FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE,
   UNIQUE(user_id, request_id, event, at)
 );
 

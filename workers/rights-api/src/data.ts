@@ -10,6 +10,7 @@ interface RequestDbRow {
   state_json: string;
   created_at: number;
   updated_at: number;
+  version: number;
 }
 
 export interface StoredEvent {
@@ -40,11 +41,13 @@ function toRequest(
     state: JSON.parse(row.state_json) as RightsState,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    version: row.version,
     events
   };
 }
 
-const REQUEST_COLUMNS = "id, user_id, company_id, type, token, state_json, created_at, updated_at";
+const REQUEST_COLUMNS =
+  "id, user_id, company_id, type, token, state_json, created_at, updated_at, version";
 
 export async function createRequest(
   userId: string,
@@ -107,7 +110,7 @@ export async function updateState(
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      "UPDATE requests SET status = ?, state_json = ?, updated_at = ? WHERE user_id = ? AND id = ?"
+      "UPDATE requests SET status = ?, state_json = ?, updated_at = ?, version = version + 1 WHERE user_id = ? AND id = ?"
     )
     .bind(state.status, JSON.stringify(state), updatedAt, userId, requestId)
     .run();
@@ -157,7 +160,7 @@ export async function storeEvent(
 ): Promise<void> {
   await db
     .prepare(
-      "INSERT OR IGNORE INTO request_events (id, request_id, user_id, event, at, c, log_index, receipt_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT OR IGNORE INTO request_events (id, request_id, user_id, event, at, c, log_index, receipt_json, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE user_id = ? AND id = ?)"
     )
     .bind(
       crypto.randomUUID(),
@@ -168,7 +171,9 @@ export async function storeEvent(
       c,
       logIndex,
       receipt === null ? null : JSON.stringify(receipt),
-      Math.floor(Date.now() / 1000)
+      Math.floor(Date.now() / 1000),
+      userId,
+      requestId
     )
     .run();
 }
@@ -177,6 +182,7 @@ export async function commitEvent(
   userId: string,
   requestId: string,
   event: string,
+  reservedVersion: number,
   at: number,
   c: string | null,
   logIndex: number | null,
@@ -184,11 +190,24 @@ export async function commitEvent(
   state: RightsState,
   updatedAt: number,
   db: D1Database
-): Promise<void> {
-  await db.batch([
+): Promise<boolean> {
+  const results = await db.batch([
     db
       .prepare(
-        "INSERT OR IGNORE INTO request_events (id, request_id, user_id, event, at, c, log_index, receipt_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "UPDATE requests SET status = ?, state_json = ?, updated_at = ?, version = version + 1 WHERE user_id = ? AND id = ? AND status = ? AND version = ?"
+      )
+      .bind(
+        state.status,
+        JSON.stringify(state),
+        updatedAt,
+        userId,
+        requestId,
+        `pending:${event}`,
+        reservedVersion
+      ),
+    db
+      .prepare(
+        "INSERT OR IGNORE INTO request_events (id, request_id, user_id, event, at, c, log_index, receipt_json, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE user_id = ? AND id = ? AND status = ? AND version = ?)"
       )
       .bind(
         crypto.randomUUID(),
@@ -199,14 +218,48 @@ export async function commitEvent(
         c,
         logIndex,
         receipt === null ? null : JSON.stringify(receipt),
-        updatedAt
-      ),
-    db
-      .prepare(
-        "UPDATE requests SET status = ?, state_json = ?, updated_at = ? WHERE user_id = ? AND id = ?"
+        updatedAt,
+        userId,
+        requestId,
+        state.status,
+        reservedVersion + 1
       )
-      .bind(state.status, JSON.stringify(state), updatedAt, userId, requestId)
   ]);
+  return (results[0]?.meta.changes ?? 0) === 1;
+}
+
+export async function reserveEvent(
+  userId: string,
+  requestId: string,
+  expectedVersion: number,
+  expectedStatus: RightsState["status"],
+  event: string,
+  db: D1Database
+): Promise<number | null> {
+  const result = await db
+    .prepare(
+      "UPDATE requests SET status = ?, version = version + 1 WHERE user_id = ? AND id = ? AND version = ? AND status = ?"
+    )
+    .bind(`pending:${event}`, userId, requestId, expectedVersion, expectedStatus)
+    .run();
+  return (result.meta.changes ?? 0) === 1 ? expectedVersion + 1 : null;
+}
+
+export async function revertEvent(
+  userId: string,
+  requestId: string,
+  event: string,
+  reservedVersion: number,
+  previousStatus: RightsState["status"],
+  updatedAt: number,
+  db: D1Database
+): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE requests SET status = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND id = ? AND status = ? AND version = ?"
+    )
+    .bind(previousStatus, updatedAt, userId, requestId, `pending:${event}`, reservedVersion)
+    .run();
 }
 
 export async function commitDeadlineEvent(
@@ -215,15 +268,24 @@ export async function commitDeadlineEvent(
   event: string,
   at: number,
   expectedStatus: RightsState["status"],
+  expectedVersion: number,
   state: RightsState,
   updatedAt: number,
   db: D1Database
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      "UPDATE requests SET status = ?, state_json = ?, updated_at = ? WHERE user_id = ? AND id = ? AND status = ?"
+      "UPDATE requests SET status = ?, state_json = ?, updated_at = ?, version = version + 1 WHERE user_id = ? AND id = ? AND status = ? AND version = ?"
     )
-    .bind(state.status, JSON.stringify(state), updatedAt, userId, requestId, expectedStatus)
+    .bind(
+      state.status,
+      JSON.stringify(state),
+      updatedAt,
+      userId,
+      requestId,
+      expectedStatus,
+      expectedVersion
+    )
     .run();
   if ((result.meta.changes ?? 0) !== 1) return false;
   await storeEvent(userId, requestId, event, at, null, null, null, db);

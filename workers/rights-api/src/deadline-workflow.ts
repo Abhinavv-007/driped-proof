@@ -87,6 +87,7 @@ export class DeadlineWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
               action.kind,
               action.at,
               action.expectedStatus,
+              current.version,
               next,
               Math.floor(Date.now() / 1000),
               this.env.DB

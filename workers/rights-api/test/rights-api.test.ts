@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearJwksCacheForTest } from "../src/auth.js";
+import * as authModule from "../src/auth.js";
 import { commitDeadlineEvent, getRequest, updateState } from "../src/data.js";
 import app from "../src/index.js";
 import type { Env, WorkflowParams } from "../src/types.js";
@@ -82,6 +83,7 @@ async function authorizedFetch(
   const token = await tokenFor(userId);
   const headers = new Headers(init.headers);
   headers.set("authorization", `Bearer ${token}`);
+  headers.set("cf-connecting-ip", `test-${userId}`);
   if (init.body !== undefined) headers.set("content-type", "application/json");
   return app.fetch(new Request(`https://rights.test${path}`, { ...init, headers }), requestEnv());
 }
@@ -106,7 +108,7 @@ describe("rights API", () => {
     const database = (env as unknown as Env).DB;
     await database.batch([
       database.prepare(
-        "CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, company_id TEXT NOT NULL, type TEXT NOT NULL, token TEXT NOT NULL, status TEXT NOT NULL, state_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
+        "CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, company_id TEXT NOT NULL, type TEXT NOT NULL, token TEXT NOT NULL, status TEXT NOT NULL, state_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 0)"
       ),
       database.prepare(
         "CREATE UNIQUE INDEX IF NOT EXISTS requests_user_token ON requests(user_id, token)"
@@ -115,7 +117,7 @@ describe("rights API", () => {
         "CREATE UNIQUE INDEX IF NOT EXISTS requests_one_open_type ON requests(user_id, company_id, type) WHERE status <> 'closed'"
       ),
       database.prepare(
-        "CREATE TABLE IF NOT EXISTS request_events (id TEXT PRIMARY KEY, request_id TEXT NOT NULL, user_id TEXT NOT NULL, event TEXT NOT NULL, at INTEGER NOT NULL, c TEXT, log_index INTEGER, receipt_json TEXT, created_at INTEGER NOT NULL, UNIQUE(user_id, request_id, event, at))"
+        "CREATE TABLE IF NOT EXISTS request_events (id TEXT PRIMARY KEY, request_id TEXT NOT NULL, user_id TEXT NOT NULL, event TEXT NOT NULL, at INTEGER NOT NULL, c TEXT, log_index INTEGER, receipt_json TEXT, created_at INTEGER NOT NULL, UNIQUE(user_id, request_id, event, at), FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE)"
       ),
       database.prepare(
         "CREATE TABLE IF NOT EXISTS directory (id TEXT PRIMARY KEY, company TEXT NOT NULL, domains_json TEXT NOT NULL, channel_type TEXT NOT NULL, channel_value TEXT NOT NULL, identifier_kind TEXT NOT NULL, identifier_hint TEXT NOT NULL, source_url TEXT NOT NULL, last_checked TEXT NOT NULL, status TEXT NOT NULL)"
@@ -167,6 +169,41 @@ describe("rights API", () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "unauthorized" });
   });
+
+  it("charges failed authentication to the IP limit before the next RSA verification", async () => {
+    const verify = vi.spyOn(authModule, "verifyFirebaseToken");
+    const token = await tokenFor("rate-limit-user");
+    const [header, claims, signature = ""] = token.split(".");
+    const changed = signature[0] === "A" ? "B" : "A";
+    const headers = { "cf-connecting-ip": "203.0.113.191" };
+    const failed = await app.fetch(
+      new Request("https://rights.test/v1/requests", {
+        headers: {
+          ...headers,
+          authorization: `Bearer ${header}.${claims}.${changed}${signature.slice(1)}`
+        }
+      }),
+      requestEnv()
+    );
+    expect(failed.status).toBe(401);
+    expect(verify).toHaveBeenCalledTimes(1);
+    for (let index = 0; index < 119; index += 1) {
+      const response = await app.fetch(
+        new Request("https://rights.test/v1/requests", { headers }),
+        requestEnv()
+      );
+      expect(response.status).toBe(401);
+    }
+    const overLimit = await app.fetch(
+      new Request("https://rights.test/v1/requests", {
+        headers: { ...headers, authorization: `Bearer ${token}` }
+      }),
+      requestEnv()
+    );
+    expect(overLimit.status).toBe(429);
+    expect(verify).toHaveBeenCalledTimes(1);
+    verify.mockRestore();
+  }, 120_000);
 
   it("rejects disallowed origins and retains security headers", async () => {
     const response = await app.fetch(
@@ -271,6 +308,95 @@ describe("rights API", () => {
     });
     expect(retry.status).toBe(200);
     expect(((await retry.json()) as { duplicate: boolean }).duplicate).toBe(true);
+  });
+
+  it("reserves a close before Proof append so a racing reply cannot reopen it", async () => {
+    const token = newRequestToken((length) => crypto.getRandomValues(new Uint8Array(length)));
+    const created = await authorizedFetch("event-race-user", "/v1/requests", {
+      method: "POST",
+      body: JSON.stringify({ companyId: "company-event-race", type: "access", token })
+    });
+    const { request } = (await created.json()) as { request: { id: string } };
+    const at = Math.floor(Date.now() / 1000);
+    await authorizedFetch("event-race-user", `/v1/requests/${request.id}/events`, {
+      method: "POST",
+      body: JSON.stringify({ event: "sent", at, c: "ab".repeat(32) })
+    });
+    let release = () => {};
+    let started = () => {};
+    const entered = new Promise<void>((resolve) => (started = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const bindings = requestEnv();
+    bindings.PROOF.append = async (_origin, entries) => {
+      started();
+      await gate;
+      return entries.map((_entry, index) => ({ index, leafHash: "00", checkpoint: {} }) as never);
+    };
+    const closeToken = await tokenFor("event-race-user");
+    const closeRequest = app.fetch(
+      new Request(`https://rights.test/v1/requests/${request.id}/events`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${closeToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ event: "closed", at: at + 1, c: "cd".repeat(32) })
+      }),
+      bindings
+    );
+    await entered;
+    const reply = await authorizedFetch("event-race-user", `/v1/requests/${request.id}/events`, {
+      method: "POST",
+      body: JSON.stringify({ event: "reply", at: at + 1, c: "ef".repeat(32) })
+    });
+    expect(reply.status).toBe(409);
+    expect(await reply.json()).toEqual({ error: "conflict" });
+    release();
+    expect((await closeRequest).status).toBe(201);
+    const current = await getRequest("event-race-user", request.id, (env as unknown as Env).DB);
+    expect(current?.state.status).toBe("closed");
+    expect(current?.events.map(({ event }) => event)).toEqual(["sent", "closed"]);
+  });
+
+  it("does not leave an event row when erasure races a pending Proof append", async () => {
+    const token = newRequestToken((length) => crypto.getRandomValues(new Uint8Array(length)));
+    const created = await authorizedFetch("erase-race-user", "/v1/requests", {
+      method: "POST",
+      body: JSON.stringify({ companyId: "company-erase-race", type: "access", token })
+    });
+    const { request } = (await created.json()) as { request: { id: string } };
+    let release = () => {};
+    let started = () => {};
+    const entered = new Promise<void>((resolve) => (started = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const bindings = requestEnv();
+    bindings.PROOF.append = async (_origin, entries) => {
+      started();
+      await gate;
+      return entries.map((_entry, index) => ({ index, leafHash: "00", checkpoint: {} }) as never);
+    };
+    const requestToken = await tokenFor("erase-race-user");
+    const eventRequest = app.fetch(
+      new Request(`https://rights.test/v1/requests/${request.id}/events`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${requestToken}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          event: "sent",
+          at: Math.floor(Date.now() / 1000),
+          c: "ab".repeat(32)
+        })
+      }),
+      bindings
+    );
+    await entered;
+    expect((await authorizedFetch("erase-race-user", "/v1/me", { method: "DELETE" })).status).toBe(
+      200
+    );
+    release();
+    expect((await eventRequest).status).toBe(409);
+    const remaining = await (env as unknown as Env).DB.prepare(
+      "SELECT COUNT(*) AS count FROM request_events WHERE user_id = ?"
+    )
+      .bind("erase-race-user")
+      .first<{ count: number }>();
+    expect(remaining?.count).toBe(0);
   });
 
   it("builds a TypeScript-verifiable Board pack from an API receipt", async () => {
@@ -412,6 +538,7 @@ describe("rights API", () => {
       "no_reply",
       replied.replyBy ?? Math.floor(Date.now() / 1000),
       "sent",
+      (await getRequest("deadline-race-user", request.id, db))!.version,
       { ...replied, status: "no_reply" },
       Math.floor(Date.now() / 1000),
       db

@@ -37,6 +37,7 @@ export interface RequestRow {
   state: RightsState;
   createdAt: number;
   updatedAt: number;
+  version: number;
 }
 
 export interface DirectoryEntry {
