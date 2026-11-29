@@ -1,5 +1,8 @@
 import { encodeEntry, verifyReceipt, type LogEntry } from "@driped/proof";
 import {
+  expiredEvents,
+  expireEventMetadata,
+  expireHostedExportsForEvent,
   updateIntegratedEvents,
   pendingEvents,
   listAlerts,
@@ -10,7 +13,47 @@ import {
 } from "./data.js";
 import { evaluateAlerts } from "./alerts.js";
 import { processAuditExport } from "./export.js";
-import type { Env, QueueMessage } from "./types.js";
+import { payloadKey } from "./events.js";
+import type { AuditExportMessage, Env, QueueMessage } from "./types.js";
+
+const RETENTION_CHUNK_SIZE = 200;
+const RETENTION_CHUNK_QUERY_COST = 1 + RETENTION_CHUNK_SIZE * 2;
+export const SCHEDULED_D1_QUERY_BUDGET = 1_000;
+export const EXPIRED_EXPORT_CLEANUP_LIMIT = 100;
+export const EXPIRED_EXPORT_CLEANUP_QUERY_RESERVE = 1 + EXPIRED_EXPORT_CLEANUP_LIMIT;
+
+export async function drainExpiredEvents(
+  env: Env,
+  now = Date.now(),
+  queryBudget = SCHEDULED_D1_QUERY_BUDGET,
+  exportCleanupQueryReserve = EXPIRED_EXPORT_CLEANUP_QUERY_RESERVE
+): Promise<boolean> {
+  let remainingBudget = queryBudget;
+  let backlogRemains = false;
+
+  while (remainingBudget - exportCleanupQueryReserve >= RETENTION_CHUNK_QUERY_COST) {
+    const rows = await expiredEvents(now, RETENTION_CHUNK_SIZE + 1, env.DB);
+    remainingBudget -= 1;
+    const chunk = rows.slice(0, RETENTION_CHUNK_SIZE);
+    for (const row of chunk) {
+      await env.EVENTS.delete(payloadKey(row.tenantId, row.logId, row.eventId));
+      if (row.mode === "hosted") {
+        await expireHostedExportsForEvent(row.tenantId, row.logId, row.eventTs, env.DB);
+        remainingBudget -= 1;
+      }
+      await expireEventMetadata(row.tenantId, row.logId, row.eventId, env.DB);
+      remainingBudget -= 1;
+    }
+    backlogRemains = rows.length > chunk.length;
+    if (!backlogRemains) return false;
+  }
+
+  if (!backlogRemains && remainingBudget - exportCleanupQueryReserve >= 1) {
+    backlogRemains = (await expiredEvents(now, 1, env.DB)).length > 0;
+  }
+  if (backlogRemains) await env.AUDIT_EXPORT.send({ type: "retention" });
+  return backlogRemains;
+}
 
 export function auditOrigin(logId: string): string {
   return `proof.driped.in/audit/${logId}`;
@@ -102,10 +145,14 @@ export async function processQueueMessages(
   }
 }
 
-export async function consumeQueue(batch: MessageBatch<QueueMessage>, env: Env): Promise<void> {
+export async function consumeQueue(
+  batch: MessageBatch<QueueMessage | AuditExportMessage>,
+  env: Env
+): Promise<void> {
   if (batch.queue === "audit-export-dlq") {
     for (const message of batch.messages) {
-      await markExportFailed((message.body as unknown as { exportId: string }).exportId, env.DB);
+      const body = message.body as unknown as AuditExportMessage;
+      if ("exportId" in body) await markExportFailed(body.exportId, env.DB);
       message.ack();
     }
     return;
@@ -113,7 +160,14 @@ export async function consumeQueue(batch: MessageBatch<QueueMessage>, env: Env):
   if (batch.queue === "audit-export") {
     for (const message of batch.messages) {
       try {
-        await processAuditExport(env, message.body as unknown as { exportId: string });
+        const body = message.body as unknown as AuditExportMessage;
+        if ("type" in body && body.type === "retention") {
+          await drainExpiredEvents(env);
+        } else if ("exportId" in body) {
+          await processAuditExport(env, body);
+        } else {
+          throw new Error("Unknown audit export job");
+        }
         message.ack();
       } catch {
         message.retry();
@@ -123,26 +177,22 @@ export async function consumeQueue(batch: MessageBatch<QueueMessage>, env: Env):
   }
   if (batch.queue === "audit-ingest-dlq") {
     for (const message of batch.messages) {
-      await recordDeadLetter(
-        message.body.tenantId,
-        message.body.logId,
-        message.body.eventId,
-        Date.now(),
-        env.DB
-      );
+      const body = message.body as QueueMessage;
+      await recordDeadLetter(body.tenantId, body.logId, body.eventId, Date.now(), env.DB);
       message.ack();
     }
     return;
   }
-  const groups = new Map<string, Message<QueueMessage>[]>();
+  const groups = new Map<string, Message<QueueMessage | AuditExportMessage>[]>();
   for (const message of batch.messages) {
-    const key = `${message.body.tenantId}\u0000${message.body.logId}`;
+    const body = message.body as QueueMessage;
+    const key = `${body.tenantId}\u0000${body.logId}`;
     const group = groups.get(key) ?? [];
     group.push(message);
     groups.set(key, group);
   }
   for (const group of groups.values()) {
-    const bodies = group.map((message) => message.body);
+    const bodies = group.map((message) => message.body as QueueMessage);
     try {
       await processQueueMessages(env, bodies);
       for (const message of group) message.ack();

@@ -27,8 +27,6 @@ import {
   deleteOldRateLimits,
   deleteMember,
   dueErasures,
-  expiredEvents,
-  expireEventMetadata,
   findApiKey,
   getErasure,
   getEvent,
@@ -58,8 +56,7 @@ import {
   markExportFailed,
   oldExports,
   pendingExpiredExports,
-  markExportCleanupComplete,
-  expireHostedExportsForEvent
+  markExportCleanupComplete
 } from "./data.js";
 import {
   auditLogId,
@@ -72,9 +69,16 @@ import {
   subjectHash,
   webhookUrl
 } from "./crypto.js";
-import { decryptEventPayload, storeCommitEvents, storeHostedEvents, payloadKey } from "./events.js";
+import { decryptEventPayload, storeCommitEvents, storeHostedEvents } from "./events.js";
 import { MAX_EXPORT_EVENTS } from "./export.js";
-import { auditOrigin, consumeQueue, requeuePendingEvents } from "./queue.js";
+import {
+  auditOrigin,
+  consumeQueue,
+  drainExpiredEvents,
+  EXPIRED_EXPORT_CLEANUP_LIMIT,
+  requeuePendingEvents,
+  SCHEDULED_D1_QUERY_BUDGET
+} from "./queue.js";
 import type { AlertRow, ApiKeyRow, Env, LogMode, LogRow, MemberRole } from "./types.js";
 import { parseEventBody, parseLimit, parseTimestamp, type HostedEvent } from "./validation.js";
 
@@ -1018,21 +1022,20 @@ function validText(value: unknown, maximum: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= maximum;
 }
 
-export async function runScheduled(env: Env, now = Date.now()): Promise<void> {
+export async function runScheduled(
+  env: Env,
+  now = Date.now(),
+  d1QueryBudget = SCHEDULED_D1_QUERY_BUDGET
+): Promise<void> {
   const erasures = await dueErasures(now, 100, env.DB);
   for (const erasure of erasures) {
     await destroySubjectDek(erasure, now, env.DB);
   }
   await requeuePendingEvents(env, now);
-  const expired = await expiredEvents(now, 200, env.DB);
-  for (const row of expired) {
-    await env.EVENTS.delete(payloadKey(row.tenantId, row.logId, row.eventId));
-    if (row.mode === "hosted") {
-      await expireHostedExportsForEvent(row.tenantId, row.logId, row.eventTs, env.DB);
-    }
-    await expireEventMetadata(row.tenantId, row.logId, row.eventId, env.DB);
-  }
-  for (const exported of await pendingExpiredExports(100, env.DB)) {
+  const erasureQueryCost = 1 + erasures.length * 4;
+  const pendingRequeueQueryCost = 1;
+  await drainExpiredEvents(env, now, d1QueryBudget - erasureQueryCost - pendingRequeueQueryCost);
+  for (const exported of await pendingExpiredExports(EXPIRED_EXPORT_CLEANUP_LIMIT, env.DB)) {
     await cleanupExpiredExport(env, exported);
   }
   for (const candidate of await heartbeatCandidates(env.DB)) {

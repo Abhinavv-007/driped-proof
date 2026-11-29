@@ -23,7 +23,7 @@ import {
   updateExportCursor
 } from "./data.js";
 import { decryptEventPayload } from "./events.js";
-import type { AuditExportMessage, Env, ExportRow } from "./types.js";
+import type { Env, ExportMessage, ExportRow } from "./types.js";
 
 const MAX_EXPORT_EVENTS = 100_000;
 const MAX_CHECKPOINT_ENTRIES = 2_000_000;
@@ -168,7 +168,7 @@ function zipKey(row: ExportRow): string {
   return `exports/${row.tenantId}/${row.logId}/${row.exportId}`;
 }
 
-async function enqueue(env: Env, message: AuditExportMessage): Promise<void> {
+async function enqueue(env: Env, message: ExportMessage): Promise<void> {
   await env.AUDIT_EXPORT.send(message);
 }
 
@@ -195,7 +195,7 @@ async function advanceEntries(
   env: Env,
   row: ExportRow,
   cursor: Extract<ExportCursor, { phase: "entries" }>,
-  message: AuditExportMessage
+  message: ExportMessage
 ): Promise<void> {
   let current = cursor;
   if (current.checkpoint === undefined) {
@@ -481,7 +481,7 @@ async function zipExport(
   if (tempKeys.length > 0) await env.EVENTS.delete(tempKeys).catch(() => undefined);
 }
 
-export async function processAuditExport(env: Env, message: AuditExportMessage): Promise<void> {
+export async function processAuditExport(env: Env, message: ExportMessage): Promise<void> {
   const row = await getExportById(message.exportId, env);
   if (row === null || row.state !== "building") return;
   const cursor = cursorFor(row);

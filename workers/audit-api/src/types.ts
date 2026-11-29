@@ -14,9 +14,15 @@ export interface QueueMessage {
   eventId: string;
 }
 
-export interface AuditExportMessage {
+export interface ExportMessage {
   exportId: string;
 }
+
+export interface RetentionMessage {
+  type: "retention";
+}
+
+export type AuditExportMessage = ExportMessage | RetentionMessage;
 
 export interface Env {
   DB: D1Database;

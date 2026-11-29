@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
 import { encodeBase64 } from "@driped/proof";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptEventPayload, payloadKey, storeHostedEvent } from "../src/events.js";
@@ -21,7 +21,7 @@ import {
   scheduleErasure,
   updateEventStatus
 } from "../src/data.js";
-import { app, runScheduled } from "../src/index.js";
+import auditWorker, { app, runScheduled } from "../src/index.js";
 import type { AuditEventRow, Env } from "../src/types.js";
 
 const now = 1_700_000_000_000;
@@ -33,11 +33,12 @@ beforeEach(async () => {
   );
 });
 
-function testEnv(): Env {
-  return Object.assign(Object.create(env), {
+function testEnv(overrides: Partial<Env> = {}): Env {
+  return Object.assign({}, env, {
     AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(13)),
     INGEST: { sendBatch: vi.fn(async () => undefined) },
-    TEST_NOW: String(now)
+    TEST_NOW: String(now),
+    ...overrides
   }) as Env;
 }
 
@@ -443,9 +444,12 @@ describe("Audit retention and erasure", () => {
         return baseDb.batch(batch);
       }
     } as unknown as Env["DB"];
-    const scheduledEnv = Object.assign(Object.create(testEnv()), { DB: budgetDb }) as Env;
+    const scheduledEnv = testEnv({
+      DB: budgetDb,
+      AUDIT_EXPORT: { send: vi.fn(async () => undefined) }
+    });
 
-    await expect(runScheduled(scheduledEnv, now)).resolves.toBeUndefined();
+    await expect(runScheduled(scheduledEnv, now, budget)).resolves.toBeUndefined();
     expect((await getErasure(tenantId, erasureLogId, digest, env.DB))?.state).toBe("destroyed");
     expect(await env.EVENTS.get(objectKey)).toBeNull();
     const remaining = await env.DB.prepare(
@@ -454,5 +458,85 @@ describe("Audit retention and erasure", () => {
       .bind(tenantId, backlogLogId)
       .first<{ count: number }>();
     expect(remaining?.count).toBeGreaterThan(0);
+  });
+
+  it("drains retention in budgeted chunks and finishes queued continuations", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-retention-continuation";
+    await createTenant(
+      tenantId,
+      "retention-continuation",
+      "Retention continuation",
+      "owner",
+      "retention-continuation-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Retention continuation", "hosted", 400, now, env.DB);
+    const events = Array.from({ length: 1_000 }, (_, index): AuditEventRow => ({
+      tenantId,
+      logId,
+      eventId: `retention-event-${String(index).padStart(4, "0")}`,
+      mode: "hosted",
+      commitment: index.toString(16).padStart(64, "0"),
+      eventTs: now - 1,
+      actor: "service",
+      action: "record.read",
+      resource: `/records/${index}`,
+      source: null,
+      seq: null,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex: index,
+      createdAt: now - 1,
+      expiresAt: now
+    }));
+    await insertEvents(events, env.DB);
+
+    const retentionJobs: Array<{ type: "retention" }> = [];
+    const send = vi.fn(async (message: { type: "retention" }) => {
+      retentionJobs.push(message);
+    });
+    const scheduledEnv = testEnv({
+      AUDIT_EXPORT: { send }
+    });
+
+    await runScheduled(scheduledEnv, now);
+
+    const remaining = async () =>
+      (
+        await env.DB.prepare(
+          "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND actor IS NOT NULL"
+        )
+          .bind(tenantId, logId)
+          .first<{ count: number }>()
+      )?.count ?? 0;
+    expect(1_000 - (await remaining())).toBeGreaterThan(200);
+    expect(send).toHaveBeenCalledWith({ type: "retention" });
+
+    let processedJobs = 0;
+    while (processedJobs < retentionJobs.length && processedJobs < 10) {
+      const message = retentionJobs[processedJobs];
+      if (message === undefined) throw new Error("missing queued retention message");
+      const batch = createMessageBatch("audit-export", [
+        {
+          id: `retention-${processedJobs}`,
+          timestamp: new Date(now),
+          attempts: 1,
+          body: message
+        }
+      ]);
+      const context = createExecutionContext();
+      await auditWorker.queue(batch, scheduledEnv, context);
+      expect((await getQueueResult(batch, context)).explicitAcks).toEqual([
+        `retention-${processedJobs}`
+      ]);
+      processedJobs += 1;
+    }
+
+    expect(processedJobs).toBeLessThan(10);
+    expect(await remaining()).toBe(0);
+    expect(retentionJobs.length).toBe(processedJobs);
   });
 });
