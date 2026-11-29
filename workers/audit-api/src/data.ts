@@ -73,6 +73,10 @@ interface ExportDbRow {
   created_at: number;
 }
 
+function exportRangePredicate(eventTs: string, fromTs: string, toTs: string): string {
+  return `(${fromTs} IS NULL OR ${eventTs} / 1000 >= ${fromTs} / 1000) AND (${toTs} IS NULL OR ${eventTs} / 1000 <= ${toTs} / 1000)`;
+}
+
 function toTenant(row: TenantDbRow): TenantRow {
   return {
     tenantId: row.tenant_id,
@@ -1040,7 +1044,7 @@ export async function countExportEvents(
 ): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status = 'integrated' AND log_index >= 0 AND log_index < ? AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)"
+      `SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status = 'integrated' AND log_index >= 0 AND log_index < ? AND ${exportRangePredicate("event_ts", "?", "?")}`
     )
     .bind(tenantId, logId, size, from ?? null, from ?? null, to ?? null, to ?? null)
     .first<{ count: number }>();
@@ -1057,7 +1061,7 @@ export async function maxExportEventIndex(
 ): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT MAX(log_index) AS maximum FROM audit_events WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND status = 'integrated' AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)"
+      `SELECT MAX(log_index) AS maximum FROM audit_events WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND status = 'integrated' AND ${exportRangePredicate("event_ts", "?", "?")}`
     )
     .bind(tenantId, logId, createdBefore, from ?? null, from ?? null, to ?? null, to ?? null)
     .first<{ maximum: number | null }>();
@@ -1074,7 +1078,7 @@ export async function countUnintegratedExportEvents(
 ): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status <> 'integrated' AND created_at <= ? AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)"
+      `SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status <> 'integrated' AND created_at <= ? AND ${exportRangePredicate("event_ts", "?", "?")}`
     )
     .bind(tenantId, logId, createdBefore, from, from, to, to)
     .first<{ count: number }>();
@@ -1095,7 +1099,7 @@ export async function exportEventsAfter(
     .prepare(
       `SELECT ${EVENT_COLUMNS} FROM audit_events
        WHERE tenant_id = ? AND log_id = ? AND status = 'integrated' AND log_index > ? AND log_index < ?
-         AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)
+         AND ${exportRangePredicate("event_ts", "?", "?")}
        ORDER BY log_index LIMIT ?`
     )
     .bind(tenantId, logId, afterIndex, size, from, from, to, to, limit)
@@ -1460,7 +1464,7 @@ export async function expireHostedExportsForEvent(
 ): Promise<void> {
   await db
     .prepare(
-      "UPDATE audit_exports SET state = 'expired', cursor = 'cleanup' WHERE tenant_id = ? AND log_id = ? AND state IN ('building', 'ready') AND (from_ts IS NULL OR from_ts <= ?) AND (to_ts IS NULL OR to_ts >= ?)"
+      `UPDATE audit_exports SET state = 'expired', cursor = 'cleanup' WHERE tenant_id = ? AND log_id = ? AND state IN ('building', 'ready') AND ${exportRangePredicate("?", "from_ts", "to_ts")}`
     )
     .bind(tenantId, logId, eventTs, eventTs)
     .run();

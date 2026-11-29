@@ -424,7 +424,7 @@ describe("Audit API key tenancy and scopes", () => {
     expect(await env.EVENTS.get(partKey)).toBeNull();
   });
 
-  it("expires ready hosted exports whose range includes a retention-expired event", async () => {
+  it("expires ready hosted exports whose second-rounded range includes a retention-expired event", async () => {
     const { key, tenantId } = await fixture(["export"]);
     const eventId = crypto.randomUUID();
     const eventTs = now - 10;
@@ -459,8 +459,8 @@ describe("Audit API key tenancy and scopes", () => {
       exportId,
       tenantId,
       "audit-log-1234",
-      eventTs,
-      eventTs,
+      eventTs + 1,
+      eventTs + 100,
       null,
       now - 1,
       env.DB
@@ -469,8 +469,8 @@ describe("Audit API key tenancy and scopes", () => {
       unrelatedExportId,
       tenantId,
       "audit-log-1234",
-      eventTs + 1,
-      eventTs + 100,
+      eventTs + 1_000,
+      eventTs + 2_000,
       null,
       now - 1,
       env.DB
