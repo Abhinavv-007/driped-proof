@@ -3,6 +3,7 @@ import { beforeAll } from "vitest";
 import initialSchema from "../migrations/0001_init.sql?raw";
 import commitIdempotency from "../migrations/0002_commit_event_idempotency.sql?raw";
 import dekGenerations from "../migrations/0003_dek_generations.sql?raw";
+import destroyedDekGeneration from "../migrations/0004_destroyed_dek_generation.sql?raw";
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, [
@@ -23,6 +24,13 @@ beforeAll(async () => {
     {
       name: "0003_dek_generations.sql",
       queries: dekGenerations
+        .split(";")
+        .map((statement) => statement.trim())
+        .filter(Boolean)
+    },
+    {
+      name: "0004_destroyed_dek_generation.sql",
+      queries: destroyedDekGeneration
         .split(";")
         .map((statement) => statement.trim())
         .filter(Boolean)

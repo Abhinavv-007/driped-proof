@@ -1256,16 +1256,27 @@ export async function getErasure(
   scheduledAt: number;
   state: "scheduled" | "destroyed";
   dekGeneration: number;
+  destroyedGeneration: number;
 } | null> {
   const row = await db
     .prepare(
-      "SELECT scheduled_at, state, dek_generation FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ?"
+      "SELECT scheduled_at, state, dek_generation, destroyed_generation FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ?"
     )
     .bind(tenantId, logId, subjectHash)
-    .first<{ scheduled_at: number; state: "scheduled" | "destroyed"; dek_generation: number }>();
+    .first<{
+      scheduled_at: number;
+      state: "scheduled" | "destroyed";
+      dek_generation: number;
+      destroyed_generation: number;
+    }>();
   return row === null
     ? null
-    : { scheduledAt: row.scheduled_at, state: row.state, dekGeneration: row.dek_generation };
+    : {
+        scheduledAt: row.scheduled_at,
+        state: row.state,
+        dekGeneration: row.dek_generation,
+        destroyedGeneration: row.destroyed_generation
+      };
 }
 
 export async function dueErasures(
@@ -1308,9 +1319,9 @@ export async function destroySubjectDek(
       .bind(tenantId, logId, subjectHash, generation),
     db
       .prepare(
-        "UPDATE subject_erasures SET state = 'destroyed' WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND scheduled_at <= ?"
+        "UPDATE subject_erasures SET state = 'destroyed', destroyed_generation = MAX(destroyed_generation, ?) WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND scheduled_at <= ?"
       )
-      .bind(tenantId, logId, subjectHash, now),
+      .bind(generation, tenantId, logId, subjectHash, now),
     db
       .prepare(
         "UPDATE audit_exports SET state = 'expired', cursor = 'cleanup' WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND state != 'expired'"

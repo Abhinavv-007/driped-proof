@@ -413,7 +413,7 @@ export async function decryptEventPayload(
   if (dek === null) {
     if (row.subjectHash !== null) {
       const erasure = await getErasure(row.tenantId, row.logId, row.subjectHash, env.DB);
-      if (erasure?.state === "destroyed" && erasure.dekGeneration > row.dekGeneration) {
+      if (erasure !== null && row.dekGeneration < erasure.destroyedGeneration) {
         return { erased: true };
       }
     }

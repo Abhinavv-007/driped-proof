@@ -996,7 +996,11 @@ app.get("/v1/logs/:logId/subjects/:subject/erase", async (context) => {
   const digest = await subjectHash(context.env, log.tenantId, context.req.param("subject"));
   const status = await getErasure(log.tenantId, log.logId, digest, context.env.DB);
   if (status === null) throw new HttpFailure(404, "not_found");
-  return context.json(status);
+  return context.json({
+    scheduledAt: status.scheduledAt,
+    state: status.state,
+    dekGeneration: status.dekGeneration
+  });
 });
 
 app.notFound((context) => context.json({ error: "not_found" }, 404));
