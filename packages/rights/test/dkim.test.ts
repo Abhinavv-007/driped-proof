@@ -25,19 +25,22 @@ async function makeEdFixture(
     expiry?: number;
     bodyLength?: number;
     subject?: string;
+    selector?: string;
+    canonicalization?: string;
   } = {}
 ): Promise<SignedFixture> {
   const body = dkimUtf8(options.body ?? "The message body.\r\n");
   const time = options.now ?? NOW;
   const expiry = options.expiry ?? time + 3600;
-  const bodyMode = "relaxed" as const;
+  const canonicalization = options.canonicalization ?? "relaxed/relaxed";
+  const bodyMode = (canonicalization.split("/")[1] ?? "simple") as "simple" | "relaxed";
   const canonicalBody = canonicalizeDkimBody(body, bodyMode);
   const length = options.bodyLength;
   const signedBody = length === undefined ? canonicalBody : canonicalBody.slice(0, length);
   const bodyHash = dkimBase64(sha256(signedBody));
   const header = [
-    "DKIM-Signature: v=1; a=ed25519-sha256; c=relaxed/relaxed;",
-    ` d=example.test; s=mail; t=${time}; x=${expiry}; h=from:subject;`,
+    `DKIM-Signature: v=1; a=ed25519-sha256; c=${canonicalization};`,
+    ` d=example.test; s=${options.selector ?? "mail"}; t=${time}; x=${expiry}; h=from:subject;`,
     ...(length === undefined ? [] : [` l=${length};`]),
     ` bh=${bodyHash}; b=`
   ].join("\r\n");
@@ -181,6 +184,102 @@ describe("DKIM verification", () => {
     ).toBe("pass");
   });
 
+  it("validates key service, hash, key type, and revoked-key tags", async () => {
+    const fixture = await makeEdFixture();
+    const result = async (record: string) =>
+      verifyDkim(fixture.raw, {
+        now: NOW,
+        resolveTxt: async () => ({ records: [record], ad: false })
+      });
+    expect((await result(`${fixture.record}; s=web`)).reason).toBe("email_service_not_allowed");
+    expect((await result(`${fixture.record}; h=sha1`)).reason).toBe("sha256_hash_not_allowed");
+    expect((await result(fixture.record.replace("k=ed25519", "k=rsa"))).reason).toBe(
+      "key_algorithm_mismatch"
+    );
+    expect(await result("v=DKIM1; k=ed25519; p=")).toMatchObject({
+      result: "fail",
+      reason: "key_revoked"
+    });
+  });
+
+  it("selects exactly one DKIM TXT record and ignores unrelated records", async () => {
+    const fixture = await makeEdFixture();
+    const options = {
+      now: NOW,
+      resolveTxt: async () => ({
+        records: ["v=spf1 include:example.test", fixture.record],
+        ad: true
+      })
+    };
+    expect((await verifyDkim(fixture.raw, options)).result).toBe("pass");
+    expect(
+      (
+        await verifyDkim(fixture.raw, {
+          ...options,
+          resolveTxt: async () => ({ records: [fixture.record, fixture.record], ad: false })
+        })
+      ).reason
+    ).toBe("multiple_key_records");
+  });
+
+  it("treats a one-part relaxed c= as relaxed/simple", async () => {
+    const fixture = await makeEdFixture({
+      canonicalization: "relaxed",
+      body: " A\t B \r\n"
+    });
+    expect(
+      (
+        await verifyDkim(fixture.raw, {
+          now: NOW,
+          resolveTxt: async () => ({ records: [fixture.record], ad: false })
+        })
+      ).result
+    ).toBe("pass");
+  });
+
+  it("accepts multi-label selectors", async () => {
+    const fixture = await makeEdFixture({ selector: "mail.department" });
+    expect(
+      (
+        await verifyDkim(fixture.raw, {
+          now: NOW,
+          resolveTxt: async () => ({ records: [fixture.record], ad: false })
+        })
+      ).result
+    ).toBe("pass");
+  });
+
+  it("rejects selectors with invalid labels or excessive total length", async () => {
+    for (const selector of ["mail..department", "-mail", "mail-"]) {
+      const fixture = await makeEdFixture({ selector });
+      expect(
+        (
+          await verifyDkim(fixture.raw, {
+            now: NOW,
+            resolveTxt: async () => ({ records: [fixture.record], ad: false })
+          })
+        ).reason
+      ).toBe("invalid_selector");
+    }
+    const fixture = await makeEdFixture({
+      selector: ["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(63)].join(".")
+    });
+    expect(
+      (
+        await verifyDkim(fixture.raw, {
+          now: NOW,
+          resolveTxt: async () => ({ records: [fixture.record], ad: false })
+        })
+      ).reason
+    ).toBe("invalid_selector");
+  });
+
+  it("uses RFC empty-body canonicalization vectors", () => {
+    expect(new TextDecoder().decode(canonicalizeDkimBody(new Uint8Array(), "simple"))).toBe("\r\n");
+    expect(canonicalizeDkimBody(new Uint8Array(), "relaxed")).toEqual(new Uint8Array());
+    expect(canonicalizeDkimBody(dkimUtf8(" \t\r\n"), "relaxed")).toEqual(new Uint8Array());
+  });
+
   it("rejects tampering, expired signatures, and multiple From headers", async () => {
     const fixture = await makeEdFixture();
     const options = {
@@ -247,7 +346,11 @@ describe("DKIM verification", () => {
           JSON.stringify({
             Status: 0,
             AD: true,
-            Answer: [{ data: '"v=DKIM1; k=ed25519; " "p=abc="' }]
+            Answer: [
+              { type: 5, data: "selector._domainkey.example.test." },
+              { type: 16, data: '"v=DKIM1; k=ed25519; " "p=abc="' },
+              { type: 1, data: "192.0.2.1" }
+            ]
           }),
           { status: 200 }
         )

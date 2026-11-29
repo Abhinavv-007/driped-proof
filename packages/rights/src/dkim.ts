@@ -235,7 +235,9 @@ export function canonicalizeDkimBody(body: Uint8Array, mode: DkimCanonicalizatio
     return Uint8Array.from(result);
   });
   while (canonicalLines.length > 0 && canonicalLines.at(-1)?.length === 0) canonicalLines.pop();
-  if (canonicalLines.length === 0) return encoder.encode("\r\n");
+  if (canonicalLines.length === 0) {
+    return mode === "relaxed" ? new Uint8Array() : encoder.encode("\r\n");
+  }
   return concatBytes(...canonicalLines.flatMap((line) => [line, encoder.encode("\r\n")]));
 }
 
@@ -338,6 +340,29 @@ function parseKeyRecord(record: string): Map<string, string> {
   return tags;
 }
 
+function selectKeyRecord(records: readonly string[]): Map<string, string> {
+  const matches: Map<string, string>[] = [];
+  for (const record of records) {
+    let tags: Map<string, string>;
+    try {
+      tags = parseTags(record);
+    } catch {
+      continue;
+    }
+    const version = tags.get("v")?.toUpperCase();
+    if (version !== undefined && version !== "DKIM1") continue;
+    if (version === undefined && !tags.has("p")) continue;
+    matches.push(parseKeyRecord(record));
+  }
+  if (matches.length !== 1) {
+    throw new DkimFailure(
+      "permerror",
+      matches.length === 0 ? "key_record_missing" : "multiple_key_records"
+    );
+  }
+  return matches[0] as Map<string, string>;
+}
+
 function failure(
   result: DkimStatus,
   reason: string,
@@ -380,8 +405,15 @@ export async function verifyDkim(
     ) {
       throw new DkimFailure("permerror", "invalid_domain");
     }
-    if (!/^[a-z0-9_-]{1,63}$/u.test(selector))
+    const selectorLabels = selector.split(".");
+    if (
+      selector.length > 253 ||
+      selectorLabels.some(
+        (label) => label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(label)
+      )
+    ) {
       throw new DkimFailure("permerror", "invalid_selector");
+    }
     if (algorithm !== "rsa-sha256" && algorithm !== "ed25519-sha256") {
       throw new DkimFailure("permerror", "unsupported_algorithm");
     }
@@ -401,8 +433,22 @@ export async function verifyDkim(
   let keyTags: Map<string, string>;
   let publicKey: Uint8Array;
   try {
-    if (dns.records.length === 0) throw new DkimFailure("permerror", "key_record_missing");
-    keyTags = parseKeyRecord(dns.records.join(""));
+    keyTags = selectKeyRecord(dns.records);
+    const services = (keyTags.get("s") ?? "*")
+      .toLowerCase()
+      .split(":")
+      .map((service) => service.trim());
+    if (!services.includes("*") && !services.includes("email")) {
+      throw new DkimFailure("permerror", "email_service_not_allowed");
+    }
+    const hashes = keyTags
+      .get("h")
+      ?.toLowerCase()
+      .split(":")
+      .map((hash) => hash.trim());
+    if (hashes !== undefined && !hashes.includes("sha256")) {
+      throw new DkimFailure("permerror", "sha256_hash_not_allowed");
+    }
     const keyType = (keyTags.get("k") ?? "rsa").toLowerCase();
     if (
       (algorithm === "ed25519-sha256" && keyType !== "ed25519") ||
@@ -410,7 +456,10 @@ export async function verifyDkim(
     ) {
       throw new DkimFailure("permerror", "key_algorithm_mismatch");
     }
-    publicKey = parseBase64(requiredTag(keyTags, "p"));
+    const encodedKey = keyTags.get("p");
+    if (encodedKey === undefined) throw new DkimFailure("permerror", "missing_p_tag");
+    if (encodedKey === "") throw new DkimFailure("fail", "key_revoked");
+    publicKey = parseBase64(encodedKey);
   } catch (error) {
     return failure(
       error instanceof DkimFailure ? error.status : "permerror",
@@ -429,9 +478,7 @@ export async function verifyDkim(
       throw new DkimFailure("permerror", "invalid_canonicalization");
     }
     const headerMode = (canonicalization[0] ?? "simple") as DkimCanonicalization;
-    const bodyMode = (canonicalization[1] ??
-      canonicalization[0] ??
-      "simple") as DkimCanonicalization;
+    const bodyMode = (canonicalization[1] ?? "simple") as DkimCanonicalization;
     const time = options.now ?? Math.floor(Date.now() / 1000);
     const signingTimeText = tags.get("t");
     const expiryText = tags.get("x");
@@ -574,7 +621,9 @@ export async function dohResolveTxt(
   const answers = Array.isArray(record.Answer) ? record.Answer : [];
   const records = answers.flatMap((answer) => {
     if (answer === null || typeof answer !== "object") return [];
-    const data = (answer as { data?: unknown }).data;
+    const recordAnswer = answer as { type?: unknown; data?: unknown };
+    if (recordAnswer.type !== 16) return [];
+    const data = recordAnswer.data;
     return typeof data === "string" ? [decodeDnsTxtRecord(data)] : [];
   });
   return { records, ad: record.AD === true };
