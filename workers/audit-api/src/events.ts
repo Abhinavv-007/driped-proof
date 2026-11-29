@@ -6,6 +6,7 @@ import {
   getEventsByIds,
   getWrappedDek,
   getErasure,
+  insertEvent,
   insertEvents,
   currentDekGeneration
 } from "./data.js";
@@ -257,6 +258,51 @@ export async function storeHostedEvents(
   }
 
   return requested.map((item) => item.eventId);
+}
+
+export async function storePendingConsoleAction(
+  env: Env,
+  log: LogRow,
+  event: HostedEvent,
+  now: number
+): Promise<string> {
+  const eventId = event.id ?? randomId();
+  const salt = crypto.getRandomValues(new Uint8Array(32));
+  const { c } = commit(event, salt);
+  const row: AuditEventRow = {
+    tenantId: log.tenantId,
+    logId: log.logId,
+    eventId,
+    mode: "commit",
+    commitment: c,
+    eventTs: event.ts,
+    actor: event.actor,
+    action: event.action,
+    resource: event.resource,
+    source: event.source ?? null,
+    seq: event.seq ?? null,
+    subjectHash: null,
+    dekGeneration: 0,
+    status: "pending",
+    logIndex: null,
+    createdAt: now,
+    expiresAt: now + log.retentionDays * 86_400_000
+  };
+  if (!(await insertEvent(row, env.DB))) {
+    throw new HttpFailure(503, "ingest_unavailable");
+  }
+  try {
+    await env.INGEST.sendBatch([{ body: queueMessage(row) }]);
+  } catch (error) {
+    console.error({
+      event: "console_action_enqueue_failed",
+      tenantId: log.tenantId,
+      logId: log.logId,
+      eventId,
+      error
+    });
+  }
+  return eventId;
 }
 
 export async function storeCommitEvent(

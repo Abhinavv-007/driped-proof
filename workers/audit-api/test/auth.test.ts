@@ -1,6 +1,13 @@
 import { env as workerEnv } from "cloudflare:test";
 import { clearJwksCacheForTest } from "@driped/worker-kit";
-import { formatCheckpoint, rootFromLeaves, signNote, verifierKeyForSeed } from "@driped/proof";
+import {
+  encodeBase64,
+  formatCheckpoint,
+  leafHash,
+  rootFromLeaves,
+  signNote,
+  verifierKeyForSeed
+} from "@driped/proof";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiKey as generateApiKey, parseApiKey } from "../src/crypto.js";
 import {
@@ -18,6 +25,7 @@ import {
 } from "../src/data.js";
 import { app, runScheduled } from "../src/index.js";
 import { payloadKey } from "../src/events.js";
+import { auditEntry, processQueueMessages } from "../src/queue.js";
 import { r2Budget } from "../src/r2-budget.js";
 import type { Env, ProofCoreClient } from "../src/types.js";
 
@@ -156,9 +164,10 @@ async function fixture(scopes: string[]) {
   );
   await createLog(tenantId, "audit-log-1234", "Events", "hosted", 400, now, env.DB);
   const generated = generateApiKey("live");
+  const keyId = crypto.randomUUID();
   await createKeyRecord(
     {
-      keyId: crypto.randomUUID(),
+      keyId,
       keyHash: generated.keyHash,
       tenantId,
       logId: "audit-log-1234",
@@ -171,7 +180,7 @@ async function fixture(scopes: string[]) {
   const parsed = parseApiKey(generated.key);
   expect(parsed?.hash).toBe(generated.keyHash);
   expect(await findApiKey(generated.keyHash, env.DB)).not.toBeNull();
-  return { tenantId, key: generated.key };
+  return { tenantId, key: generated.key, keyId };
 }
 
 describe("Audit API key tenancy and scopes", () => {
@@ -208,6 +217,106 @@ describe("Audit API key tenancy and scopes", () => {
       .bind(tenantId, "audit-log-1234", "frozen-key")
       .first();
     expect(key).toBeNull();
+  });
+
+  it("revokes keys during a write freeze and integrates the pending audit event after thaw", async () => {
+    const { key, keyId, tenantId } = await fixture(["read"]);
+    const frozenEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 900_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    const response = await consoleRequest(
+      "owner-user",
+      `/v1/console/logs/audit-log-1234/keys/${keyId}`,
+      { method: "DELETE" },
+      frozenEnv
+    );
+    expect(response.status).toBe(204);
+
+    const rejected = await app.request(
+      "/v1/logs/audit-log-1234/events",
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(rejected.status).toBe(401);
+
+    const pending = await env.DB.prepare(
+      "SELECT event_id, mode, status, actor, action, resource, commitment, event_ts FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = 'console.key.revoke'"
+    )
+      .bind(tenantId, "audit-tenant-console")
+      .first<{
+        event_id: string;
+        mode: string;
+        status: string;
+        actor: string;
+        action: string;
+        resource: string;
+        commitment: string;
+        event_ts: number;
+      }>();
+    expect(pending).toMatchObject({
+      mode: "commit",
+      status: "pending",
+      actor: "owner-user",
+      action: "console.key.revoke",
+      resource: `key/${keyId}`
+    });
+
+    const sendBatch = vi.fn(async () => undefined);
+    const thawedEnv = Object.assign(Object.create(requestEnv()), {
+      INGEST: { sendBatch }
+    }) as Env;
+    await runScheduled(thawedEnv, now);
+    expect(sendBatch).toHaveBeenCalledWith([
+      { body: { tenantId, logId: "audit-tenant-console", eventId: pending?.event_id } }
+    ]);
+    if (pending === null) throw new Error("Missing pending key-revocation audit event");
+    const origin = "proof.driped.in/audit/audit-tenant-console";
+    const proofEntry = auditEntry(pending.commitment, pending.event_ts);
+    const seed = new Uint8Array(32).fill(7);
+    const receipt = {
+      v: 1 as const,
+      origin,
+      index: 0,
+      entry: encodeBase64(proofEntry),
+      checkpoint: signNote(
+        formatCheckpoint({ origin, size: 1n, root: leafHash(proofEntry), extensions: [] }),
+        origin,
+        seed
+      ),
+      proof: []
+    };
+    const keyForLog = verifierKeyForSeed(origin, seed);
+    const proof: ProofCoreClient = {
+      append: vi.fn(async () => [receipt]),
+      r2Budget: safeR2Budget,
+      receipt: async () => receipt,
+      verifierKey: async () => keyForLog,
+      consistency: async () => ({ checkpoint: "", proof: [] }),
+      signReadUrl: async () => ""
+    };
+    const ingestEnv = Object.assign(Object.create(thawedEnv), { PROOF: proof }) as Env;
+    await processQueueMessages(
+      ingestEnv,
+      [{ tenantId, logId: "audit-tenant-console", eventId: pending.event_id }],
+      now
+    );
+    const integrated = await env.DB.prepare(
+      "SELECT status FROM audit_events WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
+    )
+      .bind(tenantId, "audit-tenant-console", pending.event_id)
+      .first<{ status: string }>();
+    expect(integrated?.status).toBe("integrated");
   });
 
   it("rejects event ingestion while Proof Core writes are frozen", async () => {

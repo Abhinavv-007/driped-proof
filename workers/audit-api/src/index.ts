@@ -70,7 +70,12 @@ import {
   subjectHash,
   webhookUrl
 } from "./crypto.js";
-import { decryptEventPayload, storeCommitEvents, storeHostedEvents } from "./events.js";
+import {
+  decryptEventPayload,
+  storeCommitEvents,
+  storeHostedEvents,
+  storePendingConsoleAction
+} from "./events.js";
 import { MAX_EXPORT_EVENTS } from "./export.js";
 import {
   auditOrigin,
@@ -229,7 +234,8 @@ async function recordConsoleAction(
   userId: string,
   action: string,
   resource: string,
-  metadata: Record<string, unknown> = {}
+  metadata: Record<string, unknown> = {},
+  deferOnQuota = false
 ): Promise<void> {
   const tenant = await getTenant(tenantId, env.DB);
   if (tenant === null) throw new HttpFailure(404, "not_found");
@@ -242,7 +248,18 @@ async function recordConsoleAction(
     ts: currentTime(env),
     meta: metadata
   };
-  await storeHostedEvents(env, log, [event], currentTime(env));
+  try {
+    await storeHostedEvents(env, log, [event], currentTime(env));
+  } catch (error) {
+    if (
+      !deferOnQuota ||
+      !(error instanceof HttpFailure) ||
+      !["storage_quota_reached", "ingest_unavailable"].includes(error.code)
+    ) {
+      throw error;
+    }
+    await storePendingConsoleAction(env, log, event, currentTime(env));
+  }
 }
 
 async function logForApi(request: Request, env: Env, logId: string, scope: string) {
@@ -590,7 +607,6 @@ app.delete("/v1/console/logs/:logId/keys/:keyId", async (context) => {
     ["owner", "admin"],
     context.env
   );
-  await requireR2Writes(context.env);
   const revoked = await revokeApiKey(
     log.tenantId,
     log.logId,
@@ -604,7 +620,9 @@ app.delete("/v1/console/logs/:logId/keys/:keyId", async (context) => {
     log.tenantId,
     userId,
     "key.revoke",
-    `key/${context.req.param("keyId")}`
+    `key/${context.req.param("keyId")}`,
+    {},
+    true
   );
   return context.body(null, 204);
 });
@@ -655,12 +673,19 @@ app.delete("/v1/console/tenants/:tenantId/members/:memberId", async (context) =>
   const userId = await consoleUser(context.req.raw, context.env);
   const tenantId = context.req.param("tenantId");
   await tenantRole(tenantId, userId, ["owner"], context.env);
-  await requireR2Writes(context.env);
   const memberId = context.req.param("memberId");
   if (!(await deleteMember(tenantId, memberId, context.env.DB))) {
     throw new HttpFailure(409, "owner_membership_protected");
   }
-  await recordConsoleAction(context.env, tenantId, userId, "member.delete", `member/${memberId}`);
+  await recordConsoleAction(
+    context.env,
+    tenantId,
+    userId,
+    "member.delete",
+    `member/${memberId}`,
+    {},
+    true
+  );
   return context.body(null, 204);
 });
 
@@ -740,7 +765,6 @@ app.delete("/v1/console/logs/:logId/alerts/:alertId", async (context) => {
     ["owner", "admin"],
     context.env
   );
-  await requireR2Writes(context.env);
   if (
     !(await revokeAlert(
       log.tenantId,
@@ -757,7 +781,9 @@ app.delete("/v1/console/logs/:logId/alerts/:alertId", async (context) => {
     log.tenantId,
     userId,
     "alert.revoke",
-    `alert/${context.req.param("alertId")}`
+    `alert/${context.req.param("alertId")}`,
+    {},
+    true
   );
   return context.body(null, 204);
 });
