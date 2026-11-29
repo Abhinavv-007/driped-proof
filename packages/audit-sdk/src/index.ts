@@ -65,6 +65,27 @@ function errorOf(error: unknown): Error {
   return error instanceof Error ? error : new Error("Audit request failed");
 }
 
+function snapshotEvent(input: AuditEvent): AuditEvent {
+  const seen = new WeakSet<object>();
+  const validate = (value: unknown): void => {
+    if (typeof value === "bigint") throw new TypeError("BigInt is not JSON-compatible");
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      throw new TypeError("Non-finite numbers are not JSON-compatible");
+    }
+    if (value === null || typeof value !== "object" || seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) validate(item);
+    } else {
+      for (const key of Object.keys(value)) validate((value as Record<string, unknown>)[key]);
+    }
+  };
+  validate(input);
+  const json = JSON.stringify(input);
+  if (json === undefined) throw new TypeError("Audit event is not JSON-compatible");
+  return JSON.parse(new TextDecoder().decode(jcsBytes(JSON.parse(json)))) as AuditEvent;
+}
+
 class PermanentRequestError extends Error {}
 
 function retryDelay(response: Response | undefined, attempt: number, random: () => number): number {
@@ -148,7 +169,7 @@ export class DripedAudit {
       ...(this.source === undefined ? {} : { source: this.source, seq: ++this.sequence }),
       id
     };
-    const event = JSON.parse(new TextDecoder().decode(jcsBytes(supplied))) as AuditEvent;
+    const event = snapshotEvent(supplied);
     const result = this.mode === "commit" ? commit(event) : undefined;
     if (result !== undefined) {
       this.onCommit?.({ event, salt: result.salt, c: result.c, id });

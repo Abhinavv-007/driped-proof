@@ -216,6 +216,28 @@ describe("DripedAudit client", () => {
     await client.close();
   });
 
+  it("omits undefined object metadata like JSON.stringify", async () => {
+    let sent: Record<string, unknown> | undefined;
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        sent = (JSON.parse(String(init.body)) as { events: Array<Record<string, unknown>> })
+          .events[0];
+      }
+      return new Response("{}", { status: 202 });
+    });
+    const client = new DripedAudit({ apiKey, log: "test-log-1234", mode: "hosted", fetchImpl });
+    client.log({
+      actor: "svc",
+      action: "read",
+      resource: "r",
+      ts: 1,
+      meta: { a: undefined, b: 1 }
+    });
+    await client.flush();
+    expect(sent?.meta).toEqual({ b: 1 });
+    await client.close();
+  });
+
   it("handles rejected background append promises without unhandled rejections", async () => {
     const unhandled: unknown[] = [];
     const listener = (reason: unknown) => unhandled.push(reason);
