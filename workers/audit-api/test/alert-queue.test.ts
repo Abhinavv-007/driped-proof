@@ -360,9 +360,9 @@ describe("durable audit alert jobs", () => {
     };
 
     await processAlertJob(alertEnv, job as unknown as AlertsMessage);
-    expect(fetchMock).toHaveBeenCalledTimes(42);
+    expect(fetchMock).toHaveBeenCalledTimes(31);
     expect(continuations).toHaveLength(1);
-    expect(continuations[0]).toMatchObject({ eventCursor: 0, ruleCursor: 42, alertIds });
+    expect(continuations[0]).toMatchObject({ eventCursor: 0, ruleCursor: 31, alertIds });
     await revokeAlert(tenantId, logId, alertIds[0]!, now + 1, env.DB);
     const continuation = continuations[0];
     if (continuation === undefined) throw new Error("missing alert continuation");

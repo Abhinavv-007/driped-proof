@@ -1026,6 +1026,25 @@ export async function claimAlertEventWindow(
   return (result.meta.changes ?? 0) === 1;
 }
 
+export async function overlappingAlertFireWindows(
+  alertId: string,
+  actorKey: string,
+  from: number,
+  to: number,
+  db: D1Database
+): Promise<Array<{ windowFrom: number; windowTo: number }>> {
+  const rows = await db
+    .prepare(
+      "SELECT window_from, window_to FROM alert_fires WHERE alert_id = ? AND actor_key = ? AND window_from <= ? AND window_to >= ?"
+    )
+    .bind(alertId, actorKey, to, from)
+    .all<{ window_from: number; window_to: number }>();
+  return (rows.results ?? []).map((row) => ({
+    windowFrom: row.window_from,
+    windowTo: row.window_to
+  }));
+}
+
 const MAX_AUDIT_RETENTION_DAYS = 3_650;
 
 export async function pruneAlertFires(now: number, db: D1Database): Promise<void> {

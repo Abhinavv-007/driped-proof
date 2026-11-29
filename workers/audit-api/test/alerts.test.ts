@@ -694,4 +694,47 @@ describe("Audit webhook alerts", () => {
     expect(firstKeys[1]).toBe(firstKeys[0]);
     expect(secondKey).not.toBe(firstKeys[0]);
   });
+
+  it("fires a qualifying window that does not overlap the largest prior-fired window", async () => {
+    const { tenantId, logId, testEnv } = await createDedupeFixture("alert-overlap-window-choice");
+    const alertId = "alert-overlap-window-choice-rule";
+    await createDedupeAlert(tenantId, logId, testEnv, {
+      alertId,
+      action: "record.read",
+      perActor: false,
+      threshold: 3,
+      windowSeconds: 60
+    });
+    const firstBurst = [
+      dedupeEvent(tenantId, logId, "overlap-a-1", now + 30_000, "record.read", "service", 0),
+      dedupeEvent(tenantId, logId, "overlap-a-2", now + 50_000, "record.read", "service", 1),
+      dedupeEvent(tenantId, logId, "overlap-a-3", now + 90_000, "record.read", "service", 2)
+    ];
+    await insertEvents(firstBurst, env.DB);
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [firstBurst[1]!.eventId], now);
+
+    const supportingEvents = [
+      dedupeEvent(tenantId, logId, "overlap-b-1", now - 40_000, "record.read", "service", 3),
+      dedupeEvent(tenantId, logId, "overlap-b-2", now - 20_000, "record.read", "service", 4),
+      dedupeEvent(tenantId, logId, "overlap-b-3", now + 20_000, "record.read", "service", 5),
+      dedupeEvent(tenantId, logId, "overlap-b-4", now + 40_000, "record.read", "service", 6)
+    ];
+    const lateEvent = dedupeEvent(
+      tenantId,
+      logId,
+      "overlap-b-late",
+      now,
+      "record.read",
+      "service",
+      7
+    );
+    await insertEvents([...supportingEvents, lateEvent], env.DB);
+    await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [lateEvent.eventId], now);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

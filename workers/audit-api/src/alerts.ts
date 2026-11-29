@@ -6,13 +6,15 @@ import {
   claimAlertEventWindow,
   countAlertEventsInWindow,
   getEventsByIds,
-  listAlerts
+  listAlerts,
+  overlappingAlertFireWindows
 } from "./data.js";
 import { decryptAlertSecret, deriveKek } from "./crypto.js";
 import type { AlertsMessage, AlertRow, AuditEventRow, Env } from "./types.js";
 
 const encoder = new TextEncoder();
 const ALERT_JOB_QUERY_BUDGET = 128;
+const ALERT_EVALUATION_MAX_QUERIES = 4;
 
 async function alertActorKey(
   env: Env,
@@ -29,18 +31,52 @@ async function alertActorKey(
 function windowContainingEvent(
   timestamps: readonly number[],
   eventTs: number,
-  windowMs: number
+  windowMs: number,
+  threshold: number,
+  firedWindows: ReadonlyArray<{ windowFrom: number; windowTo: number }>
 ): { from: number; to: number; count: number } | null {
   const sorted = [...timestamps].sort((left, right) => left - right);
-  let start = 0;
+  const eventStarts = new Set(sorted);
+  const candidateStarts = new Set<number>([eventTs - windowMs, eventTs]);
+  for (const timestamp of sorted) {
+    candidateStarts.add(timestamp);
+    candidateStarts.add(timestamp + 1);
+    candidateStarts.add(timestamp - windowMs);
+    candidateStarts.add(timestamp - windowMs + 1);
+  }
+  for (const firedWindow of firedWindows) {
+    candidateStarts.add(firedWindow.windowFrom - windowMs - 1);
+    candidateStarts.add(firedWindow.windowTo + 1);
+  }
+  const starts = [...candidateStarts]
+    .filter((start) => start >= eventTs - windowMs && start <= eventTs)
+    .sort((left, right) => left - right);
+  let firstIncluded = 0;
+  let firstExcluded = 0;
   let maximum: { from: number; to: number; count: number } | null = null;
-  for (let end = 0; end < sorted.length; end += 1) {
-    while (sorted[end]! - sorted[start]! > windowMs) start += 1;
-    if (sorted[start]! <= eventTs && eventTs <= sorted[end]!) {
-      const count = end - start + 1;
-      if (maximum === null || count > maximum.count) {
-        maximum = { from: sorted[start]!, to: sorted[start]! + windowMs, count };
-      }
+  let maximumStartsAtEvent = false;
+  for (const from of starts) {
+    const to = from + windowMs;
+    while (firstIncluded < sorted.length && sorted[firstIncluded]! < from) firstIncluded += 1;
+    if (firstExcluded < firstIncluded) firstExcluded = firstIncluded;
+    while (firstExcluded < sorted.length && sorted[firstExcluded]! <= to) firstExcluded += 1;
+    const count = firstExcluded - firstIncluded;
+    if (count < threshold) continue;
+    if (
+      firedWindows.some(
+        (firedWindow) => from <= firedWindow.windowTo && to >= firedWindow.windowFrom
+      )
+    ) {
+      continue;
+    }
+    const startsAtEvent = eventStarts.has(from);
+    if (
+      maximum === null ||
+      count > maximum.count ||
+      (count === maximum.count && startsAtEvent && !maximumStartsAtEvent)
+    ) {
+      maximum = { from, to, count };
+      maximumStartsAtEvent = startsAtEvent;
     }
   }
   return maximum;
@@ -65,8 +101,23 @@ async function evaluateAlert(
     alert.threshold,
     env.DB
   );
-  const window = windowContainingEvent(timestamps, event.eventTs, windowMs);
-  if (window === null || window.count < alert.threshold) return 1;
+  if (timestamps.length < alert.threshold) return 1;
+  const actorKey = await alertActorKey(env, event.tenantId, actor);
+  const firedWindows = await overlappingAlertFireWindows(
+    alert.alertId,
+    actorKey,
+    event.eventTs - windowMs,
+    event.eventTs + windowMs,
+    env.DB
+  );
+  const window = windowContainingEvent(
+    timestamps,
+    event.eventTs,
+    windowMs,
+    alert.threshold,
+    firedWindows
+  );
+  if (window === null) return 2;
   const count = await countAlertEventsInWindow(
     event.tenantId,
     event.logId,
@@ -76,18 +127,10 @@ async function evaluateAlert(
     actor,
     env.DB
   );
-  if (count < alert.threshold) return 2;
+  if (count < alert.threshold) return 3;
   const nowSeconds = Math.floor(now / 1000);
-  if (
-    !(await claimAlertEventWindow(
-      alert.alertId,
-      await alertActorKey(env, event.tenantId, actor),
-      window.from,
-      window.to,
-      env.DB
-    ))
-  ) {
-    return 3;
+  if (!(await claimAlertEventWindow(alert.alertId, actorKey, window.from, window.to, env.DB))) {
+    return 4;
   }
   const secret = await decryptAlertSecret(
     env,
@@ -119,7 +162,7 @@ async function evaluateAlert(
   } catch {
     // Delivery is intentionally at-most-once per alert window.
   }
-  return 3;
+  return 4;
 }
 
 export async function evaluateAlerts(
@@ -157,7 +200,7 @@ export async function processAlertJob(env: Env, message: AlertsMessage): Promise
     for (; ruleCursor < alertIds.length; ruleCursor += 1) {
       const alert = alertsById.get(alertIds[ruleCursor] ?? "");
       if (alert === undefined || alert.action !== event.action) continue;
-      if (remainingQueryBudget < 3) {
+      if (remainingQueryBudget < ALERT_EVALUATION_MAX_QUERIES) {
         await env.AUDIT_EXPORT.send({
           ...message,
           eventCursor,
