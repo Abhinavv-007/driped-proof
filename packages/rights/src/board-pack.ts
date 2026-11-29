@@ -64,10 +64,28 @@ function hash(bytes: Uint8Array): string {
 }
 
 function jsonBytes(value: unknown): Uint8Array {
+  assertIntegerMetadata(value);
   try {
     return encoder.encode(jcs(value));
   } catch {
     throw new RightsError("Board-pack metadata must be canonical JSON", "BOARD_PACK_JSON_INVALID");
+  }
+}
+
+function assertIntegerMetadata(value: unknown): void {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) {
+      throw new RightsError(
+        "Board-pack numeric metadata must be integers",
+        "BOARD_PACK_NUMBER_INVALID"
+      );
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) assertIntegerMetadata(item);
+  } else if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) assertIntegerMetadata(item);
   }
 }
 

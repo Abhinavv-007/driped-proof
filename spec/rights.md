@@ -52,6 +52,8 @@ receipt path, rights entry kind, and entry timestamp. Each receipt file is
 `{ "salt": "<64 lowercase hex>", "receipt": <Proof Core receipt>, "checkpoint":
 "<signed checkpoint>" }`; the duplicated checkpoint must equal the receipt's
 checkpoint.
+All numeric values in Board-pack metadata are integers; timestamps are Unix
+seconds and must not contain fractional seconds.
 
 `manifest.json` is `{ "v": 1, "files": { "<path>": "<sha256 hex>", ... } }`.
 The hashes cover every other archive file, including `VERIFY.md`. The manifest

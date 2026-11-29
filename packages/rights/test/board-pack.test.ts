@@ -116,4 +116,24 @@ describe("rights Board packs", () => {
     updateManifest(changedSalt);
     expect(verifyBoardPack(zipSync(changedSalt), verifierKey).messages[0]?.ok).toBe(false);
   });
+
+  it("rejects fractional numeric metadata", () => {
+    const message = fixture();
+    expect(() =>
+      buildBoardPack({
+        request: { id: "request-1", openedAt: 1.5 },
+        timeline: [],
+        messages: [{ name: "Initial request", ...message }],
+        verifierKey
+      })
+    ).toThrow("Board-pack numeric metadata must be integers");
+    expect(() =>
+      buildBoardPack({
+        request: { id: "request-1" },
+        timeline: [{ event: "sent", at: 1_800_000_000.5 }],
+        messages: [{ name: "Initial request", ...message }],
+        verifierKey
+      })
+    ).toThrow("Board-pack numeric metadata must be integers");
+  });
 });

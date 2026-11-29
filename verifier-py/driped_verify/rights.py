@@ -41,6 +41,17 @@ def _canonical_json(data: bytes) -> Any:
     return value
 
 
+def _reject_fractional_numbers(value: Any) -> None:
+    if isinstance(value, float):
+        raise ValueError("fractional Board-pack metadata number")
+    if isinstance(value, dict):
+        for item in value.values():
+            _reject_fractional_numbers(item)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_fractional_numbers(item)
+
+
 def _node(left: bytes, right: bytes) -> bytes:
     return hashlib.sha256(b"\x01" + left + right).digest()
 
@@ -179,6 +190,7 @@ def verify_board_pack(data: bytes, log_key: str, *, now: int | None = None) -> d
         )
         if type(timeline["v"]) is not int or timeline["v"] != 1 or not isinstance(timeline["messages"], list):
             raise ValueError("timeline invalid")
+        _reject_fractional_numbers(timeline)
         referenced = {"manifest.json", "timeline.json", "VERIFY.md"}
         for item in timeline["messages"]:
             metadata = _object(item, {"name", "message", "receipt", "kind", "t"}, "message")

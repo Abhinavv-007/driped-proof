@@ -74,6 +74,18 @@ def test_rejects_tampered_files_and_message_salt() -> None:
     assert result["messages"][0]["ok"] is False
 
 
+def test_rejects_fractional_timeline_metadata() -> None:
+    pack = base64.b64decode(VECTOR["packBase64"], validate=True)
+    files = _unpack(pack)
+    timeline = json.loads(files["timeline.json"])
+    timeline["request"] = {"openedAt": 1.5}
+    files["timeline.json"] = json.dumps(
+        timeline, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    _update_manifest(files)
+    assert verify_board_pack(_archive(files), VECTOR["logKey"])["ok"] is False
+
+
 def test_rights_cli_exit_codes(tmp_path: Path) -> None:
     valid_path = tmp_path / "board-pack.zip"
     valid_path.write_bytes(base64.b64decode(VECTOR["packBase64"], validate=True))
