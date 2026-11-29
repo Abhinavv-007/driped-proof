@@ -228,6 +228,22 @@ describe("rights API", () => {
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
   });
 
+  it("allows every routed HTTP method in CORS preflight", async () => {
+    const response = await app.fetch(
+      new Request("https://rights.test/v1/requests", {
+        method: "OPTIONS",
+        headers: {
+          origin: "https://driped.in",
+          "access-control-request-method": "PUT"
+        }
+      }),
+      requestEnv()
+    );
+    expect(response.headers.get("access-control-allow-methods")).toBe(
+      "GET, POST, PUT, DELETE, OPTIONS"
+    );
+  });
+
   it("rejects event fields that do not match the selected event", async () => {
     const response = await authorizedFetch("event-shape-user", "/v1/requests/missing/events", {
       method: "POST",

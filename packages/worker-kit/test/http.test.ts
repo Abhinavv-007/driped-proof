@@ -57,6 +57,9 @@ describe("shared Worker HTTP helpers", () => {
     );
     expect(allowed.allowedOrigin).toBe(true);
     expect(allowed.headers.get("access-control-allow-origin")).toBe("https://console.test");
+    expect(allowed.headers.get("access-control-allow-methods")).toBe(
+      "GET, POST, PUT, DELETE, OPTIONS"
+    );
     expect(allowed.headers.get("content-security-policy")).toContain("default-src 'none'");
     expect(allowed.headers.get("cache-control")).toBe("no-store");
 
