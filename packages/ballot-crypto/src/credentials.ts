@@ -11,7 +11,12 @@ export interface Credential {
 export function createCredential(rng: RandomBytes = secureRandomBytes): Credential {
   const seed = rng(32);
   if (seed.length !== 32) throw new TypeError("Credential RNG must return 32 bytes");
-  return { seed, publicKey: ed25519.getPublicKey(seed) };
+  return { seed, publicKey: credentialPublicKey(seed) };
+}
+
+export function credentialPublicKey(seed: Uint8Array): Uint8Array {
+  if (seed.length !== 32) throw new TypeError("Credential seed must be 32 bytes");
+  return ed25519.getPublicKey(seed);
 }
 
 export function createCredentials(

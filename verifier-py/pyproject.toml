@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "driped-verify"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["PyNaCl>=1.5.0"]
+
+[project.scripts]
+driped-verify = "driped_verify.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["driped_verify*"]

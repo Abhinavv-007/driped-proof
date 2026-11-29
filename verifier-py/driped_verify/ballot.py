@@ -31,6 +31,7 @@ ERROR_CODES = (
     "MANIFEST_INVALID",
     "EVENT_ORDER",
     "CEREMONY_INVALID",
+    "DKG_DEGENERATE_KEY",
     "CREDENTIALS_INVALID",
     "BALLOT_INVALID",
     "TALLY_INVALID",
@@ -336,7 +337,7 @@ class _VerifierKey:
 
 
 def _parse_vkey(value: str, expected_type: int | None = None) -> _VerifierKey:
-    parts = value.split("+")
+    parts = value.split("+", 2)
     if len(parts) != 3 or not parts[0] or not re.fullmatch(r"[0-9a-f]{8}", parts[1]):
         raise ValueError("invalid verifier key")
     name, key_id_text, encoded = parts
@@ -836,7 +837,7 @@ def _verify_order(entries: list[dict[str, Any]], manifest: dict[str, Any]) -> tu
         _fail("CEREMONY_INVALID")
     public_key = _joint_key(commits)
     if ristretto.equal(public_key, ristretto.IDENTITY):
-        _fail("CEREMONY_INVALID")
+        _fail("DKG_DEGENERATE_KEY")
 
     seen.clear()
     for _ in range(manifest["trustees"]["n"]):

@@ -21,12 +21,21 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
+      - run: python -m venv verifier-py/.venv
+      - run: verifier-py/.venv/bin/pip install -r verifier-py/requirements.txt
       - run: pnpm test
+        env:
+          PYTHON_VERIFIER: ${{ github.workspace }}/verifier-py/.venv/bin/python
+      - run: pnpm --filter @driped/vote exec playwright install --with-deps chromium
+      - run: pnpm --filter @driped/vote test:e2e
 
   workers:
     runs-on: ubuntu-latest
@@ -37,11 +46,27 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @driped/proof build
       - run: pnpm --filter @driped/proof-core-worker build
+      - run: pnpm --filter @driped/ballot-crypto build
+      - run: python -m venv verifier-py/.venv
+      - run: verifier-py/.venv/bin/pip install -r verifier-py/requirements.txt
       - run: pnpm --filter @driped/proof-core-worker typecheck
       - run: pnpm --filter @driped/proof-core-worker test
+      - run: pnpm --filter @driped/ballot-api-worker build
+      - run: pnpm --filter @driped/ballot-api-worker typecheck
+        env:
+          PYTHON_VERIFIER: ${{ github.workspace }}/verifier-py/.venv/bin/python
+      - run: pnpm --filter @driped/ballot-api-worker test
+        env:
+          PYTHON_VERIFIER: ${{ github.workspace }}/verifier-py/.venv/bin/python
+      - run: pnpm --filter @driped/rights-api-worker build
+      - run: pnpm --filter @driped/rights-api-worker typecheck
+      - run: pnpm --filter @driped/rights-api-worker test
       - run: pnpm --filter @driped/witness-worker build
       - run: pnpm --filter @driped/witness-worker typecheck
       - run: pnpm --filter @driped/witness-worker test

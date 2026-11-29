@@ -8,12 +8,27 @@ from pathlib import Path
 import pytest
 
 from driped_verify import jcs, strict_json_loads, verify_election_bundle
-from driped_verify.ballot import _decode_element, _validate_manifest, _verify_ballot
+from driped_verify.ballot import (
+    _decode_element,
+    _parse_vkey,
+    _validate_manifest,
+    _verify_ballot,
+)
 from driped_verify.ristretto import decode_scalar, encode, scalar_mult_base
 
 ROOT = Path(__file__).resolve().parents[2]
 VECTORS = json.loads((ROOT / "spec/vectors/ballot.json").read_text(encoding="utf-8"))
 OPTIONS = {"now": 1_800_000_000}
+
+
+def test_verifier_key_base64_may_contain_plus() -> None:
+    key = (
+        "proof.driped.in/ballot/creation-recovery-0+f01857c8+"
+        "ATR1jdHmPi/+9HTJmXzoHP6Ym2LfpIdDzAbRV+X09BiW"
+    )
+    parsed = _parse_vkey(key, 1)
+    assert parsed.name == "proof.driped.in/ballot/creation-recovery-0"
+    assert len(parsed.public_key) == 32
 
 
 def test_valid_bundle_matches_typescript_vector() -> None:

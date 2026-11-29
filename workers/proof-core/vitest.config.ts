@@ -14,6 +14,8 @@ export default defineConfig({
           READ_TOKEN_KEY: "2222222222222222222222222222222222222222222222222222222222222222",
           ENVIRONMENT: "test",
           TEST_FAULT: "after-r2-writes",
+          TEST_MAX_BATCH_ENTRIES: "4",
+          TEST_MAX_BATCH_ORIGIN: "proof.driped.in/ballot/second-batch-test",
           WITNESSES: "[]"
         }
       }

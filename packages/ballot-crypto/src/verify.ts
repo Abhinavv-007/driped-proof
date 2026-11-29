@@ -141,7 +141,7 @@ function verifyEventOrder(
   if (seenCommit.size !== manifest.trustees.n)
     fail("CEREMONY_INVALID", "Missing trustee commitment");
   if (jointElectionKey(commits).is0())
-    fail("CEREMONY_INVALID", "Joint election key is the identity");
+    fail("DKG_DEGENERATE_KEY", "Joint election key is the identity");
 
   const seenShares = new Set<number>();
   for (let i = 0; i < manifest.trustees.n; i += 1) {

@@ -6,13 +6,35 @@ export interface TrusteeBackup {
   e_i: string;
   a_i: string[];
   s_i: string;
+  context?: TrusteeBackupContext | undefined;
+}
+
+export interface TrusteeBackupContext {
+  electionId: string;
+  manifestDigest: string;
+  trusteeIndex: number;
 }
 
 export interface EncryptedBackup {
-  v: 1;
+  v: 1 | 2;
   salt: string;
   nonce: string;
   ciphertext: string;
+}
+
+function isBackupContext(value: unknown): value is TrusteeBackupContext {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const context = value as Record<string, unknown>;
+  return (
+    Object.keys(context).sort().join(",") === "electionId,manifestDigest,trusteeIndex" &&
+    typeof context.electionId === "string" &&
+    /^[a-z0-9][a-z0-9-]{7,62}$/u.test(context.electionId) &&
+    typeof context.manifestDigest === "string" &&
+    /^[0-9a-f]{64}$/u.test(context.manifestDigest) &&
+    typeof context.trusteeIndex === "number" &&
+    Number.isSafeInteger(context.trusteeIndex) &&
+    context.trusteeIndex >= 1
+  );
 }
 
 function arrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -41,6 +63,9 @@ export async function encryptBackup(
   passphrase: string,
   rng: RandomBytes = secureRandomBytes
 ): Promise<EncryptedBackup> {
+  if (!isBackupContext(backup.context)) {
+    throw new TypeError("Trustee backup context is required");
+  }
   const salt = rng(16);
   const nonce = rng(12);
   if (salt.length !== 16 || nonce.length !== 12) throw new TypeError("Invalid backup RNG output");
@@ -53,7 +78,7 @@ export async function encryptBackup(
     )
   );
   return {
-    v: 1,
+    v: 2,
     salt: encodeBase64(salt),
     nonce: encodeBase64(nonce),
     ciphertext: encodeBase64(ciphertext)
@@ -64,7 +89,9 @@ export async function decryptBackup(
   encrypted: EncryptedBackup,
   passphrase: string
 ): Promise<TrusteeBackup> {
-  if (encrypted.v !== 1) throw new TypeError("Unsupported trustee backup version");
+  if (encrypted.v !== 1 && encrypted.v !== 2) {
+    throw new TypeError("Unsupported trustee backup version");
+  }
   const salt = decodeBase64(encrypted.salt);
   const nonce = decodeBase64(encrypted.nonce);
   if (salt.length !== 16 || nonce.length !== 12) throw new TypeError("Invalid trustee backup");
@@ -79,7 +106,8 @@ export async function decryptBackup(
     value === null ||
     typeof value !== "object" ||
     Array.isArray(value) ||
-    Object.keys(value).sort().join(",") !== "a_i,e_i,s_i"
+    Object.keys(value).sort().join(",") !==
+      (encrypted.v === 1 ? "a_i,e_i,s_i" : "a_i,context,e_i,s_i")
   ) {
     throw new TypeError("Invalid trustee backup plaintext");
   }
@@ -92,5 +120,14 @@ export async function decryptBackup(
   ) {
     throw new TypeError("Invalid trustee backup plaintext");
   }
-  return { e_i: record.e_i, a_i: record.a_i as string[], s_i: record.s_i };
+  const context = encrypted.v === 2 && isBackupContext(record.context) ? record.context : undefined;
+  if (encrypted.v === 2 && context === undefined) {
+    throw new TypeError("Invalid trustee backup plaintext");
+  }
+  return {
+    e_i: record.e_i,
+    a_i: record.a_i as string[],
+    s_i: record.s_i,
+    context
+  };
 }

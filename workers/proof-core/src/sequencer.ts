@@ -131,18 +131,19 @@ export class Sequencer extends DurableObject<Env> {
   }
 
   private async waitForIntegration(hashes: readonly Hash[]): Promise<void> {
-    if (hashes.every((hash) => this.leafIndex(hash) !== undefined)) return;
-    await new Promise<void>((resolve) => {
-      const finish = (): void => {
-        clearTimeout(timeout);
-        this.waiters.delete(finish);
-        resolve();
-      };
-      const timeout = setTimeout(finish, APPEND_TIMEOUT_MS);
-      this.waiters.add(finish);
-    });
-    if (hashes.some((hash) => this.leafIndex(hash) === undefined)) {
-      throw new Error("Sequencer integration timed out");
+    const deadline = Date.now() + APPEND_TIMEOUT_MS;
+    while (hashes.some((hash) => this.leafIndex(hash) === undefined)) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("Sequencer integration timed out");
+      await new Promise<void>((resolve) => {
+        const finish = (): void => {
+          clearTimeout(timeout);
+          this.waiters.delete(finish);
+          resolve();
+        };
+        const timeout = setTimeout(finish, remaining);
+        this.waiters.add(finish);
+      });
     }
   }
 
@@ -200,11 +201,16 @@ export class Sequencer extends DurableObject<Env> {
   private async integrateBatch(): Promise<void> {
     const origin = this.metaText("origin");
     if (origin === "") return;
+    const configuredBatchSize = Number(this.env.TEST_MAX_BATCH_ENTRIES);
+    const batchSize =
+      this.env.ENVIRONMENT === "test" &&
+      this.env.TEST_MAX_BATCH_ORIGIN === origin &&
+      Number.isSafeInteger(configuredBatchSize) &&
+      configuredBatchSize > 0
+        ? Math.min(configuredBatchSize, MAX_BATCH_ENTRIES)
+        : MAX_BATCH_ENTRIES;
     const rows = this.ctx.storage.sql
-      .exec<PoolRow>(
-        "SELECT seq, leaf_hash, entry FROM pool ORDER BY seq LIMIT ?",
-        MAX_BATCH_ENTRIES
-      )
+      .exec<PoolRow>("SELECT seq, leaf_hash, entry FROM pool ORDER BY seq LIMIT ?", batchSize)
       .toArray();
     if (rows.length === 0) return;
 

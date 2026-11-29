@@ -22,6 +22,7 @@ import {
   createBallot,
   createCredential,
   createPartialDecryptionBody,
+  createTrusteeCommit,
   jointElectionKey,
   manifestHash,
   trusteeVerificationKey,
@@ -29,6 +30,7 @@ import {
   type BallotManifest
 } from "../src/index.js";
 import {
+  SCALAR_ORDER,
   decodeScalarHex,
   encodeElementHex,
   encodeScalarHex,
@@ -159,6 +161,26 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
     const commit = events.findIndex((event) => event.kind === "ballot.trustee-commit");
     const shares = events.findIndex((event) => event.kind === "ballot.trustee-shares");
     [events[commit], events[shares]] = [events[shares]!, events[commit]!];
+  });
+  addMutation("degenerate-joint-key", "DKG_DEGENERATE_KEY", (events) => {
+    const finalSecret = fixture.secrets.at(-1);
+    const finalCommitEvent = allEvents(events, "ballot.trustee-commit").at(-1);
+    if (finalSecret === undefined || finalCommitEvent === undefined) {
+      throw new Error("Missing final trustee commitment");
+    }
+    const precedingSum =
+      fixture.secrets
+        .slice(0, -1)
+        .reduce((sum, secret) => sum + (secret.coefficients[0] ?? 0n), 0n) % SCALAR_ORDER;
+    const coefficients = [
+      (SCALAR_ORDER - precedingSum) % SCALAR_ORDER,
+      ...finalSecret.coefficients.slice(1)
+    ];
+    finalCommitEvent.body = createTrusteeCommit(
+      { ...finalSecret, coefficients },
+      fixture.manifest,
+      deterministicRandom("degenerate-joint-key")
+    );
   });
   mutations.unshift(
     { name: "wrong-index", bundle: wrongIndex, expected: "ENTRY_INDEX" },

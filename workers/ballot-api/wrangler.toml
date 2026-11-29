@@ -1,0 +1,22 @@
+name = "driped-ballot-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+account_id = "00000000000000000000000000000000"
+
+[vars]
+ALLOWED_ORIGINS = "https://vote.driped.in"
+PUBLIC_BASE = "https://vote.driped.in"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "ElectionRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ElectionRoom"]
+
+[[services]]
+binding = "PROOF"
+service = "driped-proof-core"
+entrypoint = "ProofCore"
