@@ -106,6 +106,61 @@
 .field-footnote {
   margin: 20px 0 0;
 }
+
+.turnstile-section {
+  display: grid;
+  gap: 12px;
+  margin: 22px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.turnstile-section .eyebrow,
+.turnstile-error {
+  margin: 0;
+}
+.turnstile-widget {
+  min-height: 65px;
+}
+.turnstile-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.route-fallback {
+  display: grid;
+  min-height: 52vh;
+  align-content: center;
+  justify-items: start;
+}
+
+.route-fallback h1 {
+  max-width: 680px;
+  margin: 10px 0 0;
+  font-size: clamp(38px, 6vw, 64px);
+}
+
+.route-loading-mark {
+  width: 34px;
+  height: 34px;
+  margin-bottom: 22px;
+  border: 2px solid var(--line);
+  border-top-color: var(--proof);
+  border-radius: 50%;
+  animation: route-loading-spin 900ms linear infinite;
+}
+
+@keyframes route-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-loading-mark {
+    animation: none;
+  }
+}
 .sticky-panel {
   position: sticky;
   top: 20px;
