@@ -7,6 +7,7 @@ import destroyedDekGeneration from "../migrations/0004_destroyed_dek_generation.
 import exportErrorCode from "../migrations/0005_audit_export_error_code.sql?raw";
 import alertFires from "../migrations/0006_alert_fires.sql?raw";
 import exportUpdatedAt from "../migrations/0007_audit_export_updated_at.sql?raw";
+import deferredEventPayload from "../migrations/0008_deferred_event_payload.sql?raw";
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, [
@@ -55,6 +56,13 @@ beforeAll(async () => {
     {
       name: "0007_audit_export_updated_at.sql",
       queries: exportUpdatedAt
+        .split(";")
+        .map((statement) => statement.trim())
+        .filter(Boolean)
+    },
+    {
+      name: "0008_deferred_event_payload.sql",
+      queries: deferredEventPayload
         .split(";")
         .map((statement) => statement.trim())
         .filter(Boolean)

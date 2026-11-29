@@ -44,6 +44,7 @@ interface EventDbRow {
   log_index: number | null;
   created_at: number;
   expires_at: number;
+  deferred_payload: ArrayBuffer | null;
 }
 
 interface AlertDbRow {
@@ -115,7 +116,8 @@ function toEvent(row: EventDbRow): AuditEventRow {
     status: row.status,
     logIndex: row.log_index,
     createdAt: row.created_at,
-    expiresAt: row.expires_at
+    expiresAt: row.expires_at,
+    deferredPayload: row.deferred_payload === null ? null : new Uint8Array(row.deferred_payload)
   };
 }
 
@@ -150,7 +152,7 @@ function toExport(row: ExportDbRow): ExportRow {
 }
 
 const EVENT_COLUMNS =
-  "tenant_id, log_id, event_id, mode, commitment, event_ts, actor, action, resource, source, seq, subject_hash, dek_generation, status, log_index, created_at, expires_at";
+  "tenant_id, log_id, event_id, mode, commitment, event_ts, actor, action, resource, source, seq, subject_hash, dek_generation, status, log_index, created_at, expires_at, deferred_payload";
 
 export async function createTenant(
   tenantId: string,
@@ -425,7 +427,7 @@ export async function insertEvents(
     inputs.map((input) =>
       db
         .prepare(
-          `INSERT OR IGNORE INTO audit_events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT OR IGNORE INTO audit_events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           input.tenantId,
@@ -444,7 +446,8 @@ export async function insertEvents(
           input.status,
           input.logIndex,
           input.createdAt,
-          input.expiresAt
+          input.expiresAt,
+          input.deferredPayload ?? null
         )
     )
   );
@@ -573,6 +576,20 @@ export async function updateIntegratedEvents(
         .bind(event.logIndex, event.tenantId, event.logId, event.eventId)
     )
   );
+}
+
+export async function clearDeferredPayload(
+  tenantId: string,
+  logId: string,
+  eventId: string,
+  db: D1Database
+): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE audit_events SET deferred_payload = NULL WHERE tenant_id = ? AND log_id = ? AND event_id = ? AND deferred_payload IS NOT NULL"
+    )
+    .bind(tenantId, logId, eventId)
+    .run();
 }
 
 export async function setEventPending(
@@ -1498,7 +1515,7 @@ export async function destroySubjectDek(
       ),
     db
       .prepare(
-        "UPDATE audit_events SET actor = NULL, action = NULL, resource = NULL WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation < ? AND EXISTS (SELECT 1 FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation = ? AND scheduled_at = ? AND state = 'scheduled' AND scheduled_at <= ?)"
+        "UPDATE audit_events SET actor = NULL, action = NULL, resource = NULL, deferred_payload = NULL WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation < ? AND EXISTS (SELECT 1 FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation = ? AND scheduled_at = ? AND state = 'scheduled' AND scheduled_at <= ?)"
       )
       .bind(
         erasure.tenantId,
@@ -1611,7 +1628,7 @@ export async function expireEventMetadata(
 ): Promise<void> {
   await db
     .prepare(
-      "UPDATE audit_events SET actor = NULL, action = NULL, resource = NULL, source = NULL, seq = NULL, subject_hash = NULL WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
+      "UPDATE audit_events SET actor = NULL, action = NULL, resource = NULL, source = NULL, seq = NULL, subject_hash = NULL, deferred_payload = NULL WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
     )
     .bind(tenantId, logId, eventId)
     .run();

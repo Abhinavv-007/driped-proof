@@ -3,12 +3,12 @@ import { clearJwksCacheForTest } from "@driped/worker-kit";
 import {
   encodeBase64,
   formatCheckpoint,
-  leafHash,
   rootFromLeaves,
   signNote,
   verifierKeyForSeed
 } from "@driped/proof";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { verifyAuditBundleBytes } from "../../../packages/verify-cli/src/audit-bundle.js";
 import { createApiKey as generateApiKey, parseApiKey } from "../src/crypto.js";
 import {
   createApiKey as createKeyRecord,
@@ -17,6 +17,7 @@ import {
   createExport,
   findApiKey,
   getExport,
+  getLog,
   insertEvent,
   insertEvents,
   markExportExpired,
@@ -26,7 +27,8 @@ import {
   setMember
 } from "../src/data.js";
 import { app, runScheduled } from "../src/index.js";
-import { payloadKey } from "../src/events.js";
+import { payloadKey, storePendingConsoleAction } from "../src/events.js";
+import { processAuditExport } from "../src/export.js";
 import { auditEntry, processQueueMessages } from "../src/queue.js";
 import { r2Budget } from "../src/r2-budget.js";
 import type { Env, ProofCoreClient } from "../src/types.js";
@@ -253,7 +255,7 @@ describe("Audit API key tenancy and scopes", () => {
     expect(rejected.status).toBe(401);
 
     const pending = await env.DB.prepare(
-      "SELECT event_id, mode, status, actor, action, resource, commitment, event_ts FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = 'console.key.revoke'"
+      "SELECT event_id, mode, status, actor, action, resource, commitment, event_ts, created_at, deferred_payload FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = 'console.key.revoke'"
     )
       .bind(tenantId, "audit-tenant-console")
       .first<{
@@ -265,14 +267,21 @@ describe("Audit API key tenancy and scopes", () => {
         resource: string;
         commitment: string;
         event_ts: number;
+        created_at: number;
+        deferred_payload: ArrayBuffer | null;
       }>();
     expect(pending).toMatchObject({
-      mode: "commit",
+      mode: "hosted",
       status: "pending",
       actor: "owner-user",
       action: "console.key.revoke",
       resource: `key/${keyId}`
     });
+    expect(pending?.deferred_payload).not.toBeNull();
+    if (pending === null) throw new Error("Missing pending key-revocation audit event");
+    expect(
+      await env.EVENTS.get(payloadKey(tenantId, "audit-tenant-console", pending.event_id))
+    ).toBeNull();
 
     const sendBatch = vi.fn(async () => undefined);
     const thawedEnv = Object.assign(Object.create(requestEnv()), {
@@ -280,19 +289,19 @@ describe("Audit API key tenancy and scopes", () => {
     }) as Env;
     await runScheduled(thawedEnv, now);
     expect(sendBatch).toHaveBeenCalledWith([
-      { body: { tenantId, logId: "audit-tenant-console", eventId: pending?.event_id } }
+      { body: { tenantId, logId: "audit-tenant-console", eventId: pending.event_id } }
     ]);
-    if (pending === null) throw new Error("Missing pending key-revocation audit event");
     const origin = "proof.driped.in/audit/audit-tenant-console";
     const proofEntry = auditEntry(pending.commitment, pending.event_ts);
     const seed = new Uint8Array(32).fill(7);
+    const proofRoot = rootFromLeaves([proofEntry]);
     const receipt = {
       v: 1 as const,
       origin,
       index: 0,
       entry: encodeBase64(proofEntry),
       checkpoint: signNote(
-        formatCheckpoint({ origin, size: 1n, root: leafHash(proofEntry), extensions: [] }),
+        formatCheckpoint({ origin, size: 1n, root: proofRoot, extensions: [] }),
         origin,
         seed
       ),
@@ -304,7 +313,7 @@ describe("Audit API key tenancy and scopes", () => {
       r2Budget: safeR2Budget,
       receipt: async () => receipt,
       verifierKey: async () => keyForLog,
-      consistency: async () => ({ checkpoint: "", proof: [] }),
+      consistency: async () => ({ checkpoint: receipt.checkpoint, proof: [] }),
       signReadUrl: async () => ""
     };
     const ingestEnv = Object.assign(Object.create(thawedEnv), { PROOF: proof }) as Env;
@@ -314,11 +323,104 @@ describe("Audit API key tenancy and scopes", () => {
       now
     );
     const integrated = await env.DB.prepare(
-      "SELECT status FROM audit_events WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
+      "SELECT mode, status, deferred_payload FROM audit_events WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
     )
       .bind(tenantId, "audit-tenant-console", pending.event_id)
-      .first<{ status: string }>();
-    expect(integrated?.status).toBe("integrated");
+      .first<{ mode: string; status: string; deferred_payload: ArrayBuffer | null }>();
+    expect(integrated).toEqual({
+      mode: "hosted",
+      status: "integrated",
+      deferred_payload: null
+    });
+    expect(
+      await env.EVENTS.get(payloadKey(tenantId, "audit-tenant-console", pending.event_id))
+    ).not.toBeNull();
+
+    const exportId = crypto.randomUUID();
+    const cursor = JSON.stringify({
+      phase: "events",
+      lastIndex: -1,
+      part: 0,
+      count: 0,
+      maxIndex: 0,
+      createdBefore: pending.created_at,
+      checkpoint: receipt.checkpoint,
+      proof: [],
+      verifierKey: keyForLog,
+      size: 1,
+      root: encodeBase64(proofRoot),
+      manifestTo: pending.event_ts
+    });
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-tenant-console",
+      undefined,
+      undefined,
+      cursor,
+      pending.created_at,
+      env.DB
+    );
+    const exportEnv = Object.assign(Object.create(ingestEnv), {
+      AUDIT_EXPORT: { send: vi.fn(async () => undefined) }
+    }) as Env;
+    let exported = await getExport(tenantId, "audit-tenant-console", exportId, env.DB);
+    for (let attempt = 0; attempt < 10 && exported?.state === "building"; attempt += 1) {
+      await processAuditExport(exportEnv, { exportId });
+      exported = await getExport(tenantId, "audit-tenant-console", exportId, env.DB);
+    }
+    expect(exported?.state).toBe("ready");
+    if (exported === null || exported.objectKey === null) throw new Error("Missing export ZIP");
+    const bundle = await env.EVENTS.get(exported.objectKey);
+    if (bundle === null) throw new Error("Missing export ZIP object");
+    expect(
+      verifyAuditBundleBytes(new Uint8Array(await bundle.arrayBuffer()), keyForLog)
+    ).toMatchObject({ eventCount: 1, checkpointSize: 1 });
+
+    const searchResponse = await consoleRequest(
+      "owner-user",
+      "/v1/console/logs/audit-tenant-console/events",
+      {},
+      requestEnv()
+    );
+    expect(searchResponse.status).toBe(200);
+    const search = (await searchResponse.json()) as {
+      events: Array<{ id: string; event?: Record<string, unknown> }>;
+    };
+    expect(search.events).toContainEqual(
+      expect.objectContaining({
+        id: pending.event_id,
+        event: expect.objectContaining({
+          action: "console.key.revoke",
+          resource: `key/${keyId}`
+        })
+      })
+    );
+  });
+
+  it("rejects oversized deferred console action payloads", async () => {
+    const { tenantId } = await fixture(["read"]);
+    const log = await getLog(tenantId, "audit-tenant-console", env.DB);
+    if (log === null) throw new Error("Missing console log");
+    await expect(
+      storePendingConsoleAction(
+        requestEnv(),
+        log,
+        {
+          actor: "owner-user",
+          action: "console.key.revoke",
+          resource: "x".repeat(17_000),
+          ts: now
+        },
+        now
+      )
+    ).rejects.toMatchObject({ status: 413 });
+    const row = await env.DB.prepare(
+      "SELECT event_id FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = 'console.key.revoke'"
+    )
+      .bind(tenantId, "audit-tenant-console")
+      .first();
+    expect(row).toBeNull();
   });
 
   it("rejects event ingestion while Proof Core writes are frozen", async () => {

@@ -1,5 +1,6 @@
 import { encodeEntry, verifyReceipt, type LogEntry } from "@driped/proof";
 import {
+  clearDeferredPayload,
   expiredEvents,
   expireEventMetadata,
   expireHostedExportsForEvent,
@@ -18,7 +19,7 @@ import { processAuditExport } from "./export.js";
 import { payloadKey } from "./events.js";
 import type { AuditExportMessage, Env, QueueMessage } from "./types.js";
 import { HttpFailure } from "@driped/worker-kit";
-import { r2Budget } from "./r2-budget.js";
+import { r2Budget, requireR2Writes } from "./r2-budget.js";
 
 const RETENTION_CHUNK_SIZE = 200;
 const RETENTION_CHUNK_QUERY_COST = 1 + RETENTION_CHUNK_SIZE * 2;
@@ -97,6 +98,13 @@ export async function processQueueMessages(
       env.DB
     );
     if (rows.length === 0) continue;
+    for (const row of rows) {
+      const deferredPayload = row.deferredPayload;
+      if (deferredPayload === null || deferredPayload === undefined) continue;
+      await requireR2Writes(env);
+      await env.EVENTS.put(payloadKey(row.tenantId, row.logId, row.eventId), deferredPayload);
+      await clearDeferredPayload(row.tenantId, row.logId, row.eventId, env.DB);
+    }
     const origin = auditOrigin(first.logId);
     const entries = rows.map((row) => auditEntry(row.commitment, row.eventTs));
     const receipts = await env.PROOF.append(origin, entries);

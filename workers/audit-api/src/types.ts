@@ -110,6 +110,7 @@ export interface AuditEventRow {
   logIndex: number | null;
   createdAt: number;
   expiresAt: number;
+  deferredPayload?: Uint8Array | null;
 }
 
 export interface AlertRow {

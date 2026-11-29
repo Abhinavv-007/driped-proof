@@ -1,7 +1,12 @@
 import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
 import { encodeBase64 } from "@driped/proof";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { decryptEventPayload, payloadKey, storeHostedEvent } from "../src/events.js";
+import {
+  decryptEventPayload,
+  payloadKey,
+  storeHostedEvent,
+  storeHostedEvents
+} from "../src/events.js";
 import { createApiKey as generateApiKey, subjectHash } from "../src/crypto.js";
 import {
   createApiKey as createKeyRecord,
@@ -112,6 +117,69 @@ describe("Audit retention and erasure", () => {
     ]) {
       expect(await searchEvents(tenantId, logId, { ...filter, limit: 10 }, env.DB)).toEqual([]);
     }
+  });
+
+  it("clears deferred ciphertext when erasing a subject", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-deferred-erase";
+    const subject = "employee@example.test";
+    const eventId = crypto.randomUUID();
+    const secrets = testEnv();
+    await createTenant(
+      tenantId,
+      "deferred-erase",
+      "Deferred erase",
+      "owner",
+      "deferred-erase-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Deferred erase", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing deferred erasure log");
+    await storeHostedEvents(
+      secrets,
+      log,
+      [
+        {
+          id: eventId,
+          actor: "application",
+          action: "record.read",
+          resource: "/records/1",
+          ts: now - 401 * day,
+          subject
+        }
+      ],
+      now,
+      { deferPayload: true }
+    );
+    const before = await env.DB.prepare(
+      "SELECT deferred_payload FROM audit_events WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
+    )
+      .bind(tenantId, logId, eventId)
+      .first<{ deferred_payload: ArrayBuffer | null }>();
+    expect(before?.deferred_payload).not.toBeNull();
+
+    const digest = await subjectHash(secrets, tenantId, subject);
+    expect(
+      await scheduleErasure(
+        tenantId,
+        logId,
+        digest,
+        now,
+        log.retentionDays,
+        "subject request",
+        env.DB
+      )
+    ).toBe(now);
+    await runScheduled(secrets, now);
+
+    const after = await env.DB.prepare(
+      "SELECT deferred_payload FROM audit_events WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
+    )
+      .bind(tenantId, logId, eventId)
+      .first<{ deferred_payload: ArrayBuffer | null }>();
+    expect(after?.deferred_payload).toBeNull();
   });
 
   it("does not destroy DEKs after a due erasure is rescheduled", async () => {
