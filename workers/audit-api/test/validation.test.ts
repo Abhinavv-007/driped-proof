@@ -26,7 +26,9 @@ describe("Audit request validation", () => {
   it("checks API-key checksum and rejects unsafe webhook destinations", () => {
     const created = createApiKey("test");
     expect(parseApiKey(created.key)?.mode).toBe("test");
-    expect(parseApiKey(`${created.key.slice(0, -1)}0`)).toBeNull();
+    const last = created.key.slice(-1);
+    const tampered = `${created.key.slice(0, -1)}${last === "0" ? "1" : "0"}`;
+    expect(parseApiKey(tampered)).toBeNull();
     expect(webhookUrl("https://example.org/hook")?.protocol).toBe("https:");
     expect(webhookUrl("http://127.0.0.1/hook")).toBeNull();
     expect(webhookUrl("https://user:pass@example.org/hook")).toBeNull();
