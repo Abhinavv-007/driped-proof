@@ -23,7 +23,7 @@ describe("shared Worker HTTP helpers", () => {
     expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
     const body = await response.text();
-    expect(body).toContain("Contact: mailto:security@driped.in");
+    expect(body).toContain("Contact: mailto:abhnv@abhnv.in");
     expect(body).toContain("Expires: 2027-11-28T00:00:00.000Z");
     expect(body).toContain(
       "Policy: https://github.com/Abhinavv-007/driped-proof/blob/main/SECURITY.md"
