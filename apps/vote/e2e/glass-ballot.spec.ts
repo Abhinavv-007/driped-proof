@@ -1,10 +1,13 @@
 import { mkdir } from "node:fs/promises";
+import { Buffer } from "node:buffer";
 import { resolve } from "node:path";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { BallotManifest } from "../src/model";
 
 const id = "garden-vote-2026";
+const origin = `proof.driped.in/ballot/${id}`;
 const secret = "A".repeat(43);
+const turnstileConfigured = Boolean(process.env.VITE_TURNSTILE_SITEKEY?.trim());
 const now = Math.floor(Date.now() / 1000);
 const manifest: BallotManifest = {
   v: 1,
@@ -33,7 +36,7 @@ const manifest: BallotManifest = {
 };
 const receipt = {
   v: 1,
-  origin: "https://log.example",
+  origin,
   index: 5,
   entry: "leaf",
   checkpoint: "signed-checkpoint",
@@ -67,6 +70,20 @@ const board = [
 ];
 const token = "B".repeat(43);
 
+test("serves the deployment Content Security Policy", async ({ page }) => {
+  const response = await page.goto("/");
+  const policy = response?.headers()["content-security-policy"] ?? "";
+  expect(policy).toContain("trusted-types glass-worker");
+  expect(policy).toContain("connect-src 'self' http://127.0.0.1:8787");
+  if (turnstileConfigured) {
+    expect(policy).toContain("script-src 'self' https://challenges.cloudflare.com");
+    expect(policy).toContain("frame-src https://challenges.cloudflare.com");
+    expect(policy).toContain("trusted-types glass-worker glass-turnstile");
+  } else {
+    expect(policy).not.toContain("challenges.cloudflare.com");
+  }
+});
+
 async function capture(page: Page, name: string): Promise<void> {
   const directory = resolve("e2e/screenshots");
   await mkdir(directory, { recursive: true });
@@ -77,7 +94,28 @@ async function capture(page: Page, name: string): Promise<void> {
   });
 }
 
-async function installMocks(page: Page, status: { value: string }): Promise<void> {
+async function installMocks(
+  page: Page,
+  status: { value: string },
+  progress?: { chunks: number; totalChunks: number; credentials: number }
+): Promise<void> {
+  if (turnstileConfigured) {
+    await page.addInitScript(() => {
+      const windowWithTurnstile = window as unknown as {
+        turnstile: {
+          render(container: HTMLElement, options: { callback: (token: string) => void }): string;
+          remove(widgetId: string): void;
+        };
+      };
+      windowWithTurnstile.turnstile = {
+        render: (_container, options) => {
+          window.setTimeout(() => options.callback("e2e-turnstile-token"), 0);
+          return "e2e-turnstile";
+        },
+        remove: () => undefined
+      };
+    });
+  }
   await page.addInitScript(() => {
     class LocalWorker {
       listeners = new Map<string, Array<(event: MessageEvent) => void>>();
@@ -124,7 +162,7 @@ async function installMocks(page: Page, status: { value: string }): Promise<void
               return { ok: true };
             case "checkpoint.inspect":
               return {
-                origin: "https://log.example",
+                origin,
                 size: "7",
                 root: "a".repeat(64),
                 cosigners: 0
@@ -177,17 +215,30 @@ async function installMocks(page: Page, status: { value: string }): Promise<void
       counts: {
         trusteeCommits: 3,
         trusteeShares: 3,
-        credentialChunks: 1,
-        credentials: 3,
+        credentialChunks: progress?.chunks ?? 1,
+        credentials: progress?.credentials ?? 3,
         casts: 1,
         partialDecryptions: 2
       },
       checkpoint: "signed-checkpoint",
-      origin: "https://log.example",
+      origin,
       verifierKey: "a".repeat(64),
       logPending: false
     };
-    if (path === "/v1/elections")
+    const boardEntries =
+      progress === undefined
+        ? board
+        : [
+            ...board,
+            { index: 7, kind: "ballot.credentials", t: now, body: { of: progress.totalChunks } }
+          ];
+    if (path === "/v1/elections") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      if (turnstileConfigured) {
+        expect(body["cf-turnstile-response"]).toBe("e2e-turnstile-token");
+      } else {
+        expect(body).not.toHaveProperty("cf-turnstile-response");
+      }
       return route.fulfill({
         status: 201,
         headers,
@@ -197,20 +248,21 @@ async function installMocks(page: Page, status: { value: string }): Promise<void
           credentialToken: token
         }
       });
+    }
     if (path.endsWith("/board")) {
       const from = Number(url.searchParams.get("from") ?? 0);
       const limit = Number(url.searchParams.get("limit") ?? 200);
       return route.fulfill({
         status: 200,
         headers,
-        json: board.filter((entry) => entry.index >= from).slice(0, limit)
+        json: boardEntries.filter((entry) => entry.index >= from).slice(0, limit)
       });
     }
     if (path.endsWith("/export"))
       return route.fulfill({
         status: 200,
         headers,
-        json: { v: 1, origin: "https://log.example", checkpoint: "signed-checkpoint", entries: [] }
+        json: { v: 1, origin, checkpoint: "signed-checkpoint", entries: [] }
       });
     if (path.endsWith("/aggregates")) return route.fulfill({ status: 200, headers, json: [] });
     if (path.endsWith("/last"))
@@ -232,6 +284,64 @@ async function installMocks(page: Page, status: { value: string }): Promise<void
   });
 }
 
+test("renders the Turnstile widget only when configured", async ({ page }) => {
+  await installMocks(page, { value: "setup" });
+  await page.goto("/organize");
+  const widget = page.locator(".turnstile-widget");
+  if (turnstileConfigured) {
+    await expect(widget).toBeVisible();
+    await expect(page.getByRole("button", { name: /Validate & create/ })).toBeEnabled();
+  } else {
+    await expect(widget).toHaveCount(0);
+  }
+});
+
+test("resumes organizer controls from a validated access kit", async ({ page }) => {
+  await installMocks(page, { value: "open" });
+  await page.goto("/organize");
+  const accessKit = JSON.stringify({
+    election: id,
+    organizerToken: token,
+    trusteeTokens: [token, token, token],
+    credentialToken: token
+  });
+  await page.getByLabel("Access kit JSON").setInputFiles({
+    name: "organizer-kit.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(accessKit)
+  });
+  await expect(page.getByRole("heading", { name: /All rules are public/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Force close election" })).toBeVisible();
+  const publicLink = page.getByRole("link", { name: /View public election page/ });
+  await expect(publicLink).toHaveAttribute("target", "_blank");
+  await expect(publicLink).toHaveAttribute("rel", "noopener noreferrer");
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Force close election" })).toBeVisible();
+});
+
+test("restores credential upload progress from the public board", async ({ page }) => {
+  await installMocks(page, { value: "setup" }, { chunks: 1, totalChunks: 2, credentials: 1 });
+  await page.goto("/organize");
+  const accessKit = JSON.stringify({
+    election: id,
+    organizerToken: token,
+    trusteeTokens: [token, token, token],
+    credentialToken: token
+  });
+  await page.getByLabel("Access kit JSON").setInputFiles({
+    name: "organizer-kit.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(accessKit)
+  });
+  await expect(page.getByText("1 / 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 / 3 public keys", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText("1 / 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 / 3 public keys", { exact: true })).toBeVisible();
+});
+
 test("renders the Glass Ballot journey and saves review screenshots", async ({ page }) => {
   const status = { value: "open" };
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -251,10 +361,20 @@ test("renders the Glass Ballot journey and saves review screenshots", async ({ p
   await capture(page, "tokens");
 
   await page.goto(`/trustee/${id}`);
+  await page.getByLabel("Trustee seat").selectOption("2");
   await page.getByLabel("Trustee token").fill(token);
   await page.getByRole("button", { name: /Open trustee console/ }).click();
   await expect(page.getByText("Your commitment is on the log.")).toBeVisible();
   await capture(page, "trustee-console");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /02 \/ Grace/ })).toBeVisible();
+  await page.getByRole("button", { name: "Switch trustee" }).click();
+  await expect(page.getByLabel("Trustee seat")).toHaveValue("1");
+  await expect(page.getByLabel("Trustee token")).toHaveValue("");
+  expect(await page.evaluate(() => sessionStorage.getItem("trustee:garden-vote-2026"))).toBeNull();
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("trustee-seat:garden-vote-2026"))
+  ).toBeNull();
 
   await page.goto(`/e/${id}/vote#c=${secret}`);
   await expect(page.getByRole("group", { name: /Who should lead/ })).toBeVisible();
@@ -267,6 +387,17 @@ test("renders the Glass Ballot journey and saves review screenshots", async ({ p
     "2"
   );
   await capture(page, "sealing-animation");
+  await expect(page.getByRole("heading", { name: /Sealed\. Your move/ })).toBeVisible();
+  const optionA = page.getByRole("button", { name: /Avery Chen/ });
+  const optionB = page.getByRole("button", { name: /Jordan Ellis/ });
+  await expect(optionA).toBeDisabled();
+  await page.getByRole("button", { name: "Change choices" }).click();
+  await expect(optionA).toBeEnabled();
+  await optionA.click();
+  await expect(optionA).toHaveAttribute("aria-pressed", "false");
+  await optionB.click();
+  await expect(optionB).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /Review & seal/ }).click();
   await expect(page.getByRole("heading", { name: /Sealed\. Your move/ })).toBeVisible();
   await page.getByRole("button", { name: /Cast encrypted ballot/ }).click();
   await expect(page.getByRole("heading", { name: "Your ballot is counted." })).toBeVisible();

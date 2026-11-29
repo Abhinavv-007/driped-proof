@@ -45,7 +45,7 @@ async function cast(page: Page, option: string, audit = false): Promise<void> {
   if (audit) {
     await page.getByRole("button", { name: /Audit \/ Benaloh challenge/ }).click();
     await expect(page.getByText("Benaloh challenge passed")).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("button", { name: /Discard challenge & reseal/ }).click();
+    await page.getByRole("button", { name: /Discard challenge & change choices/ }).click();
     await expect(page.getByRole("button", { name: new RegExp(option) })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -65,6 +65,10 @@ test("runs a real election through the app, local API, and Proof Core", async ({
   browser,
   page
 }) => {
+  test.skip(
+    Boolean(process.env.VITE_TURNSTILE_SITEKEY?.trim()),
+    "The real-service flow requires a live Turnstile response."
+  );
   test.setTimeout(300_000);
   const electionId = `vote-flow-${Date.now()}`;
   const closeAt = new Date(Date.now() + 60 * 60_000);

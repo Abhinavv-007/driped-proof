@@ -1,6 +1,26 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../src/api/client";
-import { CryptoClient } from "../src/crypto/client";
+import { ballotTracker } from "@driped/ballot-crypto";
+import { sha256 } from "@noble/hashes/sha2.js";
+import {
+  encodeBase64,
+  encodeEntry,
+  encodeHex,
+  formatCheckpoint,
+  jcsBytes,
+  leafHash,
+  rootFromLeaves,
+  signNote,
+  verifierKeyForSeed
+} from "@driped/proof";
+import { api, assertBallotIdentity } from "../src/api/client";
+import { createWorkerScriptPolicy, CryptoClient } from "../src/crypto/client";
+import { verifyTrackerReceipt } from "../src/crypto/tracker";
+import { backupContextMatches, trusteeCommitmentMatches } from "../src/crypto/trustee-backup";
+import { chunkCredentialKeys } from "../src/credential-chunks";
+import { completeQuestionSelection } from "../src/utils";
+import { clearTrusteeAccess, readTrusteeAccess, saveTrusteeAccess } from "../src/trustee-session";
+import { parseOrganizerKit } from "../src/organizer-session";
+import { finalizePagesHeaders } from "../scripts/finalize-pages-headers.mjs";
 import type { BallotQuestion } from "../src/model";
 import { selectionIsValid, takeCredentialFragment, toggleSelection } from "../src/utils";
 
@@ -55,6 +75,37 @@ const summary = {
   verifierKey: "vkey",
   logPending: false
 };
+
+const trackerOrigin = "proof.driped.in/ballot/garden-vote-2026";
+const trackerSeed = new Uint8Array(32).fill(0x42);
+const trackerVerifierKey = verifierKeyForSeed("proof.driped.in/root", trackerSeed);
+
+function trackerReceipt(body: unknown, committedBody = body) {
+  const entry = encodeEntry({
+    v: 1,
+    kind: "ballot.cast",
+    t: 1,
+    c: encodeHex(sha256(jcsBytes(committedBody)))
+  });
+  const checkpoint = signNote(
+    formatCheckpoint({
+      origin: trackerOrigin,
+      size: 1n,
+      root: rootFromLeaves([leafHash(entry)]),
+      extensions: []
+    }),
+    "proof.driped.in/root",
+    trackerSeed
+  );
+  return {
+    v: 1,
+    origin: trackerOrigin,
+    index: 0,
+    entry: encodeBase64(entry),
+    checkpoint,
+    proof: []
+  };
+}
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -112,6 +163,69 @@ describe("API runtime guards", () => {
   });
 });
 
+describe("Turnstile integration", () => {
+  it("sends the response field only when a widget token is supplied", async () => {
+    const tokenKit = {
+      organizerToken: "A".repeat(43),
+      trusteeTokens: ["B".repeat(43)],
+      credentialToken: "C".repeat(43)
+    };
+    const requests: RequestInit[] = [];
+    vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(init ?? {});
+      return new Response(JSON.stringify(tokenKit), { status: 201 });
+    });
+
+    await api.createElection(summary.manifest, "turnstile-token");
+    await api.createElection(summary.manifest);
+
+    expect(JSON.parse(requests[0]?.body as string)).toEqual({
+      manifest: summary.manifest,
+      "cf-turnstile-response": "turnstile-token"
+    });
+    expect(JSON.parse(requests[1]?.body as string)).toEqual({ manifest: summary.manifest });
+  });
+
+  it("adds Cloudflare CSP sources and policy only when the sitekey is configured", () => {
+    const source =
+      "Content-Security-Policy: script-src 'self'; connect-src 'self' __BALLOT_API_ORIGIN__; " +
+      "frame-ancestors 'none'; trusted-types glass-worker";
+    const withoutWidget = finalizePagesHeaders(source, "http://127.0.0.1:8787", "");
+    expect(withoutWidget).toBe(
+      "Content-Security-Policy: script-src 'self'; connect-src 'self' http://127.0.0.1:8787; " +
+        "frame-ancestors 'none'; trusted-types glass-worker"
+    );
+    const withWidget = finalizePagesHeaders(source, "http://127.0.0.1:8787", "site-key");
+    expect(withWidget).toContain("script-src 'self' https://challenges.cloudflare.com");
+    expect(withWidget).toContain("frame-src https://challenges.cloudflare.com");
+    expect(withWidget).toContain("trusted-types glass-worker glass-turnstile");
+  });
+});
+
+describe("ballot log identity", () => {
+  it("requires the route origin and enforces a configured verifier pin", () => {
+    expect(() =>
+      assertBallotIdentity("garden-vote-2026", "proof.driped.in/ballot/other", "vkey")
+    ).toThrow("origin_mismatch");
+    expect(() =>
+      assertBallotIdentity(
+        "garden-vote-2026",
+        "proof.driped.in/ballot/garden-vote-2026",
+        "api-key",
+        "pinned-key"
+      )
+    ).toThrow("verifier_key_mismatch");
+    expect(() =>
+      assertBallotIdentity(
+        "garden-vote-2026",
+        "proof.driped.in/ballot/garden-vote-2026",
+        "pinned-key",
+        "pinned-key"
+      )
+    ).not.toThrow();
+  });
+});
+
 describe("typed crypto RPC", () => {
   it("correlates replies by request ID and forwards progress", async () => {
     class FakeWorker extends EventTarget {
@@ -139,5 +253,186 @@ describe("typed crypto RPC", () => {
     expect(sent.method).toBe("manifest.validate");
     expect(onProgress).toHaveBeenCalledOnce();
     client.terminate();
+  });
+});
+
+describe("Trusted Types worker policy", () => {
+  it("permits only the exact same-origin bundled worker URL", () => {
+    const workerUrl = new URL("https://vote.example/assets/worker-a1b2.js");
+    let rule: ((value: string) => string) | undefined;
+    const policy = {
+      createPolicy(name: string, rules: { createScriptURL(value: string): string }) {
+        expect(name).toBe("glass-worker");
+        rule = rules.createScriptURL;
+        return { createScriptURL: (value: string) => rules.createScriptURL(value) };
+      }
+    };
+    const created = createWorkerScriptPolicy(workerUrl, workerUrl.origin, policy);
+
+    expect(created?.createScriptURL(workerUrl.href)).toBe(workerUrl.href);
+    expect(() => rule?.("https://vote.example/assets/other.js")).toThrow();
+    expect(() => createWorkerScriptPolicy(workerUrl, "https://attacker.example", policy)).toThrow();
+    expect(createWorkerScriptPolicy(workerUrl, workerUrl.origin)).toBeUndefined();
+  });
+});
+
+describe("credential upload batching", () => {
+  it("keeps 5,000 credentials within request-size and chunk-count limits", () => {
+    const keys = Array.from({ length: 5_000 }, (_, index) => index.toString(16).padStart(64, "0"));
+    const chunks = chunkCredentialKeys(keys, keys.length);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.length).toBeLessThanOrEqual(keys.length);
+    expect(chunks.flat()).toEqual(keys);
+    let cumulative = 0;
+    for (const [index, chunk] of chunks.entries()) {
+      expect(chunk.length).toBeGreaterThan(0);
+      expect(chunk.length).toBeLessThanOrEqual(1_000);
+      cumulative += chunk.length;
+      expect(cumulative + (chunks.length - index - 1)).toBeLessThanOrEqual(keys.length);
+      expect(
+        new TextEncoder().encode(JSON.stringify({ chunk: index, of: chunks.length, keys: chunk }))
+          .byteLength
+      ).toBeLessThanOrEqual(60 * 1024);
+    }
+    expect(cumulative).toBe(keys.length);
+  });
+});
+
+describe("optional question selection", () => {
+  it("sends an empty answer for every untouched optional question", () => {
+    const questions = [
+      {
+        id: "required",
+        title: "Required question",
+        min: 1,
+        max: 1,
+        options: [{ id: "yes", label: "Yes" }]
+      },
+      {
+        id: "optional",
+        title: "Optional question",
+        min: 0,
+        max: 1,
+        options: [{ id: "no", label: "No" }]
+      }
+    ];
+    expect(completeQuestionSelection(questions, { required: ["yes"] })).toEqual({
+      required: ["yes"],
+      optional: []
+    });
+  });
+});
+
+describe("trustee session access", () => {
+  it("restores the token and seat and clears both when switching", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key)
+    };
+    const token = "A".repeat(43);
+    saveTrusteeAccess(storage, "garden-vote-2026", token, "2");
+    expect(readTrusteeAccess(storage, "garden-vote-2026", 3)).toEqual({
+      token,
+      index: "2"
+    });
+    clearTrusteeAccess(storage, "garden-vote-2026");
+    expect(readTrusteeAccess(storage, "garden-vote-2026", 3)).toEqual({
+      token: "",
+      index: "1"
+    });
+  });
+});
+
+describe("organizer access kits", () => {
+  it("strictly validates the downloaded kit shape and credentials", () => {
+    const value = {
+      election: "garden-vote-2026",
+      organizerToken: "A".repeat(43),
+      trusteeTokens: ["B".repeat(43), "C".repeat(43)],
+      credentialToken: "D".repeat(43)
+    };
+    expect(parseOrganizerKit(value)).toEqual({
+      election: value.election,
+      kit: {
+        organizerToken: value.organizerToken,
+        trusteeTokens: value.trusteeTokens,
+        credentialToken: value.credentialToken
+      }
+    });
+    expect(() => parseOrganizerKit({ ...value, extra: true })).toThrow("Access kit is invalid");
+    expect(() => parseOrganizerKit({ ...value, organizerToken: "short" })).toThrow(
+      "Access kit is invalid"
+    );
+  });
+});
+
+describe("trustee backup binding", () => {
+  it("rejects a different election context and a different published commitment", () => {
+    const context = {
+      electionId: "garden-vote-2026",
+      manifestDigest: "ab".repeat(32),
+      trusteeIndex: 2
+    };
+    expect(backupContextMatches(context, context)).toBe(true);
+    expect(backupContextMatches({ ...context, trusteeIndex: 1 }, context)).toBe(false);
+    expect(backupContextMatches({ ...context, electionId: "other-vote-2026" }, context)).toBe(
+      false
+    );
+    expect(backupContextMatches({ ...context, manifestDigest: "cd".repeat(32) }, context)).toBe(
+      false
+    );
+    expect(
+      trusteeCommitmentMatches(
+        { index: 2, K: ["aa", "bb"], E: "cc", pok: [] },
+        { index: 2, K: ["aa", "bb"], E: "cc", pok: ["different proof randomness"] }
+      )
+    ).toBe(true);
+    expect(
+      trusteeCommitmentMatches(
+        { index: 2, K: ["aa", "bb"], E: "cc", pok: [] },
+        { index: 2, K: ["aa", "bb"], E: "dd", pok: [] }
+      )
+    ).toBe(false);
+  });
+});
+
+describe("tracker receipt verification", () => {
+  const body = {
+    v: 1,
+    election: "garden-vote-2026",
+    credential: "a".repeat(64),
+    prev: "",
+    answers: [],
+    sig: "b".repeat(128)
+  };
+
+  it("rejects an unrelated signed receipt", () => {
+    const otherBody = { ...body, credential: "c".repeat(64) };
+    const result = verifyTrackerReceipt({
+      tracker: ballotTracker(body as never),
+      ballot: body,
+      receipt: trackerReceipt(otherBody),
+      expectedIndex: 0,
+      verifierKey: trackerVerifierKey,
+      origin: trackerOrigin,
+      minCosigners: 0
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("rejects a signed entry whose commitment does not match the body", () => {
+    const result = verifyTrackerReceipt({
+      tracker: ballotTracker(body as never),
+      ballot: body,
+      receipt: trackerReceipt(body, { ...body, credential: "c".repeat(64) }),
+      expectedIndex: 0,
+      verifierKey: trackerVerifierKey,
+      origin: trackerOrigin,
+      minCosigners: 0
+    });
+    expect(result.ok).toBe(false);
   });
 });
