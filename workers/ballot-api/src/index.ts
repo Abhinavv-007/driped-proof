@@ -259,8 +259,8 @@ app.all("/v1/elections/:id/open", async (context) => {
     await room.open(
       bearerToken(context.req.raw),
       value,
-      context.env.ENVIRONMENT === "test" &&
-        context.req.header("x-test-proof-fault") === "publish-then-throw"
+      testProofFault(context, "publish-then-throw"),
+      testProofFault(context, "before-publish")
     )
   );
 });

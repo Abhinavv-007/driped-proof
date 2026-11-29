@@ -766,6 +766,28 @@ describe("ballot-api HTTP Worker", () => {
     });
   });
 
+  it("reconciles a pending open before a close transition", async () => {
+    const manifest = { ...fixtureManifest(1), id: "pending-open-close-election" };
+    const fixture = await makeFixture(1, manifest);
+    const tokens = await createElection(fixture);
+    await setUpCeremony(fixture, tokens);
+    const interrupted = await request(`/v1/elections/${manifest.id}/open`, {
+      method: "POST",
+      body: { election: manifest.id },
+      token: tokens.organizerToken,
+      headers: { "x-test-proof-fault": "before-publish" }
+    });
+    expectError(interrupted, 503, "log_unavailable");
+    const closed = await closeElection(fixture, tokens);
+    expect(closed.response.status).toBe(200);
+    const board = await request<Array<{ kind: string }>>(
+      `/v1/elections/${manifest.id}/board?from=0&limit=200`
+    );
+    expect(board.response.status).toBe(200);
+    expect(board.body.map((entry) => entry.kind)).toContain("ballot.open");
+    expect(board.body.at(-1)?.kind).toBe("ballot.close");
+  });
+
   it("rejects a degenerate joint key before appending the final trustee commitment", async () => {
     const manifest = { ...fixtureManifest(1), id: "degenerate-key-election" };
     const fixture = await makeFixture(1, manifest);

@@ -559,7 +559,8 @@ export class ElectionRoom extends DurableObject<Env> {
   open(
     token: string | null,
     input: unknown,
-    throwAfterPublish = false
+    throwAfterPublish = false,
+    throwBeforePublish = false
   ): Promise<RoomResult<EntryResponse>> {
     return this.execute(() =>
       this.withTransition(async () => {
@@ -597,7 +598,7 @@ export class ElectionRoom extends DurableObject<Env> {
           this.origin(),
           "ballot.open",
           { election: manifest.id },
-          { timestamp, completePhase: "open", throwAfterPublish },
+          { timestamp, completePhase: "open", throwAfterPublish, throwBeforePublish },
           () => this.setMeta("phase", "opening")
         );
       })
@@ -629,6 +630,7 @@ export class ElectionRoom extends DurableObject<Env> {
   ): Promise<RoomResult<EntryResponse>> {
     return this.execute(() =>
       this.withTransition(async () => {
+        await this.reconcilePending({ onlyKind: "ballot.open" });
         const manifest = this.manifest();
         this.authorize(token, "organizer");
         if (!isRecord(input)) fail(400, "invalid_body");
@@ -1142,19 +1144,27 @@ export class ElectionRoom extends DurableObject<Env> {
   }
 
   private reconcilePending(
-    options: { includeClose?: boolean; throwBeforePublish?: boolean } = {}
+    options: { includeClose?: boolean; onlyKind?: string; throwBeforePublish?: boolean } = {}
   ): Promise<void> {
     return this.withPendingQueue(() => this.reconcilePendingRows(options));
   }
 
   private async reconcilePendingRows(
-    options: { includeClose?: boolean; throwBeforePublish?: boolean } = {}
+    options: { includeClose?: boolean; onlyKind?: string; throwBeforePublish?: boolean } = {}
   ): Promise<void> {
-    const rows = this.ctx.storage.sql
-      .exec<PendingRow>(
-        "SELECT id, kind, entry, body, credential, tracker, raw_digest, complete_phase FROM pending ORDER BY CASE WHEN kind = 'ballot.close' THEN 1 ELSE 0 END, id"
-      )
-      .toArray();
+    const rows =
+      options.onlyKind === undefined
+        ? this.ctx.storage.sql
+            .exec<PendingRow>(
+              "SELECT id, kind, entry, body, credential, tracker, raw_digest, complete_phase FROM pending ORDER BY CASE WHEN kind = 'ballot.close' THEN 1 ELSE 0 END, id"
+            )
+            .toArray()
+        : this.ctx.storage.sql
+            .exec<PendingRow>(
+              "SELECT id, kind, entry, body, credential, tracker, raw_digest, complete_phase FROM pending WHERE kind = ? ORDER BY id",
+              options.onlyKind
+            )
+            .toArray();
     for (const row of rows) {
       if (
         row.kind === "ballot.close" &&
