@@ -3,6 +3,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
   createBallot,
+  createBallotWithReveal,
   decryptAndVerifyShare,
   decryptBackup,
   discreteLogBounded,
@@ -10,14 +11,16 @@ import {
   jointElectionKey,
   recoverOptionTally,
   verifyBallot,
+  verifyBallotReveal,
   verifyElectionBundle,
   verifyResultTotals,
   verifyTrusteeCommit,
   ballotTracker,
   ballotTrackerDigest,
-  type Ballot
+  type Ballot,
+  type EncryptedBackup
 } from "../src/index.js";
-import { encodeHex, jcsBytes } from "@driped/proof";
+import { encodeBase64, encodeHex, jcsBytes } from "@driped/proof";
 import {
   add,
   bigIntToBytesLE,
@@ -32,7 +35,7 @@ import { manifestHash } from "../src/manifest.js";
 import type { BallotManifest } from "../src/manifest.js";
 import { verifyPartialDecryption } from "../src/tally.js";
 import { trusteeVerificationKey } from "../src/dkg.js";
-import { makeElectionFixture } from "./fixture.js";
+import { deterministicRandom, makeElectionFixture } from "./fixture.js";
 
 function signBallot(ballot: Ballot, seed: Uint8Array, manifest: BallotManifest): Ballot {
   const unsigned = {
@@ -56,6 +59,43 @@ function nextScalar(encoded: string): string {
   return encodeScalarHex((decodeScalarHex(encoded) + 1n) % SCALAR_ORDER);
 }
 
+async function encryptBackupFixture(
+  value: unknown,
+  version: EncryptedBackup["v"],
+  passphrase: string
+): Promise<EncryptedBackup> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const arrayBuffer = (bytes: Uint8Array): ArrayBuffer => Uint8Array.from(bytes).buffer;
+  const material = await crypto.subtle.importKey(
+    "raw",
+    arrayBuffer(new TextEncoder().encode(passphrase)),
+    "PBKDF2",
+    false,
+    ["deriveKey"]
+  );
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt: arrayBuffer(salt), iterations: 600_000 },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"]
+  );
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: arrayBuffer(nonce) },
+      key,
+      arrayBuffer(jcsBytes(value))
+    )
+  );
+  return {
+    v: version,
+    salt: encodeBase64(salt),
+    nonce: encodeBase64(nonce),
+    ciphertext: encodeBase64(ciphertext)
+  };
+}
+
 describe("Glass Ballot v1", () => {
   let fixture: Awaited<ReturnType<typeof makeElectionFixture>>;
 
@@ -68,6 +108,32 @@ describe("Glass Ballot v1", () => {
     expect(result).toEqual({ ok: true, errors: [], totals: fixture.totals });
     expect(result.totals?.mayor.alice).toBeDefined();
     expect(fixture.ballots.length).toBe(30);
+  });
+
+  it("returns a verifiable Benaloh reveal from the worker-safe ballot API", () => {
+    const credential = fixture.credentials[0];
+    if (credential === undefined) throw new Error("Missing credential");
+    const selection = Object.fromEntries(
+      fixture.manifest.questions.map((question) => [
+        question.id,
+        question.options.slice(0, question.min).map((option) => option.id)
+      ])
+    );
+    const created = createBallotWithReveal(
+      fixture.manifest,
+      jointElectionKey(fixture.commits),
+      credential.seed,
+      selection,
+      deterministicRandom("ballot-reveal-test")
+    );
+    expect(
+      verifyBallotReveal(
+        fixture.manifest,
+        jointElectionKey(fixture.commits),
+        created.ballot,
+        created.reveal
+      )
+    ).toBe(true);
   });
 
   it("rejects mutated range proofs and signatures", () => {
@@ -317,10 +383,57 @@ describe("Glass Ballot v1", () => {
   });
 
   it("round-trips trustee backups and rejects a wrong passphrase", async () => {
-    const value = { e_i: "01", a_i: ["02", "03"], s_i: "04" };
+    const value = {
+      e_i: "01",
+      a_i: ["02", "03"],
+      s_i: "04",
+      context: {
+        electionId: "garden-vote-2026",
+        manifestDigest: "ab".repeat(32),
+        trusteeIndex: 1
+      }
+    };
     const encrypted = await encryptBackup(value, "test passphrase");
+    expect(encrypted.v).toBe(2);
     await expect(decryptBackup(encrypted, "test passphrase")).resolves.toEqual(value);
     await expect(decryptBackup(encrypted, "wrong passphrase")).rejects.toThrow();
+  });
+
+  it("accepts legacy v1 backups as unbound", async () => {
+    const legacy = { e_i: "01", a_i: ["02", "03"], s_i: "04" };
+    const encrypted = await encryptBackupFixture(legacy, 1, "test passphrase");
+
+    await expect(decryptBackup(encrypted, "test passphrase")).resolves.toEqual({
+      ...legacy,
+      context: undefined
+    });
+  });
+
+  it("rejects unbound v2 backups and v1/v2 version confusion", async () => {
+    const legacy = { e_i: "01", a_i: ["02", "03"], s_i: "04" };
+    const legacyEnvelope = await encryptBackupFixture(legacy, 1, "test passphrase");
+    const unboundV2 = await encryptBackupFixture(legacy, 2, "test passphrase");
+    const boundV2 = await encryptBackup(
+      {
+        ...legacy,
+        context: {
+          electionId: "garden-vote-2026",
+          manifestDigest: "ab".repeat(32),
+          trusteeIndex: 1
+        }
+      },
+      "test passphrase"
+    );
+
+    await expect(decryptBackup(unboundV2, "test passphrase")).rejects.toThrow(
+      "Invalid trustee backup plaintext"
+    );
+    await expect(decryptBackup({ ...legacyEnvelope, v: 2 }, "test passphrase")).rejects.toThrow(
+      "Invalid trustee backup plaintext"
+    );
+    await expect(decryptBackup({ ...boundV2, v: 1 }, "test passphrase")).rejects.toThrow(
+      "Invalid trustee backup plaintext"
+    );
   });
 
   it("emits canonical group and scalar strings", () => {

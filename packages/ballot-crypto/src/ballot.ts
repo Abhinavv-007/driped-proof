@@ -252,20 +252,39 @@ function ballotSignatureMessage(
   );
 }
 
-export function createBallot(
+export interface BallotCreationProgress {
+  completed: number;
+  total: number;
+  question: string;
+  option: string;
+}
+
+export interface BallotCreation {
+  ballot: Ballot;
+  reveal: BallotReveal[];
+}
+
+export function createBallotWithReveal(
   manifest: BallotManifest,
   publicKey: Element,
   credentialSeed: Uint8Array,
   selection: VoteSelection,
   rng: RandomBytes,
-  prev = ""
-): Ballot {
+  prev = "",
+  onProgress?: (progress: BallotCreationProgress) => void
+): BallotCreation {
   if (credentialSeed.length !== 32) throw new TypeError("Credential seed must be 32 bytes");
   if (prev !== "" && !/^[0-9a-f]{64}$(?![\s\S])/.test(prev)) {
     throw new TypeError("Previous tracker must be empty or lowercase SHA-256 hex");
   }
   const digest = sha256(jcsBytes(manifest));
   const publicCredential = ed25519.getPublicKey(credentialSeed);
+  const reveal: BallotReveal[] = [];
+  const totalOptions = manifest.questions.reduce(
+    (sum, question) => sum + question.options.length,
+    0
+  );
+  let completed = 0;
   const answers: BallotAnswer[] = manifest.questions.map((question) => {
     const selected = Object.hasOwn(selection, question.id) ? selection[question.id] : undefined;
     if (!Array.isArray(selected) || new Set(selected).size !== selected.length) {
@@ -277,25 +296,40 @@ export function createBallot(
       const value = selectedSet.has(option.id) ? 1 : 0;
       const ciphertext = encryptBit(value, publicKey, rng);
       ciphertexts.push(ciphertext);
+      const proof = proveRange(
+        TAGS.ballotRange,
+        digest,
+        publicKey,
+        publicCredential,
+        question.id,
+        option.id,
+        ciphertext.alpha,
+        ciphertext.beta,
+        ciphertext.randomness,
+        value,
+        [0, 1],
+        rng
+      );
+      completed += 1;
+      onProgress?.({ completed, total: totalOptions, question: question.id, option: option.id });
       return {
         o: option.id,
         alpha: encodeElementHex(ciphertext.alpha),
         beta: encodeElementHex(ciphertext.beta),
-        proof: proveRange(
-          TAGS.ballotRange,
-          digest,
-          publicKey,
-          publicCredential,
-          question.id,
-          option.id,
-          ciphertext.alpha,
-          ciphertext.beta,
-          ciphertext.randomness,
-          value,
-          [0, 1],
-          rng
-        )
+        proof
       };
+    });
+    reveal.push({
+      q: question.id,
+      choices: ciphertexts.map((ciphertext, index) => {
+        const option = question.options[index];
+        if (option === undefined) throw new TypeError("Missing ballot option");
+        return {
+          o: option.id,
+          randomness: encodeScalarHex(ciphertext.randomness),
+          value: ciphertext.value
+        };
+      })
     });
     if (selectedSet.size < question.min || selectedSet.size > question.max) {
       throw new RangeError(`Selection is outside the bounds for ${question.id}`);
@@ -339,7 +373,18 @@ export function createBallot(
     answers
   };
   const sig = ed25519.sign(ballotSignatureMessage(digest, unsigned), credentialSeed);
-  return { ...unsigned, sig: encodeHex(sig) };
+  return { ballot: { ...unsigned, sig: encodeHex(sig) }, reveal };
+}
+
+export function createBallot(
+  manifest: BallotManifest,
+  publicKey: Element,
+  credentialSeed: Uint8Array,
+  selection: VoteSelection,
+  rng: RandomBytes,
+  prev = ""
+): Ballot {
+  return createBallotWithReveal(manifest, publicKey, credentialSeed, selection, rng, prev).ballot;
 }
 
 function strictBallot(ballot: unknown, manifest: BallotManifest): ballot is Ballot {

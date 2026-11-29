@@ -57,6 +57,7 @@ export {
 export {
   createCredential,
   createCredentials,
+  credentialPublicKey,
   credentialKeys,
   validateCredentialKeys,
   type Credential
@@ -68,6 +69,7 @@ export {
   type EncryptedBackup
 } from "./backup.js";
 export {
+  createBallotWithReveal,
   createBallot,
   verifyBallot,
   verifyRangeProof,
@@ -75,6 +77,8 @@ export {
   ballotTrackerDigest,
   verifyBallotReveal,
   type Ballot,
+  type BallotCreation,
+  type BallotCreationProgress,
   type BallotAnswer,
   type EncryptedChoice,
   type VoteSelection,

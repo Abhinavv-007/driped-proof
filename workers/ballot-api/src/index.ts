@@ -29,6 +29,14 @@ function allowedOrigins(env: Env): Set<string> {
   );
 }
 
+function currentTimestamp(env: Env): number {
+  if (env.ENVIRONMENT === "test" && env.TEST_NOW !== undefined) {
+    const testNow = Number(env.TEST_NOW);
+    if (Number.isSafeInteger(testNow) && testNow >= 0) return testNow;
+  }
+  return Math.floor(Date.now() / 1000);
+}
+
 function setSecurityHeaders(context: AppContext): void {
   context.header("cache-control", "no-store");
   context.header(
@@ -152,6 +160,9 @@ app.all("/v1/elections", async (context) => {
   try {
     validateManifest(value.manifest);
     manifest = value.manifest;
+    if (manifest.closes < currentTimestamp(context.env) - 60) {
+      throw new TypeError("Election close time has passed");
+    }
   } catch {
     throw new HttpFailure(400, "invalid_manifest");
   }
