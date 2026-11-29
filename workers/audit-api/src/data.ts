@@ -1562,6 +1562,19 @@ export async function markExportCleanupComplete(exportId: string, db: D1Database
     .run();
 }
 
+export async function deleteCleanedExpiredExports(
+  cutoff: number,
+  limit: number,
+  db: D1Database
+): Promise<void> {
+  await db
+    .prepare(
+      "DELETE FROM audit_exports WHERE export_id IN (SELECT export_id FROM audit_exports WHERE state = 'expired' AND cursor IS NULL AND created_at < ? ORDER BY created_at LIMIT ?)"
+    )
+    .bind(cutoff, limit)
+    .run();
+}
+
 export async function expiredEvents(
   now: number,
   limit: number,

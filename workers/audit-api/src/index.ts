@@ -19,6 +19,7 @@ import {
   createApiKey as insertApiKey,
   createExport,
   countExportEvents,
+  deleteCleanedExpiredExports,
   createLog,
   createTenant,
   exportEntryPage,
@@ -1088,6 +1089,7 @@ export async function runScheduled(
   for (const exported of await pendingExpiredExports(EXPIRED_EXPORT_CLEANUP_LIMIT, env.DB)) {
     await cleanupExpiredExport(env, exported);
   }
+  await deleteCleanedExpiredExports(now - 7 * 86_400_000, 100, env.DB);
   await pruneAlertFires(now, env.DB);
   const budget = await r2Budget(env);
   if (!budget.readsFrozen && !budget.writesFrozen) {
