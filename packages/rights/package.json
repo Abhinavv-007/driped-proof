@@ -1,0 +1,25 @@
+{
+  "name": "@driped/rights",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@driped/proof": "workspace:*",
+    "@noble/curves": "^2.0.1",
+    "@noble/hashes": "^2.0.1",
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "fast-check": "^4.3.0"
+  }
+}

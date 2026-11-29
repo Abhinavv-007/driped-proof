@@ -120,6 +120,25 @@ importers:
         specifier: ^2.0.1
         version: 2.4.0
 
+  packages/rights:
+    dependencies:
+      "@driped/proof":
+        specifier: workspace:*
+        version: link:../proof
+      "@noble/curves":
+        specifier: ^2.0.1
+        version: 2.4.0
+      "@noble/hashes":
+        specifier: ^2.0.1
+        version: 2.4.0
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.3
+    devDependencies:
+      fast-check:
+        specifier: ^4.3.0
+        version: 4.11.0
+
   packages/verify-cli:
     dependencies:
       "@driped/proof":
@@ -184,6 +203,37 @@ importers:
       miniflare:
         specifier: 5.20261127.0-beta
         version: 5.20261127.0-beta(@types/node@22.20.7)
+      wrangler:
+        specifier: ^4.169.0
+        version: 4.169.0(@cloudflare/workers-types@5.20261128.1)(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)))
+
+  workers/rights-api:
+    dependencies:
+      "@driped/proof":
+        specifier: workspace:*
+        version: link:../../packages/proof
+      "@driped/rights":
+        specifier: workspace:*
+        version: link:../../packages/rights
+      hono:
+        specifier: ^4.13.23
+        version: 4.13.23
+    devDependencies:
+      "@cloudflare/vitest-pool-workers":
+        specifier: 0.23.0
+        version: 0.23.0(@cloudflare/workers-types@5.20261128.1)(@vitest/runner@4.1.12)(@vitest/snapshot@4.1.12)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)))
+      "@cloudflare/workers-types":
+        specifier: ^5.20261128.1
+        version: 5.20261128.1
+      "@types/node":
+        specifier: ^22.19.1
+        version: 22.20.7
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0))
       wrangler:
         specifier: ^4.169.0
         version: 4.169.0(@cloudflare/workers-types@5.20261128.1)(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)))
@@ -2973,6 +3023,12 @@ packages:
       picomatch:
         optional: true
 
+  fflate@0.8.3:
+    resolution:
+      {
+        integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==
+      }
+
   file-entry-cache@8.0.0:
     resolution:
       {
@@ -5668,6 +5724,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
+
+  fflate@0.8.3: {}
 
   file-entry-cache@8.0.0:
     dependencies:
