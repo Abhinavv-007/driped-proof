@@ -218,6 +218,9 @@ async function dispatch<M extends RpcMethod>(
         input.passphrase
       );
       validateManifest(input.manifest);
+      if (backup.context === undefined) {
+        fail("This backup isn't bound to an election; create a new one before committing");
+      }
       if (
         !backupContextMatches(backup.context, {
           electionId: input.manifest.id,

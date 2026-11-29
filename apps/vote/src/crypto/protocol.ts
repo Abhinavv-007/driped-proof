@@ -91,7 +91,7 @@ export interface RpcResults {
   };
   "ballot.verifyReveal": boolean;
   "trustee.create": TrusteeCreateResult;
-  "trustee.backup": { v: 1; salt: string; nonce: string; ciphertext: string };
+  "trustee.backup": { v: 2; salt: string; nonce: string; ciphertext: string };
   "trustee.restore": { handle: string; index: number; commit: unknown };
   "trustee.shares": unknown;
   "trustee.finishShares": { index: number; ready: true };

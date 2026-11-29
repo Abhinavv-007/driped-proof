@@ -17,9 +17,10 @@ import {
   verifyTrusteeCommit,
   ballotTracker,
   ballotTrackerDigest,
-  type Ballot
+  type Ballot,
+  type EncryptedBackup
 } from "../src/index.js";
-import { encodeHex, jcsBytes } from "@driped/proof";
+import { encodeBase64, encodeHex, jcsBytes } from "@driped/proof";
 import {
   add,
   bigIntToBytesLE,
@@ -56,6 +57,43 @@ function signBallot(ballot: Ballot, seed: Uint8Array, manifest: BallotManifest):
 
 function nextScalar(encoded: string): string {
   return encodeScalarHex((decodeScalarHex(encoded) + 1n) % SCALAR_ORDER);
+}
+
+async function encryptBackupFixture(
+  value: unknown,
+  version: EncryptedBackup["v"],
+  passphrase: string
+): Promise<EncryptedBackup> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const arrayBuffer = (bytes: Uint8Array): ArrayBuffer => Uint8Array.from(bytes).buffer;
+  const material = await crypto.subtle.importKey(
+    "raw",
+    arrayBuffer(new TextEncoder().encode(passphrase)),
+    "PBKDF2",
+    false,
+    ["deriveKey"]
+  );
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt: arrayBuffer(salt), iterations: 600_000 },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"]
+  );
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: arrayBuffer(nonce) },
+      key,
+      arrayBuffer(jcsBytes(value))
+    )
+  );
+  return {
+    v: version,
+    salt: encodeBase64(salt),
+    nonce: encodeBase64(nonce),
+    ciphertext: encodeBase64(ciphertext)
+  };
 }
 
 describe("Glass Ballot v1", () => {
@@ -356,8 +394,46 @@ describe("Glass Ballot v1", () => {
       }
     };
     const encrypted = await encryptBackup(value, "test passphrase");
+    expect(encrypted.v).toBe(2);
     await expect(decryptBackup(encrypted, "test passphrase")).resolves.toEqual(value);
     await expect(decryptBackup(encrypted, "wrong passphrase")).rejects.toThrow();
+  });
+
+  it("accepts legacy v1 backups as unbound", async () => {
+    const legacy = { e_i: "01", a_i: ["02", "03"], s_i: "04" };
+    const encrypted = await encryptBackupFixture(legacy, 1, "test passphrase");
+
+    await expect(decryptBackup(encrypted, "test passphrase")).resolves.toEqual({
+      ...legacy,
+      context: undefined
+    });
+  });
+
+  it("rejects unbound v2 backups and v1/v2 version confusion", async () => {
+    const legacy = { e_i: "01", a_i: ["02", "03"], s_i: "04" };
+    const legacyEnvelope = await encryptBackupFixture(legacy, 1, "test passphrase");
+    const unboundV2 = await encryptBackupFixture(legacy, 2, "test passphrase");
+    const boundV2 = await encryptBackup(
+      {
+        ...legacy,
+        context: {
+          electionId: "garden-vote-2026",
+          manifestDigest: "ab".repeat(32),
+          trusteeIndex: 1
+        }
+      },
+      "test passphrase"
+    );
+
+    await expect(decryptBackup(unboundV2, "test passphrase")).rejects.toThrow(
+      "Invalid trustee backup plaintext"
+    );
+    await expect(
+      decryptBackup({ ...legacyEnvelope, v: 2 }, "test passphrase")
+    ).rejects.toThrow("Invalid trustee backup plaintext");
+    await expect(
+      decryptBackup({ ...boundV2, v: 1 }, "test passphrase")
+    ).rejects.toThrow("Invalid trustee backup plaintext");
   });
 
   it("emits canonical group and scalar strings", () => {
