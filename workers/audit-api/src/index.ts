@@ -194,6 +194,11 @@ async function consoleLog(
   return { log, role };
 }
 
+async function isConsoleLog(log: LogRow, env: Env): Promise<boolean> {
+  const tenant = await getTenant(log.tenantId, env.DB);
+  return tenant !== null && log.logId === `${tenant.slug}-console`;
+}
+
 async function recordConsoleAction(
   env: Env,
   tenantId: string,
@@ -461,6 +466,12 @@ app.post("/v1/console/logs/:logId/keys", async (context) => {
     throw new HttpFailure(400, "invalid_request");
   }
   const label = objectString(body, "label", 100);
+  if (
+    (await isConsoleLog(log, context.env)) &&
+    (body.scopes as string[]).some((scope) => scope !== "read" && scope !== "export")
+  ) {
+    throw new HttpFailure(400, "invalid_request");
+  }
   const mode = log.testMode ? "test" : "live";
   const generated = createApiKey(mode);
   const keyId = randomId();
@@ -766,6 +777,7 @@ app.post("/v1/logs/:logId/events", async (context) => {
     context.req.param("logId"),
     "append"
   );
+  if (await isConsoleLog(log, context.env)) throw new HttpFailure(403, "forbidden");
   const body: unknown = await readJson(context.req.raw, 1_048_576);
   const events = parseEventBody(body, log.mode);
   const ids =

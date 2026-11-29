@@ -425,6 +425,60 @@ describe("Audit API key tenancy and scopes", () => {
     expect(response.status).toBe(404);
   });
 
+  it("restricts console-log keys while keeping internal console appends", async () => {
+    const { tenantId } = await fixture(["read"]);
+    const allowed = await consoleRequest(
+      "owner-user",
+      "/v1/console/logs/audit-tenant-console/keys",
+      {
+        method: "POST",
+        body: JSON.stringify({ label: "observer", scopes: ["read", "export"] })
+      }
+    );
+    expect(allowed.status).toBe(201);
+
+    for (const scope of ["append", "admin"]) {
+      const response = await consoleRequest(
+        "owner-user",
+        "/v1/console/logs/audit-tenant-console/keys",
+        {
+          method: "POST",
+          body: JSON.stringify({ label: "invalid", scopes: [scope] })
+        }
+      );
+      expect(response.status).toBe(400);
+    }
+
+    const forged = generateApiKey("live");
+    await createKeyRecord(
+      {
+        keyId: crypto.randomUUID(),
+        keyHash: forged.keyHash,
+        tenantId,
+        logId: "audit-tenant-console",
+        label: "forged",
+        scopes: ["append"],
+        now
+      },
+      env.DB
+    );
+    const response = await app.request(
+      "/v1/logs/audit-tenant-console/events",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${forged.key}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          events: [{ actor: "attacker", action: "read", resource: "/records", ts: now }]
+        })
+      },
+      requestEnv()
+    );
+    expect(response.status).toBe(403);
+  });
+
   it("prevents auditors from mutating log keys", async () => {
     const tenantId = crypto.randomUUID();
     await createTenant(
