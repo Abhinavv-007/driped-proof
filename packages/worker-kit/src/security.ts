@@ -33,3 +33,14 @@ export function buildSecurityHeaders(
   headers.set("access-control-max-age", "86400");
   return { allowedOrigin: true, headers };
 }
+
+export function buildPublicSecurityHeaders(request: Request): Headers {
+  const { headers } = buildSecurityHeaders(request, new Set());
+  headers.delete("access-control-allow-credentials");
+  headers.delete("access-control-allow-headers");
+  headers.delete("access-control-max-age");
+  headers.delete("vary");
+  headers.set("access-control-allow-origin", "*");
+  headers.set("access-control-allow-methods", "GET, HEAD");
+  return headers;
+}

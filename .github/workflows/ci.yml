@@ -51,10 +51,10 @@ jobs:
           python-version: "3.12"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @driped/proof build
+      - run: pnpm --filter @driped/worker-kit build
       - run: pnpm --filter @driped/proof-core-worker build
       - run: pnpm --filter @driped/ballot-crypto build
       - run: pnpm --filter @driped/rights build
-      - run: pnpm --filter @driped/worker-kit build
       - run: pnpm --filter @driped/audit build
       - run: pnpm --filter @driped/audit-api-worker build
       - run: python -m venv verifier-py/.venv

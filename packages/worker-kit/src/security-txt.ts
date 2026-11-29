@@ -1,3 +1,5 @@
+import { buildPublicSecurityHeaders } from "./security.js";
+
 const policy = "Policy: https://github.com/Abhinavv-007/driped-proof/blob/main/SECURITY.md";
 
 export function securityTxtResponse(request: Request): Response {
@@ -10,7 +12,9 @@ export function securityTxtResponse(request: Request): Response {
     `Canonical: ${canonical}`,
     ""
   ].join("\n");
+  const headers = buildPublicSecurityHeaders(request);
+  headers.set("content-type", "text/plain; charset=utf-8");
   return new Response(body, {
-    headers: { "content-type": "text/plain; charset=utf-8" }
+    headers
   });
 }
