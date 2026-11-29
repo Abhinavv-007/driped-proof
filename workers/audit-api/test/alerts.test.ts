@@ -327,4 +327,74 @@ describe("Audit webhook alerts", () => {
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
     expect(JSON.parse(String(request?.body)).count).toBe(10);
   });
+
+  it("reports the full count across distinct timestamps inside the alert window", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-alert-distinct-count";
+    const alertId = crypto.randomUUID();
+    const testEnv = Object.assign(Object.create(env), {
+      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(7)),
+      WEBHOOK_SIGNING_SALT: "test-webhook-salt"
+    }) as Env;
+    await createTenant(
+      tenantId,
+      "alert-distinct-count",
+      "Alert distinct count",
+      "owner",
+      "alert-distinct-count-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Alert distinct count", "hosted", 400, now, env.DB);
+    await createAlert(
+      {
+        alertId,
+        tenantId,
+        logId,
+        action: "record.read",
+        perActor: false,
+        threshold: 3,
+        windowSeconds: 10,
+        webhookUrl: "https://hooks.example.com/audit",
+        encryptedSecret: await encryptAlertSecret(
+          testEnv,
+          tenantId,
+          alertId,
+          new Uint8Array(32).fill(13)
+        ),
+        lastFiredWindow: null,
+        createdAt: now
+      },
+      env.DB
+    );
+    const events: AuditEventRow[] = Array.from({ length: 10 }, (_, index) => ({
+      tenantId,
+      logId,
+      eventId: `alert-distinct-count-${index}`,
+      mode: "hosted",
+      commitment: index.toString(16).padStart(64, "0"),
+      eventTs: now + index * 1_000,
+      actor: "service",
+      action: "record.read",
+      resource: `/records/${index}`,
+      source: "test",
+      seq: index,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex: index,
+      createdAt: now + index * 1_000,
+      expiresAt: now + 400 * 86_400_000
+    }));
+    await insertEvents(events, env.DB);
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await evaluateAlerts(testEnv, events[0]!, now);
+
+    const request = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+    expect(JSON.parse(String(request?.body)).count).toBe(10);
+  });
 });

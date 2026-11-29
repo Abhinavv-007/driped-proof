@@ -27,7 +27,7 @@ function windowContainingEvent(
     if (sorted[start]! <= eventTs && eventTs <= sorted[end]!) {
       const count = end - start + 1;
       if (maximum === null || count > maximum.count) {
-        maximum = { from: sorted[start]!, to: sorted[end]!, count };
+        maximum = { from: sorted[start]!, to: sorted[start]! + windowMs, count };
       }
     }
   }
