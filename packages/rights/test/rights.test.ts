@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
@@ -15,6 +16,21 @@ import {
   sentMessageQuery,
   templateMode
 } from "../src/index.js";
+
+const rightsStateVectors = (
+  JSON.parse(
+    readFileSync(new URL("../../../spec/vectors/rights.json", import.meta.url), "utf8")
+  ) as {
+    stateVectors: Array<{
+      sentAt: number;
+      replyBy?: number;
+      noReplyAt?: number;
+      at: number;
+      receivedAt: number;
+      expected: { status?: string; late?: boolean | null; error?: string };
+    }>;
+  }
+).stateVectors;
 
 describe("request tokens", () => {
   it("generates checked tokens and round trips arbitrary seven-byte sources", () => {
@@ -151,6 +167,93 @@ describe("request state", () => {
         penaltyAcknowledged: true
       }).status
     ).toBe("board_ready");
+  });
+
+  it("classifies reply and grievance lateness by receivedAt", () => {
+    const sent = applyEvent(initialRightsState(100, "access"), {
+      type: "sent",
+      at: 100,
+      replyDays: 7
+    });
+    const noReply = applyEvent(sent, { type: "no_reply", at: sent.replyBy! });
+    const onTimeReply = applyEvent(noReply, {
+      type: "reply",
+      at: noReply.lastEventAt + 1,
+      receivedAt: sent.replyBy! - 1
+    });
+    expect(onTimeReply).toMatchObject({ status: "replied" });
+    expect(onTimeReply).not.toHaveProperty("late");
+    expect(
+      applyEvent(noReply, {
+        type: "reply",
+        at: noReply.lastEventAt + 2,
+        receivedAt: sent.replyBy! + 1
+      })
+    ).toMatchObject({ status: "replied", late: true });
+
+    expect(() =>
+      applyEvent(sent, {
+        type: "reply",
+        at: sent.lastEventAt + 1,
+        receivedAt: sent.sentAt! - 1
+      })
+    ).toThrow(expect.objectContaining({ code: "EVENT_INVALID" }));
+    expect(() =>
+      applyEvent(sent, {
+        type: "reply",
+        at: sent.lastEventAt + 1,
+        receivedAt: sent.lastEventAt + 2
+      })
+    ).toThrow(expect.objectContaining({ code: "EVENT_INVALID" }));
+
+    const grievance = applyEvent(onTimeReply, {
+      type: "grievance_sent",
+      at: onTimeReply.lastEventAt + 1,
+      penaltyAcknowledged: true
+    });
+    const grievanceDeadline = grievance.grievanceSentAt! + 90 * 86400;
+    const overdue = applyEvent(grievance, { type: "grievance_overdue", at: grievanceDeadline });
+    const onTimeAnswer = applyEvent(overdue, {
+      type: "grievance_answered",
+      at: overdue.lastEventAt + 1,
+      receivedAt: grievanceDeadline - 1
+    });
+    expect(onTimeAnswer).not.toHaveProperty("late");
+    expect(
+      applyEvent(overdue, {
+        type: "grievance_answered",
+        at: overdue.lastEventAt + 2,
+        receivedAt: grievanceDeadline + 1
+      })
+    ).toMatchObject({ late: true });
+  });
+
+  it("matches the shared receivedAt state vectors", () => {
+    for (const vector of rightsStateVectors) {
+      const sent = applyEvent(initialRightsState(vector.sentAt), {
+        type: "sent",
+        at: vector.sentAt,
+        replyDays: 7
+      });
+      const state =
+        vector.noReplyAt === undefined
+          ? sent
+          : applyEvent(sent, { type: "no_reply", at: vector.noReplyAt });
+      const apply = () =>
+        applyEvent(state, {
+          type: "reply",
+          at: vector.at,
+          receivedAt: vector.receivedAt
+        });
+      if (vector.expected.error !== undefined) {
+        expect(apply).toThrow(expect.objectContaining({ code: vector.expected.error }));
+      } else {
+        const result = apply();
+        expect(result.status).toBe(vector.expected.status);
+        if (vector.expected.late === null) expect(result).not.toHaveProperty("late");
+        else if (vector.expected.late !== undefined) expect(result.late).toBe(vector.expected.late);
+      }
+    }
   });
 
   it("prevents duplicate open requests for a company and type", () => {

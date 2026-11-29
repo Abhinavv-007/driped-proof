@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { securityTxtResponse } from "@driped/worker-kit";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { secureRandomBytes, validateManifest, type BallotManifest } from "@driped/ballot-crypto";
@@ -16,6 +17,7 @@ import {
 } from "./validation.js";
 
 const app = new Hono<{ Bindings: Env }>();
+app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
 const DEFAULT_ALLOWED_ORIGIN = "https://vote.driped.in";
 const textEncoder = new TextEncoder();
 type AppContext = Context<{ Bindings: Env }>;

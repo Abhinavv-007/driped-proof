@@ -14,3 +14,4 @@ export {
   type SecurityHeaderOptions,
   type SecurityHeaderResult
 } from "./security.js";
+export { securityTxtResponse } from "./security-txt.js";

@@ -17,6 +17,7 @@ export interface StoredEvent {
   id: string;
   event: string;
   at: number;
+  receivedAt?: number;
   c: string | null;
   logIndex: number | null;
   receipt: unknown | null;
@@ -126,13 +127,14 @@ export async function getStoredEvent(
 ): Promise<StoredEvent | null> {
   const row = await db
     .prepare(
-      "SELECT id, event, at, c, log_index, receipt_json FROM request_events WHERE user_id = ? AND request_id = ? AND event = ? AND at = ?"
+      "SELECT id, event, at, received_at, c, log_index, receipt_json FROM request_events WHERE user_id = ? AND request_id = ? AND event = ? AND at = ?"
     )
     .bind(userId, requestId, event, at)
     .first<{
       id: string;
       event: string;
       at: number;
+      received_at: number | null;
       c: string | null;
       log_index: number | null;
       receipt_json: string | null;
@@ -142,6 +144,7 @@ export async function getStoredEvent(
     id: row.id,
     event: row.event,
     at: row.at,
+    ...(row.received_at === null ? {} : { receivedAt: row.received_at }),
     c: row.c,
     logIndex: row.log_index,
     receipt: row.receipt_json === null ? null : (JSON.parse(row.receipt_json) as unknown)
@@ -156,11 +159,12 @@ export async function storeEvent(
   c: string | null,
   logIndex: number | null,
   receipt: unknown | null,
+  receivedAt: number | null,
   db: D1Database
 ): Promise<void> {
   await db
     .prepare(
-      "INSERT OR IGNORE INTO request_events (id, request_id, user_id, event, at, c, log_index, receipt_json, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE user_id = ? AND id = ?)"
+      "INSERT OR IGNORE INTO request_events (id, request_id, user_id, event, at, received_at, c, log_index, receipt_json, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE user_id = ? AND id = ?)"
     )
     .bind(
       crypto.randomUUID(),
@@ -168,6 +172,7 @@ export async function storeEvent(
       userId,
       event,
       at,
+      receivedAt,
       c,
       logIndex,
       receipt === null ? null : JSON.stringify(receipt),
@@ -189,6 +194,7 @@ export async function commitEvent(
   receipt: unknown | null,
   state: RightsState,
   updatedAt: number,
+  receivedAt: number | null,
   db: D1Database
 ): Promise<boolean> {
   const results = await db.batch([
@@ -207,7 +213,7 @@ export async function commitEvent(
       ),
     db
       .prepare(
-        "INSERT OR IGNORE INTO request_events (id, request_id, user_id, event, at, c, log_index, receipt_json, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE user_id = ? AND id = ? AND status = ? AND version = ?)"
+        "INSERT OR IGNORE INTO request_events (id, request_id, user_id, event, at, received_at, c, log_index, receipt_json, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE user_id = ? AND id = ? AND status = ? AND version = ?)"
       )
       .bind(
         crypto.randomUUID(),
@@ -215,6 +221,7 @@ export async function commitEvent(
         userId,
         event,
         at,
+        receivedAt,
         c,
         logIndex,
         receipt === null ? null : JSON.stringify(receipt),
@@ -298,7 +305,7 @@ export async function commitDeadlineEvent(
     )
     .run();
   if ((result.meta.changes ?? 0) !== 1) return false;
-  await storeEvent(userId, requestId, event, at, null, null, null, db);
+  await storeEvent(userId, requestId, event, at, null, null, null, null, db);
   return true;
 }
 
@@ -309,13 +316,14 @@ export async function listRequestEvents(
 ): Promise<StoredEvent[]> {
   const result = await db
     .prepare(
-      "SELECT id, event, at, c, log_index, receipt_json FROM request_events WHERE user_id = ? AND request_id = ? ORDER BY at, id"
+      "SELECT id, event, at, received_at, c, log_index, receipt_json FROM request_events WHERE user_id = ? AND request_id = ? ORDER BY at, id"
     )
     .bind(userId, requestId)
     .all<{
       id: string;
       event: string;
       at: number;
+      received_at: number | null;
       c: string | null;
       log_index: number | null;
       receipt_json: string | null;
@@ -324,6 +332,7 @@ export async function listRequestEvents(
     id: row.id,
     event: row.event,
     at: row.at,
+    ...(row.received_at === null ? {} : { receivedAt: row.received_at }),
     c: row.c,
     logIndex: row.log_index,
     receipt: row.receipt_json === null ? null : (JSON.parse(row.receipt_json) as unknown)

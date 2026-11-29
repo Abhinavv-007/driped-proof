@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Hono } from "hono";
+import { securityTxtResponse } from "@driped/worker-kit";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
@@ -173,6 +174,7 @@ async function serveRead(request: Request, env: Env): Promise<Response> {
 }
 
 const app = new Hono<{ Bindings: Env }>();
+app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
 app.on(["GET", "HEAD"], "*", async (context) => {
   const pathname = new URL(context.req.raw.url).pathname;
   const resolved = resolveOriginPath(pathname);

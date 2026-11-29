@@ -33,6 +33,15 @@ with the strict `@driped/proof` entry encoder:
 the message commitment, exact entry, signed checkpoint, origin, and inclusion
 proof against a trusted Proof Core verifier key.
 
+Reply and grievance-answer events may include `receivedAt`, the Unix-seconds
+date supported by the original evidence. It must be a safe integer, no earlier
+than the original send, and no later than the event's monotonic `at` timestamp.
+When supplied, lateness is determined by `receivedAt`: replies after
+`replyBy` are late, and grievance answers after `grievanceSentAt + 90 days` are
+late. Without `receivedAt`, the state machine retains the legacy behavior based
+on whether the deadline transition has already occurred. `receivedAt` is event
+metadata and does not alter the transparency-log entry or commitment.
+
 ## Board-pack ZIP layout
 
 A Board pack contains canonical-JCS `timeline.json`, original message bytes,
