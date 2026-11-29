@@ -650,9 +650,11 @@ export class ElectionRoom extends DurableObject<Env> {
         const timestamp =
           phase === "closing" ? Number(this.metaValue("closing_timestamp")) : this.now();
         if (!Number.isSafeInteger(timestamp) || timestamp < 0) fail(500, "invalid_close_time");
-        const force = input.force === true;
-        if (!force && timestamp < manifest.closes) fail(409, "election_not_closed");
-        if (force && timestamp < manifest.opens) fail(409, "election_not_open");
+        if (phase !== "closing") {
+          const force = input.force === true;
+          if (!force && timestamp < manifest.closes) fail(409, "election_not_closed");
+          if (force && timestamp < manifest.opens) fail(409, "election_not_open");
+        }
         this.closingInProgress = true;
         try {
           this.ctx.storage.transactionSync(() => {

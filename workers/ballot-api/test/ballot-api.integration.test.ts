@@ -142,11 +142,12 @@ async function openElection(
 
 async function closeElection(
   fixture: Awaited<ReturnType<typeof makeFixture>>,
-  tokens: Tokens
+  tokens: Tokens,
+  force = true
 ): Promise<ApiResponse<{ index: number; receipt: unknown }>> {
   return post(
     `/v1/elections/${fixture.manifest.id}/close`,
-    { election: fixture.manifest.id, force: true },
+    { election: fixture.manifest.id, force },
     tokens.organizerToken
   );
 }
@@ -199,6 +200,7 @@ async function finishElectionAndVerify(
     firstCommitAlreadyPublished?: boolean;
     failLastCastBeforePublish?: boolean;
     failCloseReconciliation?: boolean;
+    retryCloseWithoutForce?: boolean;
   } = {}
 ): Promise<void> {
   const id = fixture.manifest.id;
@@ -250,7 +252,7 @@ async function finishElectionAndVerify(
     });
     expectError(interrupted, 503, "log_unavailable");
   }
-  const closed = await closeElection(fixture, tokens);
+  const closed = await closeElection(fixture, tokens, !options.retryCloseWithoutForce);
   expect(closed.response.status).toBe(200);
   const board = await request<Array<{ index: number; kind: string }>>(
     `/v1/elections/${id}/board?from=0&limit=200`
@@ -752,13 +754,15 @@ describe("ballot-api HTTP Worker", () => {
     await finishElectionAndVerify(fixture, pending.body);
   });
 
-  it("reconciles a pending cast before publishing close", async () => {
+  it("resumes a forced close without force after reconciling a pending cast", async () => {
     const manifest = { ...fixtureManifest(1), id: "pending-cast-close-election" };
     const fixture = await makeFixture(1, manifest);
     const tokens = await createElection(fixture);
+    expect(150).toBeLessThan(manifest.closes);
     await finishElectionAndVerify(fixture, tokens, {
       failLastCastBeforePublish: true,
-      failCloseReconciliation: true
+      failCloseReconciliation: true,
+      retryCloseWithoutForce: true
     });
   });
 
