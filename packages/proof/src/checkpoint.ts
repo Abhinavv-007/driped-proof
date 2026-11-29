@@ -39,6 +39,7 @@ export interface VerifiedCosigner {
 /** Verification policy for timestamped cosignatures. */
 export interface VerifyCheckpointOptions {
   now?: number;
+  minCosigners?: number;
 }
 
 function validOrigin(origin: string): boolean {
@@ -170,6 +171,12 @@ export function verifyCheckpoint(
     "Invalid verification time",
     "INVALID_KEY"
   );
+  const minCosigners = options.minCosigners ?? 0;
+  invariant(
+    Number.isSafeInteger(minCosigners) && minCosigners >= 0,
+    "Invalid minimum cosigner count",
+    "INVALID_KEY"
+  );
   const latestTimestamp = BigInt(Math.floor(now + 600));
   const trusted = [...logKeys, ...cosigners];
   const verifiedKeys: VerifiedNoteKey[] = [];
@@ -204,6 +211,11 @@ export function verifyCheckpoint(
   }
 
   invariant(verifiedLog, "No trusted log signature verified", "INVALID_SIGNATURE");
+  invariant(
+    verifiedCosigners.size >= minCosigners,
+    "Checkpoint does not have enough trusted cosignatures",
+    "INVALID_SIGNATURE"
+  );
   return { checkpoint, note, verifiedKeys, cosigners: [...verifiedCosigners.values()] };
 }
 

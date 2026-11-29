@@ -325,6 +325,12 @@ describe("tile-only proofs and roots", () => {
     expect(verifyConsistency(0, 1, rootFromLeafHashes([]), root, [])).toBe(true);
     expect(verifyConsistency(0, 1, new Uint8Array(32), root, [])).toBe(false);
     expect(verifyConsistency(0, 1, rootFromLeafHashes([]), root, [root])).toBe(false);
+    const emptyRoot = rootFromLeafHashes([]);
+    expect(verifyConsistency(0, 0, emptyRoot, emptyRoot, [])).toBe(true);
+    expect(verifyConsistency(0, 0, new Uint8Array(32), new Uint8Array(32), [])).toBe(false);
+    expect(verifyConsistency(1, 1, root, root, [])).toBe(true);
+    expect(verifyConsistency(1, 1, root, new Uint8Array(32), [])).toBe(false);
+    expect(verifyConsistency(1, 1, root, root, [root])).toBe(false);
   });
 
   it("parses zero-length entries and enforces the exact bundle width", () => {

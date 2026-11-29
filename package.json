@@ -10,7 +10,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "test:deep": "DEEP=1 pnpm test",
-    "test:diff": "node scripts/generate-ts-cosig.mjs spec/vectors/ts-cosignature.json && cd spec/gen && go run . -count=10000 -out ../vectors/differential.json -verify-ts ../vectors/ts-cosignature.json && cd ../.. && node scripts/compare-vectors.mjs spec/vectors/differential.json",
+    "test:diff": "node scripts/check-go.mjs && node scripts/generate-ts-cosig.mjs spec/vectors/ts-cosignature.json && node scripts/run-go-diff.mjs && node scripts/compare-vectors.mjs spec/vectors/differential.json",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "format": "prettier --write .",

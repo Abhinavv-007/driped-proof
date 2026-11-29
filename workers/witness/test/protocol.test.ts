@@ -9,12 +9,13 @@ import {
 } from "@driped/proof";
 import { describe, expect, it } from "vitest";
 import {
+  checkpointOriginFromBody,
   handleAddCheckpoint,
   type WitnessEnv,
   type WitnessRecord,
   type WitnessStateStore
 } from "../src/protocol.js";
-import { withKeyedLock } from "../src/mutex.js";
+import { withWitnessLock } from "../src/mutex.js";
 
 const origin = "proof.driped.in/rights";
 const logSeed = new Uint8Array(32).fill(7);
@@ -97,6 +98,12 @@ describe("tlog witness protocol", () => {
     expect(response.status).toBe(422);
   });
 
+  it("rejects an invalid root for an empty checkpoint with 422", async () => {
+    const invalidCheckpoint = signedCheckpoint(origin, logSeed, 0n, new Uint8Array(32).fill(1));
+    const response = await handleAddCheckpoint(request(invalidCheckpoint), env, new MemoryStore());
+    expect(response.status).toBe(422);
+  });
+
   it("rejects an invalid log signature with 403", async () => {
     const bad = signedCheckpoint(origin, witnessSeed);
     const response = await handleAddCheckpoint(request(bad), env, new MemoryStore());
@@ -159,11 +166,36 @@ describe("tlog witness protocol", () => {
     const checkpoint = signedCheckpoint(origin, logSeed, 1n, rootFromLeaves([entry]));
     const createRequest = (): Request => request(checkpoint);
     const handle = (): Promise<Response> =>
-      withKeyedLock(origin, () => handleAddCheckpoint(createRequest(), env, store, 1000));
+      withWitnessLock(() => handleAddCheckpoint(createRequest(), env, store, 1000));
     const responses = await Promise.all([handle(), handle()]);
     expect(responses.map((response) => response.status)).toEqual([200, 409]);
     expect(store.record?.size).toBe(1n);
     expect(leafHash(entry)).toHaveLength(32);
+  });
+
+  it("serializes malformed-origin requests with every other checkpoint update", async () => {
+    const malformedBody = "old 0\n\nnot a signed checkpoint";
+    expect(checkpointOriginFromBody(malformedBody)).toBeNull();
+
+    const order: string[] = [];
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const malformed = withWitnessLock(async () => {
+      order.push("malformed-start");
+      await blocked;
+      order.push("malformed-end");
+    });
+    const valid = withWitnessLock(async () => {
+      order.push("valid");
+    });
+
+    await Promise.resolve();
+    expect(order).toEqual(["malformed-start"]);
+    release();
+    await Promise.all([malformed, valid]);
+    expect(order).toEqual(["malformed-start", "malformed-end", "valid"]);
   });
 
   it("exposes the verifier key using the configured witness name", async () => {
