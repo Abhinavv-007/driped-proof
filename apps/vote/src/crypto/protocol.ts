@@ -27,7 +27,12 @@ export interface RpcPayloads {
     reveal: unknown;
   };
   "trustee.create": { manifest: BallotManifest; index: number };
-  "trustee.backup": { handle: string; passphrase: string };
+  "trustee.backup": {
+    handle: string;
+    passphrase: string;
+    manifest: BallotManifest;
+    index: number;
+  };
   "trustee.restore": {
     encrypted: unknown;
     passphrase: string;

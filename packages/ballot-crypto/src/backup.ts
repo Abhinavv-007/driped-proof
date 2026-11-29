@@ -6,6 +6,11 @@ export interface TrusteeBackup {
   e_i: string;
   a_i: string[];
   s_i: string;
+  context: {
+    electionId: string;
+    manifestDigest: string;
+    trusteeIndex: number;
+  };
 }
 
 export interface EncryptedBackup {
@@ -79,7 +84,7 @@ export async function decryptBackup(
     value === null ||
     typeof value !== "object" ||
     Array.isArray(value) ||
-    Object.keys(value).sort().join(",") !== "a_i,e_i,s_i"
+    Object.keys(value).sort().join(",") !== "a_i,context,e_i,s_i"
   ) {
     throw new TypeError("Invalid trustee backup plaintext");
   }
@@ -92,5 +97,32 @@ export async function decryptBackup(
   ) {
     throw new TypeError("Invalid trustee backup plaintext");
   }
-  return { e_i: record.e_i, a_i: record.a_i as string[], s_i: record.s_i };
+  const context = record.context;
+  if (
+    context === null ||
+    typeof context !== "object" ||
+    Array.isArray(context) ||
+    Object.keys(context).sort().join(",") !== "electionId,manifestDigest,trusteeIndex"
+  ) {
+    throw new TypeError("Invalid trustee backup plaintext");
+  }
+  const contextRecord = context as Record<string, unknown>;
+  if (
+    typeof contextRecord.electionId !== "string" ||
+    typeof contextRecord.manifestDigest !== "string" ||
+    typeof contextRecord.trusteeIndex !== "number" ||
+    !Number.isSafeInteger(contextRecord.trusteeIndex)
+  ) {
+    throw new TypeError("Invalid trustee backup plaintext");
+  }
+  return {
+    e_i: record.e_i,
+    a_i: record.a_i as string[],
+    s_i: record.s_i,
+    context: {
+      electionId: contextRecord.electionId,
+      manifestDigest: contextRecord.manifestDigest,
+      trusteeIndex: contextRecord.trusteeIndex
+    }
+  };
 }

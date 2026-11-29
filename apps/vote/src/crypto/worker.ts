@@ -92,6 +92,22 @@ function checkedCommits(value: unknown, manifest: BallotManifest): TrusteeCommit
   return commits;
 }
 
+function assertPublishedCommitMatches(
+  secrets: TrusteeSecrets,
+  manifest: BallotManifest,
+  commits: unknown
+): void {
+  if (!Array.isArray(commits)) fail("The trustee commitments are invalid");
+  const published = commits.find((commit) => isRecord(commit) && commit.index === secrets.index);
+  if (published === undefined) return;
+  if (
+    !verifyTrusteeCommit(manifest, published) ||
+    !trusteeCommitmentMatches(createTrusteeCommit(secrets, manifest, secureRandomBytes), published)
+  ) {
+    fail("Trustee backup does not match the published commitment");
+  }
+}
+
 function session(handle: string): TrusteeSession {
   const found = trustees.get(handle);
   if (found === undefined) fail("Trustee session expired; restore the encrypted backup");
@@ -176,13 +192,20 @@ async function dispatch<M extends RpcMethod>(
     }
     case "trustee.backup": {
       const input = payload as RpcPayloads["trustee.backup"];
+      validateManifest(input.manifest);
       const current = session(input.handle);
+      if (input.index !== current.secrets.index) fail("Backup does not match this trustee");
       const share = current.secretShare ?? polynomialValue(current.secrets, current.secrets.index);
       return encryptBackup(
         {
           e_i: encodeScalarHex(current.secrets.e),
           a_i: current.secrets.coefficients.map(encodeScalarHex),
-          s_i: encodeScalarHex(share)
+          s_i: encodeScalarHex(share),
+          context: {
+            electionId: input.manifest.id,
+            manifestDigest: encodeHex(manifestHash(input.manifest)),
+            trusteeIndex: input.index
+          }
         },
         input.passphrase,
         secureRandomBytes
@@ -194,6 +217,16 @@ async function dispatch<M extends RpcMethod>(
         input.encrypted as Parameters<typeof decryptBackup>[0],
         input.passphrase
       );
+      validateManifest(input.manifest);
+      if (
+        !backupContextMatches(backup.context, {
+          electionId: input.manifest.id,
+          manifestDigest: encodeHex(manifestHash(input.manifest)),
+          trusteeIndex: input.index
+        })
+      ) {
+        fail("Backup election, manifest, or trustee seat does not match");
+      }
       const e = decodeBackupScalar(backup.e_i);
       const coefficients = backup.a_i.map(decodeBackupScalar);
       if (
@@ -206,18 +239,23 @@ async function dispatch<M extends RpcMethod>(
       }
       const secrets: TrusteeSecrets = { index: input.index, e, coefficients };
       const secretShare = decodeBackupScalar(backup.s_i);
+      const commit = createTrusteeCommit(secrets, input.manifest, secureRandomBytes);
+      if (!Array.isArray(input.commits)) fail("The trustee commitments are invalid");
       if (input.requireFinal) {
         const commits = checkedCommits(input.commits, input.manifest);
+        assertPublishedCommitMatches(secrets, input.manifest, commits);
         if (!equal(multiplyBase(secretShare), trusteeVerificationKey(commits, input.index))) {
           fail("Backup does not contain the final verified trustee share");
         }
+      } else {
+        assertPublishedCommitMatches(secrets, input.manifest, input.commits);
       }
       const handle = crypto.randomUUID();
       trustees.set(handle, { secrets, secretShare, finalShare: input.requireFinal });
       return {
         handle,
         index: input.index,
-        commit: createTrusteeCommit(secrets, input.manifest, secureRandomBytes)
+        commit
       };
     }
     case "trustee.shares": {
@@ -225,6 +263,7 @@ async function dispatch<M extends RpcMethod>(
       validateManifest(input.manifest);
       const current = session(input.handle);
       const commits = checkedCommits(input.commits, input.manifest);
+      assertPublishedCommitMatches(current.secrets, input.manifest, commits);
       return createTrusteeShares(current.secrets, commits, input.manifest, secureRandomBytes);
     }
     case "trustee.finishShares": {
@@ -232,6 +271,7 @@ async function dispatch<M extends RpcMethod>(
       validateManifest(input.manifest);
       const current = session(input.handle);
       const commits = checkedCommits(input.commits, input.manifest);
+      assertPublishedCommitMatches(current.secrets, input.manifest, commits);
       if (!Array.isArray(input.shares) || input.shares.length !== input.manifest.trustees.n) {
         fail("Trustee shares are incomplete");
       }
@@ -279,6 +319,7 @@ async function dispatch<M extends RpcMethod>(
         fail("Restore the final trustee backup first");
       }
       const commits = checkedCommits(input.commits, input.manifest);
+      assertPublishedCommitMatches(current.secrets, input.manifest, commits);
       if (!Array.isArray(input.aggregates)) fail("Tally aggregates are invalid");
       const values: Aggregate["values"] = new Map();
       for (const question of input.manifest.questions) {

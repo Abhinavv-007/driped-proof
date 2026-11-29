@@ -345,7 +345,16 @@ describe("Glass Ballot v1", () => {
   });
 
   it("round-trips trustee backups and rejects a wrong passphrase", async () => {
-    const value = { e_i: "01", a_i: ["02", "03"], s_i: "04" };
+    const value = {
+      e_i: "01",
+      a_i: ["02", "03"],
+      s_i: "04",
+      context: {
+        electionId: "garden-vote-2026",
+        manifestDigest: "ab".repeat(32),
+        trusteeIndex: 1
+      }
+    };
     const encrypted = await encryptBackup(value, "test passphrase");
     await expect(decryptBackup(encrypted, "test passphrase")).resolves.toEqual(value);
     await expect(decryptBackup(encrypted, "wrong passphrase")).rejects.toThrow();
