@@ -1,6 +1,13 @@
 import { commit, encodeHex, jcsBytes, verifyCommitment } from "@driped/proof";
 import { HttpFailure } from "@driped/worker-kit";
-import { deleteEvents, getEventsByIds, getWrappedDek, insertEvents } from "./data.js";
+import {
+  deleteEvents,
+  getCommitEventsByCommitments,
+  getEventsByIds,
+  getWrappedDek,
+  insertEvents,
+  currentDekGeneration
+} from "./data.js";
 import {
   decryptPayload,
   encryptPayload,
@@ -24,15 +31,22 @@ async function cachedExistingDek(
   cache: DekCache
 ): Promise<Uint8Array | null> {
   const subjectKey = row.subjectHash ?? "default";
-  let pending = cache.get(subjectKey);
+  const cacheKey = `${subjectKey}\u0000${row.dekGeneration}`;
+  let pending = cache.get(cacheKey);
   if (pending === undefined) {
     pending = (async () => {
-      const wrapped = await getWrappedDek(row.tenantId, row.logId, subjectKey, env.DB);
+      const wrapped = await getWrappedDek(
+        row.tenantId,
+        row.logId,
+        subjectKey,
+        row.dekGeneration,
+        env.DB
+      );
       return wrapped === null
         ? null
-        : existingEventDek(env, row.tenantId, row.logId, subjectKey, wrapped);
+        : existingEventDek(env, row.tenantId, row.logId, subjectKey, row.dekGeneration, wrapped);
     })();
-    cache.set(subjectKey, pending);
+    cache.set(cacheKey, pending);
   }
   return pending;
 }
@@ -118,11 +132,13 @@ export async function storeHostedEvents(
   const encryptedById = new Map<string, Uint8Array>();
   const pending = new Map<string, QueueMessage>();
 
-  const getNewDek = (subjectKey: string): Promise<Uint8Array> => {
-    let value = newDekCache.get(subjectKey);
+  const generationCache = new Map<string, Promise<number>>();
+  const getNewDek = (subjectKey: string, generation: number): Promise<Uint8Array> => {
+    const cacheKey = `${subjectKey}\u0000${generation}`;
+    let value = newDekCache.get(cacheKey);
     if (value === undefined) {
-      value = eventDek(env, log.tenantId, log.logId, subjectKey, now);
-      newDekCache.set(subjectKey, value);
+      value = eventDek(env, log.tenantId, log.logId, subjectKey, generation, now);
+      newDekCache.set(cacheKey, value);
     }
     return value;
   };
@@ -147,7 +163,13 @@ export async function storeHostedEvents(
         ? await subjectHash(env, log.tenantId, event.subject)
         : null;
     const subjectKey = subjectDigest ?? "default";
-    const dek = await getNewDek(subjectKey);
+    let generationPromise = generationCache.get(subjectKey);
+    if (generationPromise === undefined) {
+      generationPromise = currentDekGeneration(log.tenantId, log.logId, subjectKey, env.DB);
+      generationCache.set(subjectKey, generationPromise);
+    }
+    const generation = await generationPromise;
+    const dek = await getNewDek(subjectKey, generation);
     const encrypted = await encryptPayload(
       dek,
       log.logId,
@@ -167,6 +189,7 @@ export async function storeHostedEvents(
       source: event.source ?? null,
       seq: event.seq ?? null,
       subjectHash: subjectDigest,
+      dekGeneration: generation,
       status: "pending",
       logIndex: null,
       createdAt: now,
@@ -261,17 +284,45 @@ export async function storeCommitEvents(
   const eventIds = [...unique.keys()];
   const existingRows = await getEventsByIds(log.tenantId, log.logId, eventIds, env.DB);
   const existingById = new Map(existingRows.map((row) => [row.eventId, row]));
+  const pairRows = await getCommitEventsByCommitments(
+    log.tenantId,
+    log.logId,
+    [...unique.values()].map((event) => event.c),
+    env.DB
+  );
+  const existingByPair = new Map(
+    pairRows.map((row) => [`${row.commitment}\u0000${Math.floor(row.eventTs / 1000)}`, row])
+  );
+  const pairIdByKey = new Map<string, string>();
+  const resolvedIds = new Map<string, string>();
   const newRows: AuditEventRow[] = [];
   const pending = new Map<string, QueueMessage>();
   for (const [eventId, event] of unique) {
+    const pairKey = `${event.c}\u0000${Math.floor(event.t / 1000)}`;
+    const pairRow = existingByPair.get(pairKey);
+    if (pairRow !== undefined) {
+      resolvedIds.set(eventId, pairRow.eventId);
+      pairIdByKey.set(pairKey, pairRow.eventId);
+      if (pairRow.status !== "integrated") pending.set(pairRow.eventId, queueMessage(pairRow));
+      continue;
+    }
+    const pendingPair = pairIdByKey.get(pairKey);
+    if (pendingPair !== undefined) {
+      resolvedIds.set(eventId, pendingPair);
+      continue;
+    }
     const existing = existingById.get(eventId);
     if (existing !== undefined) {
       if (!sameCommitEvent(existing, event)) {
         throw new HttpFailure(409, "idempotency_conflict");
       }
+      pairIdByKey.set(pairKey, eventId);
+      resolvedIds.set(eventId, eventId);
       if (existing.status !== "integrated") pending.set(eventId, queueMessage(existing));
       continue;
     }
+    pairIdByKey.set(pairKey, eventId);
+    resolvedIds.set(eventId, eventId);
     newRows.push({
       tenantId: log.tenantId,
       logId: log.logId,
@@ -285,6 +336,7 @@ export async function storeCommitEvents(
       source: event.source ?? null,
       seq: event.seq ?? null,
       subjectHash: null,
+      dekGeneration: 0,
       status: "pending",
       logIndex: null,
       createdAt: now,
@@ -300,13 +352,36 @@ export async function storeCommitEvents(
     if (racedIds.length > 0) {
       const racedRows = await getEventsByIds(log.tenantId, log.logId, racedIds, env.DB);
       const racedById = new Map(racedRows.map((row) => [row.eventId, row]));
+      const racedPairs = await getCommitEventsByCommitments(
+        log.tenantId,
+        log.logId,
+        newRows.filter((_row, index) => inserted[index] !== true).map((row) => row.commitment),
+        env.DB
+      );
+      const racedByPair = new Map(
+        racedPairs.map((row) => [`${row.commitment}\u0000${Math.floor(row.eventTs / 1000)}`, row])
+      );
       for (const eventId of racedIds) {
-        const row = racedById.get(eventId);
+        const attempted = newRows.find((item) => item.eventId === eventId);
+        const row =
+          attempted === undefined
+            ? undefined
+            : (racedById.get(eventId) ??
+              racedByPair.get(
+                `${attempted.commitment}\u0000${Math.floor(attempted.eventTs / 1000)}`
+              ));
         const event = unique.get(eventId);
-        if (row === undefined || event === undefined || !sameCommitEvent(row, event)) {
+        if (
+          row === undefined ||
+          event === undefined ||
+          row.mode !== "commit" ||
+          row.commitment !== event.c ||
+          Math.floor(row.eventTs / 1000) !== Math.floor(event.t / 1000)
+        ) {
           throw new HttpFailure(409, "idempotency_conflict");
         }
-        if (row.status !== "integrated") pending.set(eventId, queueMessage(row));
+        resolvedIds.set(eventId, row.eventId);
+        if (row.status !== "integrated") pending.set(row.eventId, queueMessage(row));
       }
     }
     for (const row of insertedRows) pending.set(row.eventId, queueMessage(row));
@@ -323,7 +398,7 @@ export async function storeCommitEvents(
     if (error instanceof HttpFailure && error.status === 409) throw error;
     throw new HttpFailure(503, "ingest_unavailable");
   }
-  return requested.map((item) => item.eventId);
+  return requested.map((item) => resolvedIds.get(item.eventId) ?? item.eventId);
 }
 
 export async function decryptEventPayload(
@@ -331,36 +406,40 @@ export async function decryptEventPayload(
   row: AuditEventRow,
   cache: DekCache = new Map()
 ): Promise<{ event: Record<string, unknown>; salt: string } | null> {
-  const dek = await cachedExistingDek(env, row, cache);
-  if (dek === null) return null;
-  const object = await env.EVENTS.get(payloadKey(row.tenantId, row.logId, row.eventId));
-  if (object === null) return null;
-  const plaintext = await decryptPayload(
-    dek,
-    row.logId,
-    row.eventId,
-    new Uint8Array(await object.arrayBuffer())
-  );
-  const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
-  if (
-    parsed === null ||
-    typeof parsed !== "object" ||
-    Array.isArray(parsed) ||
-    typeof (parsed as { salt?: unknown }).salt !== "string" ||
-    !/^[0-9a-f]{64}$/u.test((parsed as { salt: string }).salt) ||
-    (parsed as { event?: unknown }).event === undefined
-  ) {
-    throw new Error("Stored event payload is malformed");
+  try {
+    const dek = await cachedExistingDek(env, row, cache);
+    if (dek === null) return null;
+    const object = await env.EVENTS.get(payloadKey(row.tenantId, row.logId, row.eventId));
+    if (object === null) return null;
+    const plaintext = await decryptPayload(
+      dek,
+      row.logId,
+      row.eventId,
+      new Uint8Array(await object.arrayBuffer())
+    );
+    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      typeof (parsed as { salt?: unknown }).salt !== "string" ||
+      !/^[0-9a-f]{64}$/u.test((parsed as { salt: string }).salt) ||
+      (parsed as { event?: unknown }).event === undefined
+    ) {
+      return null;
+    }
+    const result = parsed as { event: Record<string, unknown>; salt: string };
+    if (
+      !verifyCommitment(
+        result.event,
+        Uint8Array.from(result.salt.match(/../gu) ?? [], (part) => parseInt(part, 16)),
+        row.commitment
+      )
+    ) {
+      return null;
+    }
+    return result;
+  } catch {
+    return null;
   }
-  const result = parsed as { event: Record<string, unknown>; salt: string };
-  if (
-    !verifyCommitment(
-      result.event,
-      Uint8Array.from(result.salt.match(/../gu) ?? [], (part) => parseInt(part, 16)),
-      row.commitment
-    )
-  ) {
-    throw new Error("Stored event commitment does not verify");
-  }
-  return result;
 }

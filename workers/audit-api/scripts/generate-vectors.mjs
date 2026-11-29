@@ -72,7 +72,9 @@ function archive(
   entryValues = entries,
   checkpointValue = checkpoint,
   checkpointRoot = encodeBase64(root),
-  checkpointSize = entries.length
+  checkpointSize = entries.length,
+  from = null,
+  to = null
 ) {
   const files = {
     "entries.jsonl": jsonl(entryValues),
@@ -93,6 +95,8 @@ function archive(
     format: "driped-audit-export-v2",
     logId,
     mode,
+    from,
+    to,
     origin,
     checkpoint: checkpointValue,
     checkpointSize,
@@ -111,9 +115,13 @@ const hostedRecords = events.map((event, index) => ({
   salt: encodeHex(salts[index] ?? new Uint8Array())
 }));
 const commitRecords = events.map((_, index) => ({ index }));
+const erasedRecords = hostedRecords.map((record, index) =>
+  index === 0 ? { index, erased: true } : record
+);
 const changedEvent = hostedRecords.map((record, index) =>
   index === 0 ? { ...record, event: { ...record.event, resource: "tampered" } } : record
 );
+const droppedEvent = hostedRecords.slice(1);
 const changedEntries = entries.map((entry, index) =>
   index === 0 ? { ...entry, c: "0".repeat(64) } : entry
 );
@@ -141,6 +149,7 @@ const largeRecords = largeEntries.map((entry) => ({ index: entry.index }));
 await Promise.all([
   writeFile(resolve(output, "audit-hosted.zip"), archive("hosted", hostedRecords)),
   writeFile(resolve(output, "audit-commit-only.zip"), archive("commit", commitRecords)),
+  writeFile(resolve(output, "audit-hosted-erased.zip"), archive("hosted", erasedRecords)),
   writeFile(resolve(output, "audit-hosted-tampered.zip"), archive("hosted", changedEvent)),
   writeFile(
     resolve(output, "audit-commit-tampered.zip"),
@@ -158,6 +167,10 @@ await Promise.all([
     )
   ),
   writeFile(resolve(output, "audit-hosted-tampered-event.zip"), archive("hosted", changedEvent)),
+  writeFile(
+    resolve(output, "audit-hosted-tampered-dropped-event.zip"),
+    archive("hosted", droppedEvent)
+  ),
   writeFile(
     resolve(output, "audit-hosted-tampered-entry.zip"),
     archive("hosted", hostedRecords, changedEntries)

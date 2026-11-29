@@ -5,7 +5,8 @@ import {
   listAlerts,
   listPendingEvents,
   recordDeadLetter,
-  markExportFailed
+  markExportFailed,
+  deleteEvents
 } from "./data.js";
 import { evaluateAlerts } from "./alerts.js";
 import { processAuditExport } from "./export.js";
@@ -53,6 +54,7 @@ export async function processQueueMessages(
     if (receipts.length !== rows.length)
       throw new Error("Proof Core returned the wrong receipt count");
     const key = await env.PROOF.verifierKey(origin);
+    const receiptByCommitment = new Map<string, Map<number, (typeof receipts)[number]>>();
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index];
       const receipt = receipts[index];
@@ -62,17 +64,39 @@ export async function processQueueMessages(
         expectedCommitment: row.commitment
       });
       if (!verified.ok) throw new Error(`Proof receipt failed verification: ${verified.reason}`);
+      const byTime = receiptByCommitment.get(row.commitment) ?? new Map();
+      const second = Math.floor(row.eventTs / 1000);
+      if (!byTime.has(second)) byTime.set(second, receipt);
+      receiptByCommitment.set(row.commitment, byTime);
     }
+    const integratedByIndex = new Map<number, (typeof rows)[number]>();
+    const duplicateIds: string[] = [];
+    for (const row of rows) {
+      const receipt = receiptByCommitment.get(row.commitment)?.get(Math.floor(row.eventTs / 1000));
+      if (receipt === undefined) throw new Error("Missing Proof receipt for commitment");
+      const previous = integratedByIndex.get(receipt.index);
+      if (previous !== undefined) {
+        if (
+          previous.commitment !== row.commitment ||
+          Math.floor(previous.eventTs / 1000) !== Math.floor(row.eventTs / 1000)
+        ) {
+          throw new Error("Proof Core reused an index for different commitments");
+        }
+        duplicateIds.push(row.eventId);
+      } else {
+        integratedByIndex.set(receipt.index, row);
+      }
+    }
+    if (duplicateIds.length > 0)
+      await deleteEvents(first.tenantId, first.logId, duplicateIds, env.DB);
     const alerts = await listAlerts(first.tenantId, first.logId, env.DB);
-    const integratedRows = rows.map((row, index) => {
-      const receipt = receipts[index];
-      if (receipt === undefined) throw new Error("Missing Proof receipt");
-      return { ...row, status: "integrated" as const, logIndex: receipt.index };
-    });
+    const integratedRows = [...integratedByIndex.entries()].map(([index, row]) => ({
+      ...row,
+      status: "integrated" as const,
+      logIndex: index
+    }));
     await updateIntegratedEvents(integratedRows, env.DB);
-    for (let index = 0; index < rows.length; index += 1) {
-      const row = integratedRows[index];
-      if (row === undefined) throw new Error("Missing integrated event");
+    for (const row of integratedRows) {
       await evaluateAlerts(env, row, now, alerts);
     }
   }

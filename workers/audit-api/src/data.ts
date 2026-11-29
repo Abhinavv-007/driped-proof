@@ -39,6 +39,7 @@ interface EventDbRow {
   source: string | null;
   seq: number | null;
   subject_hash: string | null;
+  dek_generation: number;
   status: AuditEventRow["status"];
   log_index: number | null;
   created_at: number;
@@ -106,6 +107,7 @@ function toEvent(row: EventDbRow): AuditEventRow {
     source: row.source,
     seq: row.seq,
     subjectHash: row.subject_hash,
+    dekGeneration: row.dek_generation,
     status: row.status,
     logIndex: row.log_index,
     createdAt: row.created_at,
@@ -144,7 +146,7 @@ function toExport(row: ExportDbRow): ExportRow {
 }
 
 const EVENT_COLUMNS =
-  "tenant_id, log_id, event_id, mode, commitment, event_ts, actor, action, resource, source, seq, subject_hash, status, log_index, created_at, expires_at";
+  "tenant_id, log_id, event_id, mode, commitment, event_ts, actor, action, resource, source, seq, subject_hash, dek_generation, status, log_index, created_at, expires_at";
 
 export async function createTenant(
   tenantId: string,
@@ -419,7 +421,7 @@ export async function insertEvents(
     inputs.map((input) =>
       db
         .prepare(
-          `INSERT OR IGNORE INTO audit_events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT OR IGNORE INTO audit_events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           input.tenantId,
@@ -434,6 +436,7 @@ export async function insertEvents(
           input.source,
           input.seq,
           input.subjectHash,
+          input.dekGeneration,
           input.status,
           input.logIndex,
           input.createdAt,
@@ -452,8 +455,8 @@ export async function getEventsByIds(
 ): Promise<AuditEventRow[]> {
   if (eventIds.length === 0) return [];
   const events: AuditEventRow[] = [];
-  for (let offset = 0; offset < eventIds.length; offset += 97) {
-    const batch = eventIds.slice(offset, offset + 97);
+  for (let offset = 0; offset < eventIds.length; offset += 88) {
+    const batch = eventIds.slice(offset, offset + 88);
     const placeholders = batch.map(() => "?").join(",");
     const rows = await db
       .prepare(
@@ -464,6 +467,29 @@ export async function getEventsByIds(
     events.push(...(rows.results ?? []).map(toEvent));
   }
   return events;
+}
+
+export async function getCommitEventsByCommitments(
+  tenantId: string,
+  logId: string,
+  commitments: readonly string[],
+  db: D1Database
+): Promise<AuditEventRow[]> {
+  const rows: AuditEventRow[] = [];
+  const unique = [...new Set(commitments)];
+  for (let offset = 0; offset < unique.length; offset += 88) {
+    const batch = unique.slice(offset, offset + 88);
+    if (batch.length === 0) continue;
+    const placeholders = batch.map(() => "?").join(",");
+    const result = await db
+      .prepare(
+        `SELECT ${EVENT_COLUMNS} FROM audit_events WHERE tenant_id = ? AND log_id = ? AND mode = 'commit' AND commitment IN (${placeholders})`
+      )
+      .bind(tenantId, logId, ...batch)
+      .all<EventDbRow>();
+    rows.push(...(result.results ?? []).map(toEvent));
+  }
+  return rows;
 }
 
 export async function deleteEvents(
@@ -578,14 +604,22 @@ export async function pendingEvents(
   db: D1Database
 ): Promise<AuditEventRow[]> {
   if (eventIds.length === 0) return [];
-  const placeholders = eventIds.map(() => "?").join(",");
-  const rows = await db
-    .prepare(
-      `SELECT ${EVENT_COLUMNS} FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status IN ('pending', 'preparing') AND event_id IN (${placeholders}) ORDER BY created_at, event_id`
-    )
-    .bind(tenantId, logId, ...eventIds)
-    .all<EventDbRow>();
-  return (rows.results ?? []).map(toEvent);
+  const events: AuditEventRow[] = [];
+  const unique = [...new Set(eventIds)];
+  for (let offset = 0; offset < unique.length; offset += 88) {
+    const batch = unique.slice(offset, offset + 88);
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = await db
+      .prepare(
+        `SELECT ${EVENT_COLUMNS} FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status IN ('pending', 'preparing') AND event_id IN (${placeholders}) ORDER BY created_at, event_id`
+      )
+      .bind(tenantId, logId, ...batch)
+      .all<EventDbRow>();
+    events.push(...(rows.results ?? []).map(toEvent));
+  }
+  return events.sort(
+    (left, right) => left.createdAt - right.createdAt || left.eventId.localeCompare(right.eventId)
+  );
 }
 
 export async function listPendingEvents(
@@ -745,8 +779,8 @@ export async function sourceGaps(
 ): Promise<SourceGapRow[]> {
   if (sources.length === 0) return [];
   const gaps: SourceGapRow[] = [];
-  for (let offset = 0; offset < sources.length; offset += 97) {
-    const batch = sources.slice(offset, offset + 97);
+  for (let offset = 0; offset < sources.length; offset += 88) {
+    const batch = sources.slice(offset, offset + 88);
     const placeholders = batch.map(() => "?").join(",");
     const rows = await db
       .prepare(
@@ -958,24 +992,26 @@ export async function updateExportCursor(
   exportId: string,
   cursor: string,
   db: D1Database
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const result = await db
     .prepare("UPDATE audit_exports SET cursor = ? WHERE export_id = ? AND state = 'building'")
     .bind(cursor, exportId)
     .run();
+  return (result.meta.changes ?? 0) === 1;
 }
 
 export async function markExportReady(
   exportId: string,
   objectKey: string,
   db: D1Database
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const result = await db
     .prepare(
-      "UPDATE audit_exports SET state = 'ready', object_key = ?, cursor = NULL WHERE export_id = ?"
+      "UPDATE audit_exports SET state = 'ready', object_key = ?, cursor = NULL WHERE export_id = ? AND state = 'building'"
     )
     .bind(objectKey, exportId)
     .run();
+  return (result.meta.changes ?? 0) === 1;
 }
 
 export async function markExportFailed(exportId: string, db: D1Database): Promise<void> {
@@ -995,7 +1031,7 @@ export async function countExportEvents(
 ): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND (? IS NULL OR event_ts >= ?) AND (? IS NULL OR event_ts <= ?)"
+      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)"
     )
     .bind(tenantId, logId, createdBefore, from ?? null, from ?? null, to ?? null, to ?? null)
     .first<{ count: number }>();
@@ -1012,7 +1048,7 @@ export async function maxExportEventIndex(
 ): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT MAX(log_index) AS maximum FROM audit_events WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND status = 'integrated' AND (? IS NULL OR event_ts >= ?) AND (? IS NULL OR event_ts <= ?)"
+      "SELECT MAX(log_index) AS maximum FROM audit_events WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND status = 'integrated' AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)"
     )
     .bind(tenantId, logId, createdBefore, from ?? null, from ?? null, to ?? null, to ?? null)
     .first<{ maximum: number | null }>();
@@ -1029,7 +1065,7 @@ export async function countUnintegratedExportEvents(
 ): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status <> 'integrated' AND created_at <= ? AND (? IS NULL OR event_ts >= ?) AND (? IS NULL OR event_ts <= ?)"
+      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status <> 'integrated' AND created_at <= ? AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)"
     )
     .bind(tenantId, logId, createdBefore, from, from, to, to)
     .first<{ count: number }>();
@@ -1051,7 +1087,7 @@ export async function exportEventsAfter(
     .prepare(
       `SELECT ${EVENT_COLUMNS} FROM audit_events
        WHERE tenant_id = ? AND log_id = ? AND status = 'integrated' AND created_at <= ? AND log_index > ? AND log_index <= ?
-         AND (? IS NULL OR event_ts >= ?) AND (? IS NULL OR event_ts <= ?)
+         AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)
        ORDER BY log_index LIMIT ?`
     )
     .bind(tenantId, logId, createdBefore, afterIndex, maxIndex, from, from, to, to, limit)
@@ -1123,13 +1159,14 @@ export async function getWrappedDek(
   tenantId: string,
   logId: string,
   subjectKey: string,
+  generation: number,
   db: D1Database
 ): Promise<Uint8Array | null> {
   const row = await db
     .prepare(
-      "SELECT wrapped_dek FROM wrapped_deks WHERE tenant_id = ? AND log_id = ? AND subject_key = ?"
+      "SELECT wrapped_dek FROM wrapped_deks WHERE tenant_id = ? AND log_id = ? AND subject_key = ? AND dek_generation = ?"
     )
-    .bind(tenantId, logId, subjectKey)
+    .bind(tenantId, logId, subjectKey, generation)
     .first<{ wrapped_dek: ArrayBuffer }>();
   return row === null ? null : new Uint8Array(row.wrapped_dek);
 }
@@ -1138,17 +1175,34 @@ export async function createWrappedDek(
   tenantId: string,
   logId: string,
   subjectKey: string,
+  generation: number,
   wrappedDek: Uint8Array,
   now: number,
   db: D1Database
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      "INSERT OR IGNORE INTO wrapped_deks (tenant_id, log_id, subject_key, wrapped_dek, created_at) VALUES (?, ?, ?, ?, ?)"
+      "INSERT OR IGNORE INTO wrapped_deks (tenant_id, log_id, subject_key, dek_generation, wrapped_dek, created_at) VALUES (?, ?, ?, ?, ?, ?)"
     )
-    .bind(tenantId, logId, subjectKey, wrappedDek, now)
+    .bind(tenantId, logId, subjectKey, generation, wrappedDek, now)
     .run();
   return (result.meta.changes ?? 0) === 1;
+}
+
+export async function currentDekGeneration(
+  tenantId: string,
+  logId: string,
+  subjectKey: string,
+  db: D1Database
+): Promise<number> {
+  if (subjectKey === "default") return 0;
+  const row = await db
+    .prepare(
+      "SELECT dek_generation FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ?"
+    )
+    .bind(tenantId, logId, subjectKey)
+    .first<{ dek_generation: number }>();
+  return row?.dek_generation ?? 0;
 }
 
 export async function scheduleErasure(
@@ -1172,7 +1226,7 @@ export async function scheduleErasure(
       : Math.max(now, latest.latest + retentionDays * 86_400_000);
   await db
     .prepare(
-      "INSERT INTO subject_erasures (tenant_id, log_id, subject_hash, scheduled_at, state, reason, created_at) VALUES (?, ?, ?, ?, 'scheduled', ?, ?) ON CONFLICT (tenant_id, log_id, subject_hash) DO UPDATE SET scheduled_at = MAX(subject_erasures.scheduled_at, excluded.scheduled_at), state = 'scheduled', reason = excluded.reason"
+      "INSERT INTO subject_erasures (tenant_id, log_id, subject_hash, scheduled_at, dek_generation, state, reason, created_at) VALUES (?, ?, ?, ?, 1, 'scheduled', ?, ?) ON CONFLICT (tenant_id, log_id, subject_hash) DO UPDATE SET scheduled_at = MAX(subject_erasures.scheduled_at, excluded.scheduled_at), dek_generation = subject_erasures.dek_generation + 1, state = 'scheduled', reason = excluded.reason"
     )
     .bind(tenantId, logId, subjectHash, scheduledAt, reason, now)
     .run();
@@ -1219,16 +1273,49 @@ export async function destroySubjectDek(
   now: number,
   db: D1Database
 ): Promise<void> {
+  const generationRow = await db
+    .prepare(
+      "SELECT dek_generation FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ?"
+    )
+    .bind(tenantId, logId, subjectHash)
+    .first<{ dek_generation: number }>();
+  const generation = generationRow?.dek_generation ?? 0;
   await db.batch([
     db
-      .prepare("DELETE FROM wrapped_deks WHERE tenant_id = ? AND log_id = ? AND subject_key = ?")
-      .bind(tenantId, logId, subjectHash),
+      .prepare(
+        "DELETE FROM wrapped_deks WHERE tenant_id = ? AND log_id = ? AND subject_key = ? AND dek_generation < ?"
+      )
+      .bind(tenantId, logId, subjectHash, generation),
     db
       .prepare(
         "UPDATE subject_erasures SET state = 'destroyed' WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND scheduled_at <= ?"
       )
-      .bind(tenantId, logId, subjectHash, now)
+      .bind(tenantId, logId, subjectHash, now),
+    db
+      .prepare(
+        "UPDATE audit_exports SET state = 'expired', cursor = 'cleanup' WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND state != 'expired'"
+      )
+      .bind(tenantId, logId, now)
   ]);
+}
+
+export async function pendingExpiredExports(limit: number, db: D1Database): Promise<ExportRow[]> {
+  const rows = await db
+    .prepare(
+      "SELECT export_id, tenant_id, log_id, state, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE state = 'expired' AND cursor = 'cleanup' ORDER BY created_at LIMIT ?"
+    )
+    .bind(limit)
+    .all<ExportDbRow>();
+  return (rows.results ?? []).map(toExport);
+}
+
+export async function markExportCleanupComplete(exportId: string, db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE audit_exports SET cursor = NULL WHERE export_id = ? AND state = 'expired' AND cursor = 'cleanup'"
+    )
+    .bind(exportId)
+    .run();
 }
 
 export async function expiredEvents(

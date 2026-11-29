@@ -11,9 +11,11 @@ import {
   findApiKey,
   insertEvents,
   markExportFailed,
+  markExportReady,
+  scheduleErasure,
   setMember
 } from "../src/data.js";
-import { app } from "../src/index.js";
+import { app, runScheduled } from "../src/index.js";
 import type { Env, ProofCoreClient } from "../src/types.js";
 
 const now = 1_700_000_000_000;
@@ -145,6 +147,23 @@ async function fixture(scopes: string[]) {
 }
 
 describe("Audit API key tenancy and scopes", () => {
+  it("allows every routed HTTP method in CORS preflight", async () => {
+    const response = await app.request(
+      "/v1/logs/audit-log-1234/events",
+      {
+        method: "OPTIONS",
+        headers: {
+          origin: "https://console.test",
+          "access-control-request-method": "PUT"
+        }
+      },
+      requestEnv()
+    );
+    expect(response.headers.get("access-control-allow-methods")).toBe(
+      "GET, POST, PUT, DELETE, OPTIONS"
+    );
+  });
+
   it("enforces scopes and returns 404 for a URL log mismatch", async () => {
     const { key } = await fixture(["append"]);
     const otherTenantId = crypto.randomUUID();
@@ -205,6 +224,7 @@ describe("Audit API key tenancy and scopes", () => {
         source: "source-000",
         seq: index === 0 ? 1 : index * 2 + 1,
         subjectHash: null,
+        dekGeneration: 0,
         status: "integrated" as const,
         logIndex: index,
         createdAt: now,
@@ -223,6 +243,7 @@ describe("Audit API key tenancy and scopes", () => {
         source: `source-${String(index + 1).padStart(3, "0")}`,
         seq: 1,
         subjectHash: null,
+        dekGeneration: 0,
         status: "integrated" as const,
         logIndex: index + 102,
         createdAt: now,
@@ -338,6 +359,39 @@ describe("Audit API key tenancy and scopes", () => {
     );
     expect(response.status).toBe(410);
     expect(await response.json()).toEqual({ state: "failed" });
+  });
+
+  it("expires stored exports when a subject erasure destroys the log DEK", async () => {
+    const { key, tenantId } = await fixture(["export", "admin"]);
+    const exportId = crypto.randomUUID();
+    const objectKey = `exports/${tenantId}/audit-log-1234/${exportId}.zip`;
+    const partKey = `exports/${tenantId}/audit-log-1234/${exportId}/part-0.jsonl`;
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now - 1,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([1, 2, 3]));
+    await env.EVENTS.put(partKey, new Uint8Array([4, 5, 6]));
+    await scheduleErasure(tenantId, "audit-log-1234", "a".repeat(64), now, 0, "erase", env.DB);
+
+    await runScheduled(requestEnv(), now);
+
+    const response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({ state: "expired" });
+    expect(await env.EVENTS.get(objectKey)).toBeNull();
+    expect(await env.EVENTS.get(partKey)).toBeNull();
   });
 
   it("creates a bounded background export and enqueues its worker job", async () => {

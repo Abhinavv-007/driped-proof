@@ -76,6 +76,7 @@ export interface AuditEventRow {
   source: string | null;
   seq: number | null;
   subjectHash: string | null;
+  dekGeneration: number;
   status: "preparing" | "pending" | "integrated";
   logIndex: number | null;
   createdAt: number;
@@ -100,7 +101,7 @@ export interface ExportRow {
   exportId: string;
   tenantId: string;
   logId: string;
-  state: "building" | "ready" | "failed";
+  state: "building" | "ready" | "failed" | "expired";
   objectKey: string | null;
   from: number | null;
   to: number | null;

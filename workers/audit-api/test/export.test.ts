@@ -53,6 +53,7 @@ describe("Audit background exports", () => {
       source: null,
       seq: null,
       subjectHash: null,
+      dekGeneration: 0,
       status: "integrated",
       logIndex: index,
       createdAt: now,

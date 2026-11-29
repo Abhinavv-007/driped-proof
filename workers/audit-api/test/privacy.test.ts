@@ -2,7 +2,9 @@ import { env } from "cloudflare:test";
 import { encodeBase64 } from "@driped/proof";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptEventPayload, payloadKey, storeHostedEvent } from "../src/events.js";
+import { createApiKey as generateApiKey, subjectHash } from "../src/crypto.js";
 import {
+  createApiKey as createKeyRecord,
   createLog,
   createTenant,
   getErasure,
@@ -13,8 +15,7 @@ import {
   scheduleErasure,
   updateEventStatus
 } from "../src/data.js";
-import { subjectHash } from "../src/crypto.js";
-import { runScheduled } from "../src/index.js";
+import { app, runScheduled } from "../src/index.js";
 import type { AuditEventRow, Env } from "../src/types.js";
 
 const now = 1_700_000_000_000;
@@ -85,7 +86,7 @@ describe("Audit retention and erasure", () => {
     expect(await env.EVENTS.get(payloadKey(tenantId, logId, eventId))).not.toBeNull();
     expect(event?.commitment).toMatch(/^[0-9a-f]{64}$/u);
     expect(event?.logIndex).toBe(7);
-    expect(await getWrappedDek(tenantId, logId, digest, env.DB)).toBeNull();
+    expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).toBeNull();
     expect(event).not.toBeNull();
     expect(await decryptEventPayload(secrets, event!)).toBeNull();
   });
@@ -117,6 +118,7 @@ describe("Audit retention and erasure", () => {
       source: "test",
       seq: 2,
       subjectHash: "c".repeat(64),
+      dekGeneration: 0,
       status: "integrated",
       logIndex: 12,
       createdAt: now,
@@ -140,6 +142,81 @@ describe("Audit retention and erasure", () => {
       source: null,
       seq: null,
       subjectHash: null
+    });
+  });
+
+  it("keeps post-schedule DEKs readable and returns mixed erased search pages", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-dek-gen-1234";
+    const subject = "employee@example.test";
+    const secrets = testEnv();
+    await createTenant(
+      tenantId,
+      "dek-generation",
+      "Generation",
+      "owner",
+      "dek-generation-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Generation", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing generation log");
+    const digest = await subjectHash(secrets, tenantId, subject);
+    const beforeId = crypto.randomUUID();
+    await storeHostedEvent(
+      secrets,
+      log,
+      { id: beforeId, actor: "service", action: "read", resource: "/before", ts: now, subject },
+      now
+    );
+    await scheduleErasure(tenantId, logId, digest, now, 0, "erase", env.DB);
+    const afterId = crypto.randomUUID();
+    await storeHostedEvent(
+      secrets,
+      log,
+      {
+        id: afterId,
+        actor: "service",
+        action: "read",
+        resource: "/after",
+        ts: now + 1_000,
+        subject
+      },
+      now + 1_000
+    );
+    await updateEventStatus(tenantId, logId, beforeId, "integrated", 0, env.DB);
+    await updateEventStatus(tenantId, logId, afterId, "integrated", 1, env.DB);
+    const generated = generateApiKey("live");
+    await createKeyRecord(
+      {
+        keyId: crypto.randomUUID(),
+        keyHash: generated.keyHash,
+        tenantId,
+        logId,
+        label: "search",
+        scopes: ["read"],
+        now
+      },
+      env.DB
+    );
+
+    await runScheduled(secrets, now);
+
+    expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).toBeNull();
+    expect(await getWrappedDek(tenantId, logId, digest, 1, env.DB)).not.toBeNull();
+    const response = await app.request(
+      `/v1/logs/${logId}/events`,
+      { headers: { authorization: `Bearer ${generated.key}` } },
+      secrets
+    );
+    expect(response.status).toBe(200);
+    const result = (await response.json()) as { events: Array<Record<string, unknown>> };
+    expect(result.events).toHaveLength(2);
+    expect(result.events[0]).toMatchObject({ id: beforeId, erased: true });
+    expect(result.events[1]).toMatchObject({
+      id: afterId,
+      event: { resource: "/after" }
     });
   });
 });

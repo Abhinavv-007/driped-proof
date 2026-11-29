@@ -53,7 +53,9 @@ import {
   claimHeartbeatGap,
   clearHeartbeatGap,
   markExportFailed,
-  oldExports
+  oldExports,
+  pendingExpiredExports,
+  markExportCleanupComplete
 } from "./data.js";
 import {
   auditLogId,
@@ -265,6 +267,30 @@ async function createExportForLog(
     throw new HttpFailure(503, "export_unavailable");
   }
   return exportId;
+}
+
+async function cleanupExpiredExport(
+  env: Env,
+  exported: NonNullable<Awaited<ReturnType<typeof getExport>>>
+): Promise<void> {
+  const keys = new Set<string>();
+  const prefix = `exports/${exported.tenantId}/${exported.logId}/${exported.exportId}/`;
+  let cursor: string | undefined;
+  do {
+    const page = await env.EVENTS.list({
+      prefix,
+      limit: 1000,
+      ...(cursor === undefined ? {} : { cursor })
+    });
+    for (const object of page.objects) keys.add(object.key);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor !== undefined);
+  if (exported.objectKey !== null) keys.add(exported.objectKey);
+  const allKeys = [...keys];
+  for (let offset = 0; offset < allKeys.length; offset += 1000) {
+    await env.EVENTS.delete(allKeys.slice(offset, offset + 1000));
+  }
+  await markExportCleanupComplete(exported.exportId, env.DB);
 }
 
 function searchParameters(url: URL) {
@@ -744,6 +770,7 @@ app.get("/v1/console/logs/:logId/exports/:exportId", async (context) => {
   if (exported === null) throw new HttpFailure(404, "not_found");
   if (exported.state === "building") return context.json({ state: "building" }, 202);
   if (exported.state === "failed") return context.json({ state: "failed" }, 410);
+  if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
@@ -892,6 +919,7 @@ app.get("/v1/logs/:logId/exports/:exportId", async (context) => {
   if (exported === null) throw new HttpFailure(404, "not_found");
   if (exported.state === "building") return context.json({ state: "building" }, 202);
   if (exported.state === "failed") return context.json({ state: "failed" }, 410);
+  if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
@@ -958,6 +986,9 @@ export async function runScheduled(env: Env, now = Date.now()): Promise<void> {
   const erasures = await dueErasures(now, 500, env.DB);
   for (const erasure of erasures) {
     await destroySubjectDek(erasure.tenantId, erasure.logId, erasure.subjectHash, now, env.DB);
+  }
+  for (const exported of await pendingExpiredExports(100, env.DB)) {
+    await cleanupExpiredExport(env, exported);
   }
   for (const candidate of await heartbeatCandidates(env.DB)) {
     const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;

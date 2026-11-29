@@ -69,6 +69,7 @@ describe("Audit webhook alerts", () => {
       source: "test",
       seq: 1,
       subjectHash: null,
+      dekGeneration: 0,
       status: "integrated",
       logIndex: 1,
       createdAt: now,

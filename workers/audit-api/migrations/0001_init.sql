@@ -127,7 +127,7 @@ CREATE TABLE audit_exports (
   export_id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
   log_id TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('building', 'ready', 'failed')),
+  state TEXT NOT NULL CHECK (state IN ('building', 'ready', 'failed', 'expired')),
   object_key TEXT,
   from_ts INTEGER,
   to_ts INTEGER,

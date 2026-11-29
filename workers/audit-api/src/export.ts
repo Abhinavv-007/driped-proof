@@ -247,7 +247,12 @@ async function advanceEntries(
     stack: stack.map((item) => (item === undefined ? null : encodeBase64(item)))
   };
   if (index < (current.size ?? 0)) {
-    await updateExportCursor(row.exportId, JSON.stringify(current), env.DB);
+    const updated = await updateExportCursor(row.exportId, JSON.stringify(current), env.DB);
+    if (!updated) {
+      if (pages > 0)
+        await env.EVENTS.delete(entryPartKey(row, entryPart - 1)).catch(() => undefined);
+      return;
+    }
     await enqueue(env, message);
     return;
   }
@@ -268,7 +273,11 @@ async function advanceEntries(
     size: current.size as number,
     root: current.root as string
   };
-  await updateExportCursor(row.exportId, JSON.stringify(zipCursor), env.DB);
+  const updated = await updateExportCursor(row.exportId, JSON.stringify(zipCursor), env.DB);
+  if (!updated) {
+    if (pages > 0) await env.EVENTS.delete(entryPartKey(row, entryPart - 1)).catch(() => undefined);
+    return;
+  }
   await enqueue(env, message);
 }
 
@@ -328,6 +337,8 @@ async function zipExport(
     format: "driped-audit-export-v2",
     logId: row.logId,
     mode: log.mode,
+    from: row.from,
+    to: row.to,
     origin: auditOrigin(row.logId),
     checkpoint: cursor.checkpoint,
     checkpointSize: cursor.size,
@@ -405,6 +416,8 @@ async function zipExport(
       format: "driped-audit-export-v2",
       logId: row.logId,
       mode: log.mode,
+      from: row.from,
+      to: row.to,
       origin: auditOrigin(row.logId),
       checkpoint: cursor.checkpoint,
       checkpointSize: cursor.size,
@@ -433,7 +446,8 @@ async function zipExport(
     ...Array.from({ length: cursor.part }, (_, part) => partKey(row, part)),
     ...Array.from({ length: cursor.entryPart }, (_, part) => entryPartKey(row, part))
   ];
-  await markExportReady(row.exportId, zipKey(row), env.DB);
+  const markedReady = await markExportReady(row.exportId, zipKey(row), env.DB);
+  if (!markedReady) await env.EVENTS.delete(zipKey(row)).catch(() => undefined);
   if (tempKeys.length > 0) await env.EVENTS.delete(tempKeys).catch(() => undefined);
 }
 
@@ -462,7 +476,7 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
         env.DB
       );
       const next: ExportCursor = { ...cursor, maxIndex };
-      await updateExportCursor(row.exportId, JSON.stringify(next), env.DB);
+      if (!(await updateExportCursor(row.exportId, JSON.stringify(next), env.DB))) return;
       await enqueue(env, message);
       return;
     }
@@ -488,11 +502,11 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
         if (event.logIndex === null) throw new Error("Export event is missing its index");
         const value =
           event.mode === "hosted" ? await decryptEventPayload(env, event, dekCache) : null;
-        if (event.mode === "hosted" && value === null)
-          throw new Error("Hosted export payload is unavailable");
         const record =
           event.mode === "hosted"
-            ? { index: event.logIndex, event: value?.event, salt: value?.salt }
+            ? value === null
+              ? { index: event.logIndex, erased: true }
+              : { index: event.logIndex, event: value.event, salt: value.salt }
             : { index: event.logIndex };
         lines.push(jcsBytes(record), encoder.encode("\n"));
       }
@@ -516,7 +530,10 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
         createdBefore: cursor.createdBefore,
         parts: [...cursor.parts, { size: bytes.length, hash: encodeHex(sha256(bytes)) }]
       };
-      await updateExportCursor(row.exportId, JSON.stringify(next), env.DB);
+      if (!(await updateExportCursor(row.exportId, JSON.stringify(next), env.DB))) {
+        await env.EVENTS.delete(partKey(row, cursor.part)).catch(() => undefined);
+        return;
+      }
       await enqueue(env, message);
       return;
     }
@@ -529,7 +546,7 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
       parts: cursor.parts,
       entryParts: []
     };
-    await updateExportCursor(row.exportId, JSON.stringify(next), env.DB);
+    if (!(await updateExportCursor(row.exportId, JSON.stringify(next), env.DB))) return;
     await enqueue(env, message);
     return;
   }

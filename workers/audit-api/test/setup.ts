@@ -1,12 +1,28 @@
 import { applyD1Migrations, env } from "cloudflare:test";
 import { beforeAll } from "vitest";
-import schema from "../migrations/0001_init.sql?raw";
+import initialSchema from "../migrations/0001_init.sql?raw";
+import commitIdempotency from "../migrations/0002_commit_event_idempotency.sql?raw";
+import dekGenerations from "../migrations/0003_dek_generations.sql?raw";
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, [
     {
       name: "0001_init.sql",
-      queries: schema
+      queries: initialSchema
+        .split(";")
+        .map((statement) => statement.trim())
+        .filter(Boolean)
+    },
+    {
+      name: "0002_commit_event_idempotency.sql",
+      queries: commitIdempotency
+        .split(";")
+        .map((statement) => statement.trim())
+        .filter(Boolean)
+    },
+    {
+      name: "0003_dek_generations.sql",
+      queries: dekGenerations
         .split(";")
         .map((statement) => statement.trim())
         .filter(Boolean)

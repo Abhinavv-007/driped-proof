@@ -13,11 +13,14 @@ import {
   createTenant,
   getEvent,
   getExport,
+  getLog,
   insertEvent,
+  insertEvents,
   logStats
 } from "../src/data.js";
 import auditWorker from "../src/index.js";
-import { processQueueMessages } from "../src/queue.js";
+import { auditEntry, processQueueMessages } from "../src/queue.js";
+import { storeCommitEvent } from "../src/events.js";
 import type { AuditEventRow, Env, ProofCoreClient, QueueMessage } from "../src/types.js";
 
 const seed = new Uint8Array(32).fill(9);
@@ -29,6 +32,107 @@ beforeEach(async () => {
 });
 
 describe("Audit queue ingestion", () => {
+  it("returns the existing id for a duplicate commit-only commitment and second", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-commit-dupe";
+    await createTenant(
+      tenantId,
+      "commit-dupe",
+      "Duplicate",
+      "owner",
+      "commit-dupe-console",
+      1,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Duplicate", "commit", 400, 1, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing duplicate test log");
+    const testEnv = Object.assign(Object.create(env), {
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
+    }) as Env;
+    const event = { c: "d".repeat(64), t: 1_000 };
+    const first = await storeCommitEvent(testEnv, log, event, 2);
+    const duplicate = await storeCommitEvent(testEnv, log, event, 3);
+    expect(duplicate).toBe(first);
+    const count = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ?"
+    )
+      .bind(tenantId, logId)
+      .first<{ count: number }>();
+    expect(count?.count).toBe(1);
+  });
+
+  it("processes a 100-message group when Proof Core repeats a commitment index", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-queue-100";
+    await createTenant(tenantId, "queue-100", "Queue 100", "owner", "queue-100-console", 1, env.DB);
+    await createLog(tenantId, logId, "Queue 100", "hosted", 400, 1, env.DB);
+    const commitment = "e".repeat(64);
+    const rows: AuditEventRow[] = Array.from({ length: 100 }, (_, index) => ({
+      tenantId,
+      logId,
+      eventId: `queue-event-${String(index).padStart(3, "0")}`,
+      mode: "hosted",
+      commitment,
+      eventTs: 1_000,
+      actor: null,
+      action: null,
+      resource: null,
+      source: null,
+      seq: null,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "pending",
+      logIndex: null,
+      createdAt: 1,
+      expiresAt: 40_000_000_000
+    }));
+    await insertEvents(rows, env.DB);
+    const origin = `proof.driped.in/audit/${logId}`;
+    const receiptEntry = auditEntry(commitment, 1_000);
+    const receipt = {
+      v: 1 as const,
+      origin,
+      index: 0,
+      entry: encodeBase64(receiptEntry),
+      checkpoint: signNote(
+        formatCheckpoint({ origin, size: 1n, root: leafHash(receiptEntry), extensions: [] }),
+        origin,
+        seed
+      ),
+      proof: []
+    };
+    const keyForLog = verifierKeyForSeed(origin, seed);
+    const proof: ProofCoreClient = {
+      append: vi.fn(async (_origin, entries) => entries.map(() => receipt)),
+      receipt: async () => receipt,
+      verifierKey: async () => keyForLog,
+      consistency: async () => ({ checkpoint: "", proof: [] }),
+      signReadUrl: async () => ""
+    };
+    const testEnv = Object.assign(Object.create(env), {
+      PROOF: proof,
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
+    }) as Env;
+    await processQueueMessages(
+      testEnv,
+      rows.map(({ eventId }) => ({ tenantId, logId, eventId })),
+      2
+    );
+    const count = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ?"
+    )
+      .bind(tenantId, logId)
+      .first<{ count: number }>();
+    expect(count?.count).toBe(1);
+    const stored = await env.DB.prepare(
+      "SELECT status, log_index FROM audit_events WHERE tenant_id = ? AND log_id = ?"
+    )
+      .bind(tenantId, logId)
+      .first<{ status: string; log_index: number }>();
+    expect(stored).toEqual({ status: "integrated", log_index: 0 });
+  });
+
   it("appends entries and persists the verified receipt index", async () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-queue-1234";
@@ -55,6 +159,7 @@ describe("Audit queue ingestion", () => {
       source: null,
       seq: null,
       subjectHash: null,
+      dekGeneration: 0,
       status: "pending",
       logIndex: null,
       createdAt: 1,
