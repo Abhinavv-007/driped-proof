@@ -143,7 +143,9 @@ describe("DripedAudit client", () => {
     const batches: number[] = [];
     const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST") {
-        batches.push((JSON.parse(String(init.body)) as { events: unknown[] }).events.length);
+        const body = String(init.body);
+        expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(900 * 1024);
+        batches.push((JSON.parse(body) as { events: unknown[] }).events.length);
       }
       return new Response("{}", { status: 202 });
     });
@@ -159,5 +161,82 @@ describe("DripedAudit client", () => {
     await client.flush();
     await client.close();
     expect(batches).toEqual([100, 100, 1]);
+  });
+
+  it("isolates an oversized event and continues sending later events", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const onError = vi.fn();
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        const body = String(init.body);
+        expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(900 * 1024);
+        sent.push(...(JSON.parse(body) as { events: Array<Record<string, unknown>> }).events);
+      }
+      return new Response("{}", { status: 202 });
+    });
+    const client = new DripedAudit({
+      apiKey,
+      log: "test-log-1234",
+      mode: "hosted",
+      fetchImpl,
+      onError
+    });
+    const tooLarge = client.log({
+      actor: "svc",
+      action: "read",
+      resource: "r",
+      ts: 1,
+      meta: { body: "x".repeat(910 * 1024) }
+    });
+    const accepted = client.log({ actor: "svc", action: "read", resource: "r", ts: 2 });
+    await client.flush();
+    await expect(tooLarge.final()).rejects.toThrow("maximum request body size");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ ts: 2 });
+    expect(accepted.id).toBeDefined();
+    expect(onError).toHaveBeenCalledOnce();
+    await client.close();
+  });
+
+  it("snapshots nested metadata when log is called", async () => {
+    let sent: Record<string, unknown> | undefined;
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        sent = (JSON.parse(String(init.body)) as { events: Array<Record<string, unknown>> })
+          .events[0];
+      }
+      return new Response("{}", { status: 202 });
+    });
+    const client = new DripedAudit({ apiKey, log: "test-log-1234", mode: "hosted", fetchImpl });
+    const meta = { nested: { value: "before" } };
+    client.log({ actor: "svc", action: "read", resource: "r", ts: 1, meta });
+    meta.nested.value = "after";
+    await client.flush();
+    expect(sent?.meta).toEqual({ nested: { value: "before" } });
+    await client.close();
+  });
+
+  it("handles rejected background append promises without unhandled rejections", async () => {
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", listener);
+    try {
+      const onError = vi.fn();
+      const client = new DripedAudit({
+        apiKey,
+        log: "test-log-1234",
+        mode: "hosted",
+        fetchImpl: async () => new Response("{}", { status: 400 }),
+        onError
+      });
+      client.log({ actor: "svc", action: "read", resource: "r", ts: 1 });
+      await client.flush();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(onError).toHaveBeenCalledOnce();
+      expect(unhandled).toEqual([]);
+      await client.close();
+    } finally {
+      process.off("unhandledRejection", listener);
+    }
   });
 });

@@ -62,6 +62,93 @@ def test_flush_posts_buffered_events_to_local_server():
 
 def test_flush_never_sends_more_than_100_events_per_request():
     seen: list[dict] = []
+    seen_sizes: list[int] = []
+
+    class Response:
+        status = 202
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b"{}"
+
+    def opener(request, **_kwargs):
+        seen_sizes.append(len(request.data))
+        seen.append(json.loads(request.data))
+        return Response()
+
+    client = AuditClient(
+        api_key=_api_key(), log="test-log-1234", mode="hosted", opener=opener
+    )
+    for index in range(201):
+        client.log(
+            {"actor": "app", "action": "read", "resource": "/items", "ts": index}
+        )
+    client.flush()
+    client.close()
+    assert all(len(batch["events"]) <= 100 for batch in seen)
+    assert all(size <= 900 * 1024 for size in seen_sizes)
+    assert sum(len(batch["events"]) for batch in seen) == 201
+
+
+def test_oversized_event_does_not_block_later_events():
+    seen: list[dict] = []
+    errors: list[Exception] = []
+
+    class Response:
+        status = 202
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b"{}"
+
+    def opener(request, **_kwargs):
+        assert len(request.data) <= 900 * 1024
+        seen.append(json.loads(request.data))
+        return Response()
+
+    client = AuditClient(
+        api_key=_api_key(),
+        log="test-log-1234",
+        mode="hosted",
+        opener=opener,
+        on_error=errors.append,
+    )
+    oversized = client.log({
+        "actor": "app",
+        "action": "read",
+        "resource": "/items",
+        "ts": 1,
+        "meta": {"body": "x" * (910 * 1024)},
+    })
+    accepted = client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 2})
+    client.flush()
+    try:
+        oversized._appended.result(timeout=2)
+    except ValueError as error:
+        assert "maximum request body size" in str(error)
+    else:
+        raise AssertionError("expected the oversized event to fail")
+    assert accepted._appended.result(timeout=2) is None
+    assert len(seen) == 1
+    assert seen[0]["events"][0]["ts"] == 2
+    assert len(errors) == 1
+    client.close()
+
+
+def test_log_snapshots_nested_metadata_before_mutation():
+    seen: list[dict] = []
 
     class Response:
         status = 202
@@ -80,17 +167,13 @@ def test_flush_never_sends_more_than_100_events_per_request():
         seen.append(json.loads(request.data))
         return Response()
 
-    client = AuditClient(
-        api_key=_api_key(), log="test-log-1234", mode="hosted", opener=opener
-    )
-    for index in range(201):
-        client.log(
-            {"actor": "app", "action": "read", "resource": "/items", "ts": index}
-        )
+    client = AuditClient(api_key=_api_key(), log="test-log-1234", mode="hosted", opener=opener)
+    meta = {"nested": {"value": "before"}}
+    client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 1, "meta": meta})
+    meta["nested"]["value"] = "after"
     client.flush()
     client.close()
-    assert all(len(batch["events"]) <= 100 for batch in seen)
-    assert sum(len(batch["events"]) for batch in seen) == 201
+    assert seen[0]["events"][0]["meta"] == {"nested": {"value": "before"}}
 
 
 def test_flush_waits_for_threshold_or_one_second_before_sending():

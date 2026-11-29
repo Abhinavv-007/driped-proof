@@ -1,7 +1,8 @@
-import { commit, verifyReceipt, type Receipt } from "@driped/proof";
+import { commit, jcsBytes, verifyReceipt, type Receipt } from "@driped/proof";
 import { parseApiKey } from "./key.js";
 
 const MAX_BATCH_SIZE = 100;
+const MAX_BATCH_BYTES = 900 * 1024;
 
 export interface AuditEvent {
   actor: string;
@@ -142,11 +143,12 @@ export class DripedAudit {
     if (this.closed) throw new Error("Driped Audit client is closed");
     if (this.pendingCount >= this.maxBuffer) throw new BufferFullError();
     const id = input.id ?? crypto.randomUUID();
-    const event: AuditEvent = {
+    const supplied: AuditEvent = {
       ...input,
       ...(this.source === undefined ? {} : { source: this.source, seq: ++this.sequence }),
       id
     };
+    const event = JSON.parse(new TextDecoder().decode(jcsBytes(supplied))) as AuditEvent;
     const result = this.mode === "commit" ? commit(event) : undefined;
     if (result !== undefined) {
       this.onCommit?.({ event, salt: result.salt, c: result.c, id });
@@ -157,6 +159,7 @@ export class DripedAudit {
       resolve = yes;
       reject = no;
     });
+    void appended.catch(() => undefined);
     const pending: Pending = {
       id,
       event,
@@ -167,7 +170,7 @@ export class DripedAudit {
     };
     this.buffer.push(pending);
     this.pendingCount += 1;
-    if (this.buffer.length >= MAX_BATCH_SIZE) void this.flush();
+    if (this.buffer.length >= MAX_BATCH_SIZE) this.flushInBackground();
     else this.schedule();
     return {
       id,
@@ -183,9 +186,36 @@ export class DripedAudit {
     if (this.timer !== undefined || this.closed) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.flush();
+      this.flushInBackground();
     }, 1000);
     this.timer.unref?.();
+  }
+
+  private flushInBackground(): void {
+    void this.flush().catch((error: unknown) => this.reportError(errorOf(error)));
+  }
+
+  private reportError(error: Error): void {
+    try {
+      this.onError?.(error);
+    } catch {
+      return;
+    }
+  }
+
+  private serializedBody(batch: readonly Pending[]): string {
+    const items = batch.map((item) =>
+      this.mode === "hosted"
+        ? item.event
+        : {
+            id: item.id,
+            c: item.c,
+            t: item.event.ts,
+            ...(item.event.source === undefined ? {} : { source: item.event.source }),
+            ...(item.event.seq === undefined ? {} : { seq: item.event.seq })
+          }
+    );
+    return JSON.stringify({ events: items });
   }
 
   async flush(): Promise<void> {
@@ -202,14 +232,31 @@ export class DripedAudit {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     while (this.buffer.length > 0) {
-      const batch = this.buffer.splice(0, MAX_BATCH_SIZE);
+      const batch: Pending[] = [];
+      while (this.buffer.length > 0 && batch.length < MAX_BATCH_SIZE) {
+        const next = this.buffer[0];
+        if (next === undefined) break;
+        const candidate = [...batch, next];
+        if (new TextEncoder().encode(this.serializedBody(candidate)).length > MAX_BATCH_BYTES) {
+          if (batch.length > 0) break;
+          this.buffer.shift();
+          const failure = new Error("Audit event exceeds the maximum request body size");
+          next.reject(failure);
+          this.reportError(failure);
+          this.pendingCount -= 1;
+          continue;
+        }
+        batch.push(next);
+        this.buffer.shift();
+      }
+      if (batch.length === 0) continue;
       try {
         await this.append(batch);
         batch.forEach((item) => item.resolve());
       } catch (error) {
         const failure = errorOf(error);
         batch.forEach((item) => item.reject(failure));
-        this.onError?.(failure);
+        this.reportError(failure);
       } finally {
         this.pendingCount -= batch.length;
       }
@@ -217,18 +264,7 @@ export class DripedAudit {
   }
 
   private async append(batch: Pending[]): Promise<void> {
-    const items = batch.map((item) =>
-      this.mode === "hosted"
-        ? item.event
-        : {
-            id: item.id,
-            c: item.c,
-            t: item.event.ts,
-            ...(item.event.source === undefined ? {} : { source: item.event.source }),
-            ...(item.event.seq === undefined ? {} : { seq: item.event.seq })
-          }
-    );
-    const body = JSON.stringify({ events: items });
+    const body = this.serializedBody(batch);
     const url = `${this.baseUrl}/v1/logs/${encodeURIComponent(this.logId)}/events`;
     let last = new Error("Audit append failed");
     for (let attempt = 0; attempt < 6; attempt += 1) {

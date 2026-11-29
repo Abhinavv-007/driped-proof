@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import concurrent.futures
+import copy
 import email.utils
 import hashlib
 import json
@@ -20,6 +21,7 @@ from driped_verify.audit import verify_audit_receipt
 from driped_verify.ballot import jcs
 
 MAX_BATCH_SIZE = 100
+MAX_BATCH_BYTES = 900 * 1024
 
 
 class BufferFullError(RuntimeError):
@@ -136,6 +138,7 @@ class AuditClient:
                 self._sequence += 1
                 normalized["source"] = self._source
                 normalized["seq"] = self._sequence
+            normalized = copy.deepcopy(normalized)
             commitment = None
             if self._mode == "commit":
                 salt = secrets.token_bytes(32)
@@ -180,17 +183,7 @@ class AuditClient:
             return error.code, dict(error.headers), error.read()
 
     def _append(self, batch: list[AuditHandle]) -> None:
-        if self._mode == "hosted":
-            events = [item._event for item in batch]
-        else:
-            events = [{
-                "id": item.id,
-                "c": item._commitment,
-                "t": item._event["ts"],
-                **({"source": item._event["source"]} if "source" in item._event else {}),
-                **({"seq": item._event["seq"]} if "seq" in item._event else {}),
-            } for item in batch]
-        body = json.dumps({"events": events}, separators=(",", ":"), ensure_ascii=False).encode()
+        body = self._serialize_batch(batch)
         url = f"{self._base}/v1/logs/{quote(self._log, safe='')}/events"
         last: Exception = RuntimeError("append failed")
         for attempt in range(6):
@@ -221,6 +214,19 @@ class AuditClient:
                 self._sleep(wait)
         raise last
 
+    def _serialize_batch(self, batch: list[AuditHandle]) -> bytes:
+        if self._mode == "hosted":
+            events = [item._event for item in batch]
+        else:
+            events = [{
+                "id": item.id,
+                "c": item._commitment,
+                "t": item._event["ts"],
+                **({"source": item._event["source"]} if "source" in item._event else {}),
+                **({"seq": item._event["seq"]} if "seq" in item._event else {}),
+            } for item in batch]
+        return json.dumps({"events": events}, separators=(",", ":"), ensure_ascii=False).encode()
+
     def _run(self) -> None:
         heartbeat_at = time.monotonic() + self._heartbeat_seconds
         while True:
@@ -247,15 +253,34 @@ class AuditClient:
                 if run_heartbeat:
                     heartbeat_at = time.monotonic() + self._heartbeat_seconds
                 if should_flush:
-                    batch = self._buffer[:MAX_BATCH_SIZE]
-                    del self._buffer[:MAX_BATCH_SIZE]
-                    self._in_flight += 1
+                    batch = []
+                    oversized = []
+                    while self._buffer and len(batch) < MAX_BATCH_SIZE:
+                        candidate = self._buffer[0]
+                        if len(self._serialize_batch([*batch, candidate])) > MAX_BATCH_BYTES:
+                            if batch:
+                                break
+                            oversized.append(self._buffer.pop(0))
+                            self._pending_count -= 1
+                            continue
+                        batch.append(self._buffer.pop(0))
+                    self._in_flight += int(bool(batch))
                     self._flush_requested = bool(self._buffer)
                     self._flush_at = (
                         time.monotonic() + 1 if self._buffer else None
                     )
                 else:
                     batch = []
+                    oversized = []
+            for item in oversized:
+                error = ValueError("Audit event exceeds the maximum request body size")
+                if not item._appended.done():
+                    item._appended.set_exception(error)
+                if self._on_error is not None:
+                    try:
+                        self._on_error(error)
+                    except Exception:
+                        pass
             if batch:
                 try:
                     self._append(batch)
