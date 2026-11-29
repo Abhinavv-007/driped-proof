@@ -48,6 +48,12 @@ function setCorsHeaders(context: AppContext, origin: string): void {
   context.header("vary", "Origin");
 }
 
+function testProofFault(context: AppContext, fault: string): boolean {
+  return (
+    context.env.ENVIRONMENT === "test" && context.req.header("x-test-proof-fault") === fault
+  );
+}
+
 function apiError(context: AppContext, status: number, code: string): Response {
   return context.json({ error: code }, status as ContentfulStatusCode);
 }
@@ -163,22 +169,33 @@ app.all("/v1/elections", async (context) => {
     }
   }
   const tokens = generateTokens(manifest.trustees.n);
-  const initialized = await room.initialize(manifest, tokens.digests);
-  if (!initialized.ok) return apiError(context, initialized.status, initialized.error);
-  return context.json(
-    {
-      organizerToken: tokens.organizerToken,
-      trusteeTokens: tokens.trusteeTokens,
-      credentialToken: tokens.credentialToken
-    },
-    201
+  const initialized = await room.initialize(
+    manifest,
+    tokens.digests,
+    testProofFault(context, "publish-then-throw"),
+    testProofFault(context, "before-publish")
   );
+  const response = {
+    organizerToken: tokens.organizerToken,
+    trusteeTokens: tokens.trusteeTokens,
+    credentialToken: tokens.credentialToken
+  };
+  if (!initialized.ok) {
+    if (initialized.status === 503 && initialized.error === "log_unavailable") {
+      return context.json({ ...response, logPending: true }, 202);
+    }
+    return apiError(context, initialized.status, initialized.error);
+  }
+  return context.json(response, 201);
 });
 
 app.all("/v1/elections/:id", async (context) => {
   if (context.req.method !== "GET") return methodNotAllowed(context, "GET, OPTIONS");
   const room = context.env.ROOMS.get(context.env.ROOMS.idFromName(context.req.param("id")));
-  return roomResponse(context, await room.election());
+  return roomResponse(
+    context,
+    await room.election(testProofFault(context, "before-publish"))
+  );
 });
 
 app.all("/v1/elections/:id/board", async (context) => {
@@ -263,8 +280,7 @@ app.all("/v1/elections/:id/cast", async (context) => {
       value,
       bytes,
       context.req.header("cf-connecting-ip") ?? "unknown",
-      context.env.ENVIRONMENT === "test" &&
-        context.req.header("x-test-proof-fault") === "publish-then-throw"
+      testProofFault(context, "publish-then-throw")
     )
   );
 });
@@ -278,8 +294,7 @@ app.all("/v1/elections/:id/close", async (context) => {
     await room.close(
       bearerToken(context.req.raw),
       value,
-      context.env.ENVIRONMENT === "test" &&
-        context.req.header("x-test-proof-fault") === "publish-then-throw"
+      testProofFault(context, "publish-then-throw")
     )
   );
 });

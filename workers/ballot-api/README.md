@@ -30,9 +30,12 @@ application/json`, an exact request-body schema, and a body no larger than
 
 For example, the trustee and organizer routes use
 `Authorization: Bearer <token>`. Creation returns the organizer token, one
-token per trustee, and the credential-upload token exactly once. Only SHA-256
-token hashes are stored. Missing and incorrect tokens both return the same
-401 error.
+token per trustee, and the credential-upload token exactly once. If the
+manifest append is unavailable, creation returns `202` with those tokens and
+`logPending: true`; the election ID is reserved, subsequent creation attempts
+return `409 id_taken`, and `GET /v1/elections/:id` retries reconciliation and
+reports whether the manifest is still pending. Only SHA-256 token hashes are
+stored. Missing and incorrect tokens both return the same 401 error.
 
 Ballots are checked against the joint election key and published credentials.
 The API checks the signed `prev` chain within the room, rejects stale replays

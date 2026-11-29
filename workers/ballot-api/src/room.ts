@@ -80,9 +80,10 @@ interface ElectionSummary {
   manifest: BallotManifest;
   status: string;
   counts: RoomCounts;
-  checkpoint: string;
+  checkpoint: string | null;
   origin: string;
   verifierKey: string;
+  logPending: boolean;
 }
 
 interface BoardEntry {
@@ -170,6 +171,10 @@ class RoomFailure extends Error {
 
 function fail(status: number, code: string): never {
   throw new RoomFailure(status, code);
+}
+
+function isLogUnavailable(error: unknown): boolean {
+  return error instanceof RoomFailure && error.status === 503 && error.code === "log_unavailable";
 }
 
 function resultOf<T>(value: T, status = 200): RoomResult<T> {
@@ -376,11 +381,20 @@ export class ElectionRoom extends DurableObject<Env> {
   }
 
   async isInitialized(): Promise<boolean> {
-    await this.reconcilePending();
+    try {
+      await this.reconcilePending();
+    } catch (error) {
+      if (this.metaValue("manifest") === undefined || !isLogUnavailable(error)) throw error;
+    }
     return this.metaValue("manifest") !== undefined;
   }
 
-  initialize(manifestInput: unknown, tokens: TokenDigest[]): Promise<RoomResult<null>> {
+  initialize(
+    manifestInput: unknown,
+    tokens: TokenDigest[],
+    throwAfterPublish = false,
+    throwBeforePublish = false
+  ): Promise<RoomResult<null>> {
     return this.execute(() =>
       this.withTransition(async () => {
         if (this.metaValue("manifest") !== undefined) fail(409, "id_taken");
@@ -392,19 +406,25 @@ export class ElectionRoom extends DurableObject<Env> {
         const manifest = manifestInput as BallotManifest;
         this.validateTokenDigests(tokens, manifest.trustees.n);
         const origin = originFor(manifest.id);
-        await this.appendEvent(origin, "ballot.manifest", manifest, {}, () => {
-          this.setMeta("manifest", jcs(manifest));
-          this.setMeta("origin", origin);
-          this.setMeta("phase", "setup");
-          for (const token of tokens) {
-            this.ctx.storage.sql.exec(
-              "INSERT INTO tokens (role, idx, digest) VALUES (?, ?, ?)",
-              token.role,
-              token.index,
-              decodeHex(token.digest)
-            );
+        await this.appendEvent(
+          origin,
+          "ballot.manifest",
+          manifest,
+          { throwAfterPublish, throwBeforePublish },
+          () => {
+            this.setMeta("manifest", jcs(manifest));
+            this.setMeta("origin", origin);
+            this.setMeta("phase", "setup");
+            for (const token of tokens) {
+              this.ctx.storage.sql.exec(
+                "INSERT INTO tokens (role, idx, digest) VALUES (?, ?, ?)",
+                token.role,
+                token.index,
+                decodeHex(token.digest)
+              );
+            }
           }
-        });
+        );
         return null;
       })
     );
@@ -701,20 +721,28 @@ export class ElectionRoom extends DurableObject<Env> {
     );
   }
 
-  election(): Promise<RoomResult<ElectionSummary>> {
+  election(throwBeforePublish = false): Promise<RoomResult<ElectionSummary>> {
     return this.execute(() =>
       this.withTransition(async () => {
         const manifest = this.manifest();
-        const { receipt } = await this.latestLog();
+        try {
+          await this.reconcilePending({ throwBeforePublish });
+        } catch (error) {
+          if (!isLogUnavailable(error) || !this.hasPendingKind("ballot.manifest")) throw error;
+        }
+        const logPending = this.hasPendingKind("ballot.manifest");
+        const origin = this.origin();
+        const checkpoint = logPending ? null : (await this.latestLog()).receipt.checkpoint;
         return {
           manifest,
           status: this.phase(),
           counts: this.counts(),
-          checkpoint: receipt.checkpoint,
-          origin: this.origin(),
-          verifierKey: await this.env.PROOF.verifierKey(this.origin())
+          checkpoint,
+          origin,
+          verifierKey: await this.env.PROOF.verifierKey(origin),
+          logPending
         };
-      })
+      }, false)
     );
   }
 
@@ -849,9 +877,12 @@ export class ElectionRoom extends DurableObject<Env> {
       );
   }
 
-  private withTransition<T>(operation: () => Promise<T>): Promise<T> {
+  private withTransition<T>(
+    operation: () => Promise<T>,
+    reconcilePending = true
+  ): Promise<T> {
     const run = async (): Promise<T> => {
-      await this.reconcilePending();
+      if (reconcilePending) await this.reconcilePending();
       return operation();
     };
     const next = this.transitionQueue.then(run, run);
@@ -1025,6 +1056,7 @@ export class ElectionRoom extends DurableObject<Env> {
       rawDigest?: Uint8Array;
       completePhase?: string;
       throwAfterPublish?: boolean;
+      throwBeforePublish?: boolean;
       beforePublish?: () => Promise<void>;
     } = {},
     onPrepare?: () => void
@@ -1061,7 +1093,12 @@ export class ElectionRoom extends DurableObject<Env> {
     });
     await options.beforePublish?.();
     return this.withPendingQueue(() =>
-      this.publishPending(origin, pending, options.throwAfterPublish === true)
+      this.publishPending(
+        origin,
+        pending,
+        options.throwAfterPublish === true,
+        options.throwBeforePublish === true
+      )
     );
   }
 
@@ -1074,11 +1111,11 @@ export class ElectionRoom extends DurableObject<Env> {
     return next;
   }
 
-  private reconcilePending(): Promise<void> {
-    return this.withPendingQueue(() => this.reconcilePendingRows());
+  private reconcilePending(options: { throwBeforePublish?: boolean } = {}): Promise<void> {
+    return this.withPendingQueue(() => this.reconcilePendingRows(options));
   }
 
-  private async reconcilePendingRows(): Promise<void> {
+  private async reconcilePendingRows(options: { throwBeforePublish?: boolean } = {}): Promise<void> {
     const rows = this.ctx.storage.sql
       .exec<PendingRow>(
         "SELECT id, kind, entry, body, credential, tracker, raw_digest, complete_phase FROM pending ORDER BY CASE WHEN kind = 'ballot.close' THEN 1 ELSE 0 END, id"
@@ -1086,7 +1123,12 @@ export class ElectionRoom extends DurableObject<Env> {
       .toArray();
     for (const row of rows) {
       if (this.closingInProgress && row.kind === "ballot.close") continue;
-      await this.publishPending(this.origin(), row, false);
+      await this.publishPending(
+        this.origin(),
+        row,
+        false,
+        options.throwBeforePublish === true
+      );
     }
   }
 
@@ -1099,13 +1141,25 @@ export class ElectionRoom extends DurableObject<Env> {
       .toArray()[0];
   }
 
+  private hasPendingKind(kind: string): boolean {
+    return (
+      (this.ctx.storage.sql
+        .exec<CountRow>("SELECT COUNT(*) AS count FROM pending WHERE kind = ?", kind)
+        .toArray()[0]?.count ?? 0) > 0
+    );
+  }
+
   private async publishPending(
     origin: string,
     pending: PendingRow,
-    throwAfterPublish: boolean
+    throwAfterPublish: boolean,
+    throwBeforePublish: boolean
   ): Promise<EntryResponse> {
     const entry = asBytes(pending.entry);
     try {
+      if (throwBeforePublish && this.env.ENVIRONMENT === "test") {
+        throw new Error("Injected pre-publish failure");
+      }
       const [receipt] = await this.env.PROOF.append(origin, [entry]);
       if (receipt === undefined) throw new Error("Proof Core returned no receipt");
       if (throwAfterPublish && this.env.ENVIRONMENT === "test") {

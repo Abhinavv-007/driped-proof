@@ -192,6 +192,67 @@ function createElectionVerifier(
   return verifyElectionBundle(bundle, { ...rootOptions(), logKey });
 }
 
+async function finishElectionAndVerify(
+  fixture: Awaited<ReturnType<typeof makeFixture>>,
+  tokens: Tokens,
+  firstCommitAlreadyPublished = false
+): Promise<void> {
+  const id = fixture.manifest.id;
+  const commits = firstCommitAlreadyPublished ? fixture.commits.slice(1) : fixture.commits;
+  for (const commit of commits) {
+    const trusteeToken = tokens.trusteeTokens[commit.index - 1];
+    if (trusteeToken === undefined) throw new Error("Missing trustee token");
+    const response = await post(`/v1/elections/${id}/trustee-commit`, commit, trusteeToken);
+    expect(response.response.status).toBe(200);
+  }
+  for (const shares of fixture.shares) {
+    const trusteeToken = tokens.trusteeTokens[shares.index - 1];
+    if (trusteeToken === undefined) throw new Error("Missing trustee token");
+    const response = await post(`/v1/elections/${id}/trustee-shares`, shares, trusteeToken);
+    expect(response.response.status).toBe(200);
+  }
+  const keys = fixture.credentials.map((credential) => encodeHex(credential.publicKey));
+  const chunks = Math.ceil(keys.length / 20);
+  for (let chunk = 0; chunk < chunks; chunk += 1) {
+    const response = await post(
+      `/v1/elections/${id}/credentials`,
+      { chunk, of: chunks, keys: keys.slice(chunk * 20, (chunk + 1) * 20) },
+      tokens.credentialToken
+    );
+    expect(response.response.status).toBe(200);
+  }
+  await openElection(fixture, tokens);
+  for (const ballot of fixture.ballots) {
+    const response = await post(`/v1/elections/${id}/cast`, ballot);
+    expect(response.response.status).toBe(200);
+  }
+  const closed = await closeElection(fixture, tokens);
+  expect(closed.response.status).toBe(200);
+  for (let trusteeIndex = 1; trusteeIndex <= fixture.manifest.trustees.k; trusteeIndex += 1) {
+    const partial = fixture.partialBodies.get(trusteeIndex);
+    const trusteeToken = tokens.trusteeTokens[trusteeIndex - 1];
+    if (partial === undefined || trusteeToken === undefined) {
+      throw new Error("Missing trustee partial or token");
+    }
+    const response = await post(
+      `/v1/elections/${id}/partial-decrypt`,
+      partial,
+      trusteeToken
+    );
+    expect(response.response.status).toBe(200);
+  }
+  const summary = await request<{ verifierKey: string }>(`/v1/elections/${id}`);
+  expect(summary.response.status).toBe(200);
+  const exported = await request(`/v1/elections/${id}/export`);
+  expect(exported.response.status).toBe(200);
+  const verified = createElectionVerifier(
+    exported.body as Parameters<typeof verifyElectionBundle>[0],
+    summary.body.verifierKey
+  );
+  expect(verified).toEqual({ ok: true, errors: [], totals: fixture.totals });
+  await verifyBundleInPython(exported.body, summary.body.verifierKey, fixture.totals);
+}
+
 function expectError(result: ApiResponse, status: number, error: string): void {
   expect(result.response.status).toBe(status);
   expect(result.body).toEqual({ error });
@@ -589,6 +650,48 @@ describe("ballot-api HTTP Worker", () => {
     );
     expect(verified).toEqual({ ok: true, errors: [], totals: fixture.totals });
     await verifyBundleInPython(exported.body, summary.body.verifierKey, fixture.totals);
+  });
+
+  it("returns the creation tokens while the manifest append is pending", async () => {
+    for (const [index, fault] of ["publish-then-throw", "before-publish"].entries()) {
+      const manifest = { ...fixtureManifest(1), id: `creation-recovery-${index}` };
+      const fixture = await makeFixture(1, manifest);
+      const created = await request<Tokens & { logPending?: boolean }>("/v1/elections", {
+        method: "POST",
+        body: { manifest, "cf-turnstile-response": "pass" },
+        headers: { "x-test-proof-fault": fault }
+      });
+      expect(created.response.status).toBe(202);
+      expect(created.body.logPending).toBe(true);
+
+      const pending = await request<{ logPending: boolean; checkpoint: string | null }>(
+        `/v1/elections/${manifest.id}`,
+        { headers: { "x-test-proof-fault": "before-publish" } }
+      );
+      expect(pending.response.status).toBe(200);
+      expect(pending.body).toMatchObject({ logPending: true, checkpoint: null });
+
+      const duplicate = await request("/v1/elections", {
+        method: "POST",
+        body: { manifest, "cf-turnstile-response": "pass" }
+      });
+      expectError(duplicate, 409, "id_taken");
+      const reconciled = await request<{ logPending: boolean }>(`/v1/elections/${manifest.id}`);
+      expect(reconciled.response.status).toBe(200);
+      expect(reconciled.body.logPending).toBe(false);
+
+      const firstCommit = fixture.commits[0];
+      if (firstCommit === undefined) throw new Error("Missing first trustee commit");
+      const trusteeToken = created.body.trusteeTokens[firstCommit.index - 1];
+      if (trusteeToken === undefined) throw new Error("Missing trustee token");
+      const committed = await post(
+        `/v1/elections/${manifest.id}/trustee-commit`,
+        firstCommit,
+        trusteeToken
+      );
+      expect(committed.response.status).toBe(200);
+      await finishElectionAndVerify(fixture, created.body, true);
+    }
   });
 
   it("rejects a degenerate joint key before appending the final trustee commitment", async () => {
