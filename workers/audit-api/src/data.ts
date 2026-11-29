@@ -1319,6 +1319,11 @@ export async function destroySubjectDek(
       .bind(tenantId, logId, subjectHash, generation),
     db
       .prepare(
+        "UPDATE audit_events SET actor = NULL, action = NULL, resource = NULL WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND dek_generation < ?"
+      )
+      .bind(tenantId, logId, subjectHash, generation),
+    db
+      .prepare(
         "UPDATE subject_erasures SET state = 'destroyed', destroyed_generation = MAX(destroyed_generation, ?) WHERE tenant_id = ? AND log_id = ? AND subject_hash = ? AND scheduled_at <= ?"
       )
       .bind(generation, tenantId, logId, subjectHash, now),

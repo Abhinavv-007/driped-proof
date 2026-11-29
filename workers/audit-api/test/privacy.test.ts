@@ -12,6 +12,7 @@ import {
   getLog,
   getWrappedDek,
   insertEvent,
+  searchEvents,
   scheduleErasure,
   updateEventStatus
 } from "../src/data.js";
@@ -85,11 +86,24 @@ describe("Audit retention and erasure", () => {
     const event = await getEvent(tenantId, logId, eventId, env.DB);
     expect((await getErasure(tenantId, logId, digest, env.DB))?.state).toBe("destroyed");
     expect(await env.EVENTS.get(payloadKey(tenantId, logId, eventId))).not.toBeNull();
-    expect(event?.commitment).toMatch(/^[0-9a-f]{64}$/u);
-    expect(event?.logIndex).toBe(7);
+    expect(event).toMatchObject({
+      commitment: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      eventTs: now - 401 * day,
+      logIndex: 7,
+      actor: null,
+      action: null,
+      resource: null
+    });
     expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).toBeNull();
     expect(event).not.toBeNull();
     expect(await decryptEventPayload(secrets, event!, new Map(), now)).toEqual({ erased: true });
+    for (const filter of [
+      { actor: "application" },
+      { action: "record.read" },
+      { resource: "/records/1" }
+    ]) {
+      expect(await searchEvents(tenantId, logId, { ...filter, limit: 10 }, env.DB)).toEqual([]);
+    }
   });
 
   it("returns corrupt hosted payloads as unavailable search results", async () => {
