@@ -29,10 +29,10 @@ export interface RightsState {
 
 export type RightsEvent =
   | { type: "sent" | "form_submitted"; at: number; replyDays?: number }
-  | { type: "reply"; at: number }
+  | { type: "reply"; at: number; receivedAt?: number }
   | { type: "no_reply"; at: number }
   | { type: "grievance_sent"; at: number; penaltyAcknowledged?: boolean }
-  | { type: "grievance_answered"; at: number; unsatisfactory?: boolean }
+  | { type: "grievance_answered"; at: number; unsatisfactory?: boolean; receivedAt?: number }
   | { type: "grievance_overdue"; at: number }
   | { type: "board_ready"; at: number; penaltyAcknowledged?: boolean }
   | { type: "closed"; at: number };
@@ -64,6 +64,34 @@ function assertTimestamp(state: RightsState, at: number): void {
   }
 }
 
+function grievanceDeadline(grievanceSentAt: number): number {
+  return grievanceSentAt + 90 * 86400;
+}
+
+function assertReceivedAt(
+  receivedAt: number | undefined,
+  at: number,
+  startAt: number | undefined
+): void {
+  if (
+    receivedAt !== undefined &&
+    (!Number.isSafeInteger(receivedAt) ||
+      startAt === undefined ||
+      receivedAt < startAt ||
+      receivedAt > at)
+  ) {
+    throw new RightsError("Received time is invalid for this event", "EVENT_INVALID");
+  }
+}
+
+function withLateness(state: RightsState, late: boolean | undefined): RightsState {
+  if (late === undefined) return state;
+  const result = { ...state };
+  if (late) result.late = true;
+  else delete result.late;
+  return result;
+}
+
 export function applyEvent(state: RightsState, event: RightsEvent): RightsState {
   assertTimestamp(state, event.at);
   if (state.status === "closed") throw new RightsError("Request is closed", "REQUEST_CLOSED");
@@ -91,12 +119,26 @@ export function applyEvent(state: RightsState, event: RightsEvent): RightsState 
   if (event.type === "reply") {
     if (state.status !== "sent" && state.status !== "no_reply")
       throw new RightsError("Only sent requests can be answered", "EVENT_INVALID");
-    return {
+    assertReceivedAt(event.receivedAt, event.at, state.sentAt);
+    if (event.receivedAt !== undefined && state.replyBy === undefined) {
+      throw new RightsError("Reply deadline is unavailable", "EVENT_INVALID");
+    }
+    const nextState: RightsState = {
       ...state,
       status: "replied",
       lastEventAt: event.at,
-      ...(state.status === "no_reply" ? { late: true as const } : {})
+      ...(state.status === "no_reply" && event.receivedAt === undefined
+        ? { late: true as const }
+        : {})
     };
+    return withLateness(
+      nextState,
+      event.receivedAt === undefined
+        ? state.status === "no_reply"
+          ? true
+          : undefined
+        : event.receivedAt > (state.replyBy as number)
+    );
   }
   if (event.type === "no_reply") {
     if (state.status !== "sent" || state.replyBy === undefined || event.at < state.replyBy) {
@@ -127,19 +169,33 @@ export function applyEvent(state: RightsState, event: RightsEvent): RightsState 
   if (event.type === "grievance_answered") {
     if (state.status !== "grievance_sent" && state.status !== "grievance_overdue")
       throw new RightsError("No grievance is pending", "EVENT_INVALID");
-    return {
+    assertReceivedAt(event.receivedAt, event.at, state.grievanceSentAt);
+    if (event.receivedAt !== undefined && state.grievanceSentAt === undefined) {
+      throw new RightsError("Grievance deadline is unavailable", "EVENT_INVALID");
+    }
+    const nextState: RightsState = {
       ...state,
       status: "grievance_answered",
       lastEventAt: event.at,
       unsatisfactory: event.unsatisfactory === true,
-      ...(state.status === "grievance_overdue" ? { late: true as const } : {})
+      ...(state.status === "grievance_overdue" && event.receivedAt === undefined
+        ? { late: true as const }
+        : {})
     };
+    return withLateness(
+      nextState,
+      event.receivedAt === undefined
+        ? state.status === "grievance_overdue"
+          ? true
+          : undefined
+        : event.receivedAt > grievanceDeadline(state.grievanceSentAt as number)
+    );
   }
   if (event.type === "grievance_overdue") {
     if (
       state.status !== "grievance_sent" ||
       state.grievanceSentAt === undefined ||
-      event.at < state.grievanceSentAt + 90 * 86400
+      event.at < grievanceDeadline(state.grievanceSentAt)
     ) {
       throw new RightsError("The grievance deadline has not passed", "DEADLINE_NOT_REACHED");
     }

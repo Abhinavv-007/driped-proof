@@ -8,10 +8,30 @@ import {
   isRecord,
   objectString,
   readJson,
-  safeEqual
+  safeEqual,
+  securityTxtResponse
 } from "../src/index.js";
 
 describe("shared Worker HTTP helpers", () => {
+  it("serves a request-origin security.txt as plain text", async () => {
+    const response = securityTxtResponse(new Request("https://api.example.test/path"));
+    expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("strict-transport-security")).toBe(
+      "max-age=63072000; includeSubDomains"
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    const body = await response.text();
+    expect(body).toContain("Contact: mailto:security@driped.in");
+    expect(body).toContain("Expires: 2027-11-28T00:00:00.000Z");
+    expect(body).toContain(
+      "Policy: https://github.com/Abhinavv-007/driped-proof/blob/main/SECURITY.md"
+    );
+    expect(body).toContain("Preferred-Languages: en");
+    expect(body).toContain("Canonical: https://api.example.test/.well-known/security.txt");
+  });
+
   it("validates JSON objects and exact key sets", () => {
     expect(isRecord({ value: 1 })).toBe(true);
     expect(isRecord([])).toBe(false);

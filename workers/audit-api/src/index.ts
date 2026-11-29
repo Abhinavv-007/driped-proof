@@ -8,6 +8,7 @@ import {
   isRecord,
   objectString,
   readJson,
+  securityTxtResponse,
   verifyFirebaseToken
 } from "@driped/worker-kit";
 import { Hono } from "hono";
@@ -77,6 +78,7 @@ import type { AlertRow, ApiKeyRow, Env, LogMode, LogRow, MemberRole } from "./ty
 import { parseEventBody, parseLimit, parseTimestamp, type HostedEvent } from "./validation.js";
 
 const app = new Hono<{ Bindings: Env }>();
+app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
 const validScopes = new Set(["append", "read", "export", "admin"]);
 type AuditContext = Context<{ Bindings: Env }>;
 

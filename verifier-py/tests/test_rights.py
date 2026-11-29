@@ -56,6 +56,26 @@ def test_valid_board_pack_vector() -> None:
         }
     ]
 
+def test_received_at_state_vectors() -> None:
+    for vector in VECTOR["stateVectors"]:
+        received_at = vector["receivedAt"]
+        no_reply_at = vector.get("noReplyAt")
+        if no_reply_at is not None:
+            assert no_reply_at >= vector["sentAt"]
+            assert vector["at"] > no_reply_at
+        if (
+            type(received_at) is not int
+            or received_at < vector["sentAt"]
+            or received_at > vector["at"]
+        ):
+            result = {"error": "EVENT_INVALID"}
+        else:
+            result = {
+                "status": "replied",
+                "late": True if received_at > vector["replyBy"] else None,
+            }
+        assert result == vector["expected"]
+
 
 def test_rejects_tampered_files_and_message_salt() -> None:
     pack = base64.b64decode(VECTOR["packBase64"], validate=True)
