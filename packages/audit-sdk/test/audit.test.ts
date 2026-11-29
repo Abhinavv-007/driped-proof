@@ -49,6 +49,50 @@ describe("DripedAudit client", () => {
     await client.close();
   });
 
+  for (const mode of ["hosted", "commit"] as const) {
+    it(`rejects invalid events immediately in ${mode} mode and keeps the buffer usable`, async () => {
+      const sent: Array<Record<string, unknown>> = [];
+      const onCommit = vi.fn();
+      const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          sent.push(
+            ...(JSON.parse(String(init.body)) as { events: Array<Record<string, unknown>> }).events
+          );
+        }
+        return new Response("{}", { status: 202 });
+      });
+      const client = new DripedAudit({
+        apiKey,
+        log: "test-log-1234",
+        mode,
+        fetchImpl,
+        onCommit
+      });
+      const valid = { actor: "svc", action: "read", resource: "r", ts: 1 };
+      const invalidEvents = [{ ts: 1.5 }, { seq: 1.5 }, { seq: true }, { actor: "a".repeat(257) }];
+      for (const invalid of invalidEvents) {
+        expect(() =>
+          client.log({
+            ...valid,
+            ...invalid
+          } as Parameters<DripedAudit["log"]>[0])
+        ).toThrow(TypeError);
+      }
+      const handle = client.log(valid);
+      await client.flush();
+      expect(sent).toHaveLength(1);
+      if (mode === "hosted") {
+        expect(sent[0]).toMatchObject({ ts: 1, id: handle.id });
+        expect(onCommit).not.toHaveBeenCalled();
+      } else {
+        expect(sent[0]).toMatchObject({ t: 1, id: handle.id });
+        expect(sent[0]?.c).toMatch(/^[0-9a-f]{64}$/u);
+        expect(onCommit).toHaveBeenCalledOnce();
+      }
+      await client.close();
+    });
+  }
+
   it("sends commit-only metadata and calls onCommit with the salt", async () => {
     const onCommit = vi.fn();
     const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -163,7 +207,7 @@ describe("DripedAudit client", () => {
     expect(batches).toEqual([100, 100, 1]);
   });
 
-  it("isolates an oversized event and continues sending later events", async () => {
+  it("rejects oversized metadata and continues sending later events", async () => {
     const sent: Array<Record<string, unknown>> = [];
     const onError = vi.fn();
     const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -181,20 +225,21 @@ describe("DripedAudit client", () => {
       fetchImpl,
       onError
     });
-    const tooLarge = client.log({
-      actor: "svc",
-      action: "read",
-      resource: "r",
-      ts: 1,
-      meta: { body: "x".repeat(910 * 1024) }
-    });
+    expect(() =>
+      client.log({
+        actor: "svc",
+        action: "read",
+        resource: "r",
+        ts: 1,
+        meta: { body: "x".repeat(8192) }
+      })
+    ).toThrow(TypeError);
     const accepted = client.log({ actor: "svc", action: "read", resource: "r", ts: 2 });
     await client.flush();
-    await expect(tooLarge.final()).rejects.toThrow("maximum request body size");
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ ts: 2 });
     expect(accepted.id).toBeDefined();
-    expect(onError).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
     await client.close();
   });
 

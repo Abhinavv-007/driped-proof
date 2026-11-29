@@ -97,7 +97,64 @@ def test_flush_never_sends_more_than_100_events_per_request():
     assert sum(len(batch["events"]) for batch in seen) == 201
 
 
-def test_oversized_event_does_not_block_later_events():
+def test_log_rejects_invalid_events_immediately_and_keeps_buffer_usable():
+    for mode in ("hosted", "commit"):
+        sent: list[dict] = []
+
+        class Response:
+            status = 202
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def read(self):
+                return b"{}"
+
+        def opener(request, **_kwargs):
+            sent.append(json.loads(request.data))
+            return Response()
+
+        client = AuditClient(
+            api_key=_api_key(),
+            log="test-log-1234",
+            mode=mode,
+            opener=opener,
+        )
+        valid = {"actor": "app", "action": "read", "resource": "/items", "ts": 1}
+        invalid_events = [
+            {"ts": 1.5},
+            {"seq": 1.5},
+            {"seq": True},
+            {"actor": "a" * 257},
+        ]
+        try:
+            for invalid in invalid_events:
+                try:
+                    client.log({**valid, **invalid})
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("expected invalid Audit event to be rejected")
+            handle = client.log(valid)
+            client.flush()
+            assert len(sent) == 1
+            submitted = sent[0]["events"][0]
+            if mode == "hosted":
+                assert submitted["ts"] == 1
+            else:
+                assert submitted["t"] == 1
+                assert len(submitted["c"]) == 64
+                assert all(char in "0123456789abcdef" for char in submitted["c"])
+            assert submitted["id"] == handle.id
+        finally:
+            client.close()
+
+
+def test_oversized_metadata_is_rejected_without_blocking_later_events():
     seen: list[dict] = []
     errors: list[Exception] = []
 
@@ -126,25 +183,24 @@ def test_oversized_event_does_not_block_later_events():
         opener=opener,
         on_error=errors.append,
     )
-    oversized = client.log({
-        "actor": "app",
-        "action": "read",
-        "resource": "/items",
-        "ts": 1,
-        "meta": {"body": "x" * (910 * 1024)},
-    })
+    try:
+        client.log({
+            "actor": "app",
+            "action": "read",
+            "resource": "/items",
+            "ts": 1,
+            "meta": {"body": "x" * 8192},
+        })
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected oversized metadata to be rejected")
     accepted = client.log({"actor": "app", "action": "read", "resource": "/items", "ts": 2})
     client.flush()
-    try:
-        oversized._appended.result(timeout=2)
-    except ValueError as error:
-        assert "maximum request body size" in str(error)
-    else:
-        raise AssertionError("expected the oversized event to fail")
     assert accepted._appended.result(timeout=2) is None
     assert len(seen) == 1
     assert seen[0]["events"][0]["ts"] == 2
-    assert len(errors) == 1
+    assert errors == []
     client.close()
 
 

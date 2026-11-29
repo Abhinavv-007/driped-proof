@@ -3,6 +3,18 @@ import { parseApiKey } from "./key.js";
 
 const MAX_BATCH_SIZE = 100;
 const MAX_BATCH_BYTES = 900 * 1024;
+const EVENT_KEYS = new Set([
+  "id",
+  "actor",
+  "action",
+  "resource",
+  "ts",
+  "subject",
+  "source",
+  "seq",
+  "meta"
+]);
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 export interface AuditEvent {
   actor: string;
@@ -86,6 +98,42 @@ function snapshotEvent(input: AuditEvent): AuditEvent {
   return JSON.parse(new TextDecoder().decode(jcsBytes(JSON.parse(json)))) as AuditEvent;
 }
 
+function validString(value: unknown, maximum: number, required = false): boolean {
+  if (value === undefined && !required) return true;
+  return typeof value === "string" && value.length > 0 && value.length <= maximum;
+}
+
+function validOptionalSequence(value: unknown): boolean {
+  return value === undefined || (Number.isSafeInteger(value) && (value as number) >= 0);
+}
+
+function validateEvent(event: AuditEvent): void {
+  const value = event as unknown as Record<string, unknown>;
+  if (
+    Object.keys(value).some((key) => !EVENT_KEYS.has(key)) ||
+    !validString(value.actor, 256, true) ||
+    !validString(value.action, 128, true) ||
+    !validString(value.resource, 512, true) ||
+    !Number.isSafeInteger(value.ts) ||
+    (value.ts as number) < 0 ||
+    !validString(value.subject, 256) ||
+    !validString(value.source, 64) ||
+    !validOptionalSequence(value.seq) ||
+    (value.id !== undefined && (typeof value.id !== "string" || !UUID_V4.test(value.id)))
+  ) {
+    throw new TypeError("Invalid Audit event");
+  }
+  if (
+    value.meta !== undefined &&
+    (value.meta === null ||
+      typeof value.meta !== "object" ||
+      Array.isArray(value.meta) ||
+      jcsBytes(value.meta).length > 8192)
+  ) {
+    throw new TypeError("Invalid Audit event");
+  }
+}
+
 class PermanentRequestError extends Error {}
 
 function retryDelay(response: Response | undefined, attempt: number, random: () => number): number {
@@ -163,17 +211,24 @@ export class DripedAudit {
   log(input: AuditEvent): AuditHandle {
     if (this.closed) throw new Error("Driped Audit client is closed");
     if (this.pendingCount >= this.maxBuffer) throw new BufferFullError();
-    const id = input.id ?? crypto.randomUUID();
+    if (input === null || typeof input !== "object" || Array.isArray(input)) {
+      throw new TypeError("Invalid Audit event");
+    }
+    const id = input.id === undefined ? crypto.randomUUID() : input.id;
+    const nextSequence = this.sequence + 1;
     const supplied: AuditEvent = {
       ...input,
-      ...(this.source === undefined ? {} : { source: this.source, seq: ++this.sequence }),
+      ...(this.source === undefined ? {} : { source: this.source, seq: nextSequence }),
       id
     };
     const event = snapshotEvent(supplied);
+    validateEvent(event);
     const result = this.mode === "commit" ? commit(event) : undefined;
     if (result !== undefined) {
+      if (!/^[0-9a-f]{64}$/u.test(result.c)) throw new TypeError("Invalid Audit commitment");
       this.onCommit?.({ event, salt: result.salt, c: result.c, id });
     }
+    if (this.source !== undefined) this.sequence = nextSequence;
     let resolve!: () => void;
     let reject!: (error: Error) => void;
     const appended = new Promise<void>((yes, no) => {

@@ -7,6 +7,7 @@ import email.utils
 import hashlib
 import json
 import random
+import re
 import secrets
 import threading
 import time
@@ -22,6 +23,12 @@ from driped_verify.ballot import jcs
 
 MAX_BATCH_SIZE = 100
 MAX_BATCH_BYTES = 900 * 1024
+MAX_SAFE_INTEGER = 2**53 - 1
+EVENT_KEYS = {"id", "actor", "action", "resource", "ts", "subject", "source", "seq", "meta"}
+UUID_V4 = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
 
 
 class BufferFullError(RuntimeError):
@@ -33,8 +40,6 @@ class _PermanentRequestError(RuntimeError):
 
 
 def _api_key_valid(value: str) -> bool:
-    import re
-
     match = re.fullmatch(r"drp_(live|test)_([0-9abcdefghjkmnpqrstvwxyz]{26})_([0-9abcdefghjkmnpqrstvwxyz]{6})", value)
     if not match:
         return False
@@ -50,6 +55,54 @@ def _api_key_valid(value: str) -> bool:
             bits -= 5
             result += alphabet[(accumulator >> bits) & 31]
     return result == match.group(3)
+
+
+def _valid_string(value: Any, maximum: int) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and len(value.encode("utf-16-le")) // 2 <= maximum
+    )
+
+
+def _validate_event(event: Any) -> None:
+    if not isinstance(event, dict) or set(event) - EVENT_KEYS:
+        raise ValueError("Invalid Audit event")
+    if (
+        not _valid_string(event.get("actor"), 256)
+        or not _valid_string(event.get("action"), 128)
+        or not _valid_string(event.get("resource"), 512)
+    ):
+        raise ValueError("Invalid Audit event")
+    timestamp = event.get("ts")
+    if (
+        isinstance(timestamp, bool)
+        or not isinstance(timestamp, int)
+        or not 0 <= timestamp <= MAX_SAFE_INTEGER
+    ):
+        raise ValueError("Invalid Audit event")
+    for key, maximum in (("subject", 256), ("source", 64)):
+        if key in event and not _valid_string(event[key], maximum):
+            raise ValueError("Invalid Audit event")
+    if "seq" in event:
+        sequence = event["seq"]
+        if (
+            isinstance(sequence, bool)
+            or not isinstance(sequence, int)
+            or not 0 <= sequence <= MAX_SAFE_INTEGER
+        ):
+            raise ValueError("Invalid Audit event")
+    if "id" in event and (
+        not isinstance(event["id"], str) or UUID_V4.fullmatch(event["id"]) is None
+    ):
+        raise ValueError("Invalid Audit event")
+    if "meta" in event:
+        metadata = event["meta"]
+        if (
+            not isinstance(metadata, dict)
+            or len(jcs(metadata, allow_floats=True)) > 8192
+        ):
+            raise ValueError("Invalid Audit event")
 
 
 @dataclass
@@ -132,18 +185,28 @@ class AuditClient:
                 raise RuntimeError("Driped Audit client is closed")
             if self._pending_count >= self._max:
                 raise BufferFullError("Driped Audit buffer is full")
-            event_id = event.get("id", str(uuid.uuid4()))
+            if not isinstance(event, dict):
+                raise ValueError("Invalid Audit event")
+            event_id = event["id"] if "id" in event else str(uuid.uuid4())
             normalized = dict(event)
             normalized["id"] = event_id
+            next_sequence = self._sequence + 1 if self._source is not None else None
             if self._source is not None:
-                self._sequence += 1
                 normalized["source"] = self._source
-                normalized["seq"] = self._sequence
-            normalized = json.loads(jcs(copy.deepcopy(normalized), allow_floats=True))
+                normalized["seq"] = next_sequence
+            try:
+                normalized = json.loads(jcs(copy.deepcopy(normalized), allow_floats=True))
+                _validate_event(normalized)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError("Invalid Audit event") from error
             commitment = None
             if self._mode == "commit":
                 salt = secrets.token_bytes(32)
-                commitment = hashlib.sha256(salt + jcs(normalized, allow_floats=True)).hexdigest()
+                commitment = hashlib.sha256(
+                    salt + jcs(normalized, allow_floats=True)
+                ).hexdigest()
+                if re.fullmatch(r"[0-9a-f]{64}", commitment) is None:
+                    raise ValueError("Invalid Audit commitment")
                 if self._on_commit is not None:
                     self._on_commit({
                         "event": normalized,
@@ -151,6 +214,8 @@ class AuditClient:
                         "c": commitment,
                         "id": event_id,
                     })
+            if next_sequence is not None:
+                self._sequence = next_sequence
             future: concurrent.futures.Future[None] = concurrent.futures.Future()
             handle = AuditHandle(event_id, self, normalized, commitment, future)
             if not self._buffer:
