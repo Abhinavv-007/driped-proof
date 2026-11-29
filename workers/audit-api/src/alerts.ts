@@ -1,11 +1,28 @@
 import { encodeHex } from "@driped/proof";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { claimAlertWindow, countEventsForAlert, listAlerts } from "./data.js";
+import { alertEventTimestamps, claimAlertWindow, listAlerts } from "./data.js";
 import { decryptAlertSecret } from "./crypto.js";
 import type { AlertRow, AuditEventRow, Env } from "./types.js";
 
 const encoder = new TextEncoder();
+
+function countWindowContainingEvent(
+  timestamps: readonly number[],
+  eventTs: number,
+  windowMs: number
+): number {
+  const sorted = [...timestamps].sort((left, right) => left - right);
+  let start = 0;
+  let maximum = 0;
+  for (let end = 0; end < sorted.length; end += 1) {
+    while (sorted[end]! - sorted[start]! > windowMs) start += 1;
+    if (sorted[start]! <= eventTs && eventTs <= sorted[end]!) {
+      maximum = Math.max(maximum, end - start + 1);
+    }
+  }
+  return maximum;
+}
 
 export async function evaluateAlerts(
   env: Env,
@@ -18,15 +35,18 @@ export async function evaluateAlerts(
   for (const alert of alerts) {
     if (alert.action !== event.action) continue;
     const actor = alert.perActor ? (event.actor ?? undefined) : undefined;
-    const count = await countEventsForAlert(
+    const windowMs = alert.windowSeconds * 1000;
+    const timestamps = await alertEventTimestamps(
       event.tenantId,
       event.logId,
       alert.action,
-      event.eventTs - alert.windowSeconds * 1000,
       event.eventTs,
+      windowMs,
       actor,
+      alert.threshold,
       env.DB
     );
+    const count = countWindowContainingEvent(timestamps, event.eventTs, windowMs);
     if (count < alert.threshold) continue;
     const nowSeconds = Math.floor(now / 1000);
     const windowStart = Math.floor(nowSeconds / alert.windowSeconds) * alert.windowSeconds;

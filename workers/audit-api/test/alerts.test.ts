@@ -171,4 +171,90 @@ describe("Audit webhook alerts", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("fires for late-event windows, rejects windows wider than W, and deduplicates replay", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-alert-late-window";
+    const testEnv = Object.assign(Object.create(env), {
+      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(7)),
+      WEBHOOK_SIGNING_SALT: "test-webhook-salt"
+    }) as Env;
+    await createTenant(
+      tenantId,
+      "late-alert",
+      "Late alert",
+      "owner",
+      "late-alert-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Late alert", "hosted", 400, now, env.DB);
+
+    for (const [action, threshold] of [
+      ["record.read", 2],
+      ["record.spread", 3]
+    ] as const) {
+      const alertId = crypto.randomUUID();
+      await createAlert(
+        {
+          alertId,
+          tenantId,
+          logId,
+          action,
+          perActor: false,
+          threshold,
+          windowSeconds: 10,
+          webhookUrl: "https://hooks.example.com/audit",
+          encryptedSecret: await encryptAlertSecret(
+            testEnv,
+            tenantId,
+            alertId,
+            new Uint8Array(32).fill(13)
+          ),
+          lastFiredWindow: null,
+          createdAt: now
+        },
+        env.DB
+      );
+    }
+    const event = (eventTs: number, action: string, logIndex: number): AuditEventRow => ({
+      tenantId,
+      logId,
+      eventId: crypto.randomUUID(),
+      mode: "hosted",
+      commitment: logIndex.toString(16).padStart(64, "0"),
+      eventTs,
+      actor: "service",
+      action,
+      resource: `/records/${logIndex}`,
+      source: "test",
+      seq: logIndex,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex,
+      createdAt: now,
+      expiresAt: now + 400 * 86_400_000
+    });
+    const laterRead = event(now + 8_000, "record.read", 4);
+    const lateRead = event(now, "record.read", 3);
+    const earlySpread = event(now - 8_000, "record.spread", 1);
+    const centerSpread = event(now, "record.spread", 2);
+    const laterSpread = event(now + 8_000, "record.spread", 5);
+    await insertEvent(laterRead, env.DB);
+    await insertEvent(laterSpread, env.DB);
+    await insertEvent(earlySpread, env.DB);
+    await insertEvent(lateRead, env.DB);
+    await insertEvent(centerSpread, env.DB);
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await evaluateAlerts(testEnv, lateRead, now);
+    await evaluateAlerts(testEnv, centerSpread, now);
+    await evaluateAlerts(testEnv, lateRead, now);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

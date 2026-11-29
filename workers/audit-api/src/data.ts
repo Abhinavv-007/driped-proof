@@ -885,30 +885,52 @@ export async function clearHeartbeatGap(
     .run();
 }
 
-export async function countEventsForAlert(
+export async function alertEventTimestamps(
   tenantId: string,
   logId: string,
   action: string,
-  from: number,
-  to: number,
+  eventTs: number,
+  windowMs: number,
   actor: string | undefined,
+  threshold: number,
   db: D1Database
-): Promise<number> {
-  const row =
-    actor === undefined
-      ? await db
-          .prepare(
-            "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = ? AND event_ts >= ? AND event_ts <= ? AND status = 'integrated'"
-          )
-          .bind(tenantId, logId, action, from, to)
-          .first<{ count: number }>()
-      : await db
-          .prepare(
-            "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = ? AND actor = ? AND event_ts >= ? AND event_ts <= ? AND status = 'integrated'"
-          )
-          .bind(tenantId, logId, action, actor, from, to)
-          .first<{ count: number }>();
-  return row?.count ?? 0;
+): Promise<number[]> {
+  const actorFilter = actor === undefined ? "" : " AND actor = ?";
+  const actorValue = actor === undefined ? [] : [actor];
+  const limit = Math.max(1, threshold);
+  const rows = await db
+    .prepare(
+      `WITH previous AS (
+         SELECT event_ts FROM audit_events
+         WHERE tenant_id = ? AND log_id = ? AND action = ?${actorFilter}
+           AND event_ts >= ? AND event_ts <= ? AND status = 'integrated'
+         ORDER BY event_ts DESC LIMIT ?
+       ), later AS (
+         SELECT event_ts FROM audit_events
+         WHERE tenant_id = ? AND log_id = ? AND action = ?${actorFilter}
+           AND event_ts > ? AND event_ts <= ? AND status = 'integrated'
+         ORDER BY event_ts ASC LIMIT ?
+       )
+       SELECT event_ts FROM previous UNION ALL SELECT event_ts FROM later`
+    )
+    .bind(
+      tenantId,
+      logId,
+      action,
+      ...actorValue,
+      eventTs - windowMs,
+      eventTs,
+      limit,
+      tenantId,
+      logId,
+      action,
+      ...actorValue,
+      eventTs,
+      eventTs + windowMs,
+      limit
+    )
+    .all<{ event_ts: number }>();
+  return (rows.results ?? []).map((row) => row.event_ts);
 }
 
 export async function listAlerts(
