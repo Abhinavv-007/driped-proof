@@ -23,6 +23,7 @@ export interface RightsState {
   hasSentReceipt?: boolean;
   grievanceSentAt?: number;
   unsatisfactory?: boolean;
+  late?: true;
   closedAt?: number;
 }
 
@@ -88,9 +89,14 @@ export function applyEvent(state: RightsState, event: RightsEvent): RightsState 
     };
   }
   if (event.type === "reply") {
-    if (state.status !== "sent")
+    if (state.status !== "sent" && state.status !== "no_reply")
       throw new RightsError("Only sent requests can be answered", "EVENT_INVALID");
-    return { ...state, status: "replied", lastEventAt: event.at };
+    return {
+      ...state,
+      status: "replied",
+      lastEventAt: event.at,
+      ...(state.status === "no_reply" ? { late: true as const } : {})
+    };
   }
   if (event.type === "no_reply") {
     if (state.status !== "sent" || state.replyBy === undefined || event.at < state.replyBy) {
@@ -119,13 +125,14 @@ export function applyEvent(state: RightsState, event: RightsEvent): RightsState 
     };
   }
   if (event.type === "grievance_answered") {
-    if (state.status !== "grievance_sent")
+    if (state.status !== "grievance_sent" && state.status !== "grievance_overdue")
       throw new RightsError("No grievance is pending", "EVENT_INVALID");
     return {
       ...state,
       status: "grievance_answered",
       lastEventAt: event.at,
-      unsatisfactory: event.unsatisfactory === true
+      unsatisfactory: event.unsatisfactory === true,
+      ...(state.status === "grievance_overdue" ? { late: true as const } : {})
     };
   }
   if (event.type === "grievance_overdue") {

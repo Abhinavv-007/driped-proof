@@ -119,6 +119,40 @@ describe("request state", () => {
     expect(() => applyEvent(draft, { type: "closed", at: draft.lastEventAt })).toThrow(RightsError);
   });
 
+  it("records late replies and permits overdue grievances to be answered", () => {
+    const sent = applyEvent(initialRightsState(100, "access"), {
+      type: "sent",
+      at: 100,
+      replyDays: 7
+    });
+    const noReply = applyEvent(sent, { type: "no_reply", at: sent.replyBy! });
+    const lateReply = applyEvent(noReply, { type: "reply", at: noReply.lastEventAt + 1 });
+    expect(lateReply).toMatchObject({ status: "replied", late: true });
+    const grievance = applyEvent(lateReply, {
+      type: "grievance_sent",
+      at: lateReply.lastEventAt + 1,
+      penaltyAcknowledged: true
+    });
+    const overdue = applyEvent(grievance, {
+      type: "grievance_overdue",
+      at: grievance.grievanceSentAt! + 90 * 86400
+    });
+    expect(
+      applyEvent(overdue, {
+        type: "grievance_answered",
+        at: overdue.lastEventAt + 1,
+        unsatisfactory: false
+      })
+    ).toMatchObject({ status: "grievance_answered", late: true });
+    expect(
+      applyEvent(overdue, {
+        type: "board_ready",
+        at: overdue.lastEventAt + 1,
+        penaltyAcknowledged: true
+      }).status
+    ).toBe("board_ready");
+  });
+
   it("prevents duplicate open requests for a company and type", () => {
     expect(canOpen([{ companyId: "c1", type: "access", status: "sent" }], "c1", "access")).toBe(
       false
