@@ -23,6 +23,7 @@ export async function evaluateAlerts(
       event.logId,
       alert.action,
       event.eventTs - alert.windowSeconds * 1000,
+      event.eventTs,
       actor,
       env.DB
     );

@@ -886,6 +886,7 @@ export async function countEventsForAlert(
   logId: string,
   action: string,
   from: number,
+  to: number,
   actor: string | undefined,
   db: D1Database
 ): Promise<number> {
@@ -893,15 +894,15 @@ export async function countEventsForAlert(
     actor === undefined
       ? await db
           .prepare(
-            "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = ? AND event_ts >= ? AND status = 'integrated'"
+            "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = ? AND event_ts >= ? AND event_ts <= ? AND status = 'integrated'"
           )
-          .bind(tenantId, logId, action, from)
+          .bind(tenantId, logId, action, from, to)
           .first<{ count: number }>()
       : await db
           .prepare(
-            "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = ? AND actor = ? AND event_ts >= ? AND status = 'integrated'"
+            "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = ? AND actor = ? AND event_ts >= ? AND event_ts <= ? AND status = 'integrated'"
           )
-          .bind(tenantId, logId, action, actor, from)
+          .bind(tenantId, logId, action, actor, from, to)
           .first<{ count: number }>();
   return row?.count ?? 0;
 }

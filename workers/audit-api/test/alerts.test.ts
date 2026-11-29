@@ -97,4 +97,78 @@ describe("Audit webhook alerts", () => {
     expect(supplied).toBe(`v1=${expected}`);
     expect(request?.redirect).toBe("manual");
   });
+
+  it("does not count an earlier-arriving event after a late event's window end", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-alert-out-of-order";
+    const alertId = crypto.randomUUID();
+    const secret = new Uint8Array(32).fill(13);
+    const testEnv = Object.assign(Object.create(env), {
+      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(7)),
+      WEBHOOK_SIGNING_SALT: "test-webhook-salt"
+    }) as Env;
+    await createTenant(
+      tenantId,
+      "alert-out-of-order-tenant",
+      "Out of order alerts",
+      "owner",
+      "alert-out-of-order-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Out of order alerts", "hosted", 400, now, env.DB);
+    const alert: AlertRow = {
+      alertId,
+      tenantId,
+      logId,
+      action: "record.read",
+      perActor: false,
+      threshold: 2,
+      windowSeconds: 10,
+      webhookUrl: "https://hooks.example.com/audit",
+      encryptedSecret: await encryptAlertSecret(testEnv, tenantId, alertId, secret),
+      lastFiredWindow: null,
+      createdAt: now
+    };
+    await createAlert(alert, env.DB);
+    const futureEvent: AuditEventRow = {
+      tenantId,
+      logId,
+      eventId: crypto.randomUUID(),
+      mode: "hosted",
+      commitment: "b".repeat(64),
+      eventTs: now + 11_000,
+      actor: "service",
+      action: "record.read",
+      resource: "/records/future",
+      source: "test",
+      seq: 2,
+      subjectHash: null,
+      dekGeneration: 0,
+      status: "integrated",
+      logIndex: 2,
+      createdAt: now + 11_000,
+      expiresAt: now + 400 * 86_400_000
+    };
+    const lateEvent: AuditEventRow = {
+      ...futureEvent,
+      eventId: crypto.randomUUID(),
+      commitment: "c".repeat(64),
+      eventTs: now,
+      resource: "/records/late",
+      seq: 1,
+      logIndex: 1,
+      createdAt: now
+    };
+    await insertEvent(futureEvent, env.DB);
+    await insertEvent(lateEvent, env.DB);
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await evaluateAlerts(testEnv, lateEvent, now);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
