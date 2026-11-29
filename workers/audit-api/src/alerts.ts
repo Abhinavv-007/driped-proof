@@ -5,12 +5,14 @@ import {
   alertEventTimestamps,
   claimAlertWindow,
   countAlertEventsInWindow,
+  getEventsByIds,
   listAlerts
 } from "./data.js";
 import { decryptAlertSecret } from "./crypto.js";
-import type { AlertRow, AuditEventRow, Env } from "./types.js";
+import type { AlertsMessage, AlertRow, AuditEventRow, Env } from "./types.js";
 
 const encoder = new TextEncoder();
+const ALERT_JOB_QUERY_BUDGET = 128;
 
 function windowContainingEvent(
   timestamps: readonly number[],
@@ -32,6 +34,73 @@ function windowContainingEvent(
   return maximum;
 }
 
+async function evaluateAlert(
+  env: Env,
+  event: AuditEventRow,
+  now: number,
+  alert: AlertRow
+): Promise<number> {
+  if (event.action === null || alert.action !== event.action) return 0;
+  const actor = alert.perActor ? (event.actor ?? undefined) : undefined;
+  const windowMs = alert.windowSeconds * 1000;
+  const timestamps = await alertEventTimestamps(
+    event.tenantId,
+    event.logId,
+    alert.action,
+    event.eventTs,
+    windowMs,
+    actor,
+    alert.threshold,
+    env.DB
+  );
+  const window = windowContainingEvent(timestamps, event.eventTs, windowMs);
+  if (window === null || window.count < alert.threshold) return 1;
+  const count = await countAlertEventsInWindow(
+    event.tenantId,
+    event.logId,
+    alert.action,
+    window.from,
+    window.to,
+    actor,
+    env.DB
+  );
+  if (count < alert.threshold) return 2;
+  const nowSeconds = Math.floor(now / 1000);
+  const windowStart = Math.floor(nowSeconds / alert.windowSeconds) * alert.windowSeconds;
+  if (!(await claimAlertWindow(alert.alertId, windowStart, nowSeconds, env.DB))) return 3;
+  const secret = await decryptAlertSecret(
+    env,
+    event.tenantId,
+    alert.alertId,
+    alert.encryptedSecret
+  );
+  const body = JSON.stringify({
+    alertId: alert.alertId,
+    action: alert.action,
+    count,
+    windowSeconds: alert.windowSeconds,
+    ...(actor === undefined ? {} : { actor })
+  });
+  const timestamp = String(nowSeconds);
+  const signedMessage = encoder.encode(`${timestamp}.${body}`);
+  const signature = encodeHex(hmac(sha256, secret, signedMessage));
+  try {
+    await fetch(alert.webhookUrl, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        "content-type": "application/json",
+        "x-driped-signature": `t=${timestamp},v1=${signature}`
+      },
+      body
+    });
+  } catch {
+    // Delivery is intentionally at-most-once per alert window.
+  }
+  return 3;
+}
+
 export async function evaluateAlerts(
   env: Env,
   event: AuditEventRow,
@@ -41,63 +110,40 @@ export async function evaluateAlerts(
   if (event.action === null) return;
   const alerts = loadedAlerts ?? (await listAlerts(event.tenantId, event.logId, env.DB));
   for (const alert of alerts) {
-    if (alert.action !== event.action) continue;
-    const actor = alert.perActor ? (event.actor ?? undefined) : undefined;
-    const windowMs = alert.windowSeconds * 1000;
-    const timestamps = await alertEventTimestamps(
-      event.tenantId,
-      event.logId,
-      alert.action,
-      event.eventTs,
-      windowMs,
-      actor,
-      alert.threshold,
-      env.DB
-    );
-    const window = windowContainingEvent(timestamps, event.eventTs, windowMs);
-    if (window === null || window.count < alert.threshold) continue;
-    const count = await countAlertEventsInWindow(
-      event.tenantId,
-      event.logId,
-      alert.action,
-      window.from,
-      window.to,
-      actor,
-      env.DB
-    );
-    if (count < alert.threshold) continue;
-    const nowSeconds = Math.floor(now / 1000);
-    const windowStart = Math.floor(nowSeconds / alert.windowSeconds) * alert.windowSeconds;
-    if (!(await claimAlertWindow(alert.alertId, windowStart, nowSeconds, env.DB))) continue;
-    const secret = await decryptAlertSecret(
-      env,
-      event.tenantId,
-      alert.alertId,
-      alert.encryptedSecret
-    );
-    const body = JSON.stringify({
-      alertId: alert.alertId,
-      action: alert.action,
-      count,
-      windowSeconds: alert.windowSeconds,
-      ...(actor === undefined ? {} : { actor })
-    });
-    const timestamp = String(nowSeconds);
-    const signedMessage = encoder.encode(`${timestamp}.${body}`);
-    const signature = encodeHex(hmac(sha256, secret, signedMessage));
-    try {
-      await fetch(alert.webhookUrl, {
-        method: "POST",
-        redirect: "manual",
-        signal: AbortSignal.timeout(5000),
-        headers: {
-          "content-type": "application/json",
-          "x-driped-signature": `t=${timestamp},v1=${signature}`
-        },
-        body
-      });
-    } catch {
-      // Delivery is intentionally at-most-once per alert window.
+    await evaluateAlert(env, event, now, alert);
+  }
+}
+
+export async function processAlertJob(env: Env, message: AlertsMessage): Promise<void> {
+  const rows = await getEventsByIds(message.tenantId, message.logId, message.eventIds, env.DB);
+  if (rows.some((event) => event.status !== "integrated")) {
+    throw new Error("Alert job events are not integrated yet");
+  }
+  const eventsById = new Map(rows.map((event) => [event.eventId, event]));
+  const alerts = await listAlerts(message.tenantId, message.logId, env.DB);
+  let remainingQueryBudget = ALERT_JOB_QUERY_BUDGET - Math.ceil(message.eventIds.length / 88) - 1;
+  let eventCursor = message.eventCursor ?? 0;
+  let ruleCursor = message.ruleCursor ?? 0;
+
+  for (; eventCursor < message.eventIds.length; eventCursor += 1) {
+    const event = eventsById.get(message.eventIds[eventCursor] ?? "");
+    if (event === undefined || event.action === null) {
+      ruleCursor = 0;
+      continue;
     }
+    for (; ruleCursor < alerts.length; ruleCursor += 1) {
+      const alert = alerts[ruleCursor];
+      if (alert === undefined || alert.action !== event.action) continue;
+      if (remainingQueryBudget < 3) {
+        await env.AUDIT_EXPORT.send({
+          ...message,
+          eventCursor,
+          ruleCursor
+        });
+        return;
+      }
+      remainingQueryBudget -= await evaluateAlert(env, event, message.evaluatedAt, alert);
+    }
+    ruleCursor = 0;
   }
 }

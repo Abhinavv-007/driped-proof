@@ -22,7 +22,17 @@ export interface RetentionMessage {
   type: "retention";
 }
 
-export type AuditExportMessage = ExportMessage | RetentionMessage;
+export interface AlertsMessage {
+  type: "alerts";
+  tenantId: string;
+  logId: string;
+  eventIds: string[];
+  evaluatedAt: number;
+  eventCursor?: number;
+  ruleCursor?: number;
+}
+
+export type AuditExportMessage = ExportMessage | RetentionMessage | AlertsMessage;
 
 export interface Env {
   DB: D1Database;

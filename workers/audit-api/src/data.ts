@@ -962,7 +962,7 @@ export async function listAlerts(
 ): Promise<AlertRow[]> {
   const rows = await db
     .prepare(
-      "SELECT alert_id, tenant_id, log_id, action, per_actor, threshold, window_seconds, webhook_url, encrypted_secret, last_fired_window, created_at FROM alerts WHERE tenant_id = ? AND log_id = ? AND revoked_at IS NULL ORDER BY created_at"
+      "SELECT alert_id, tenant_id, log_id, action, per_actor, threshold, window_seconds, webhook_url, encrypted_secret, last_fired_window, created_at FROM alerts WHERE tenant_id = ? AND log_id = ? AND revoked_at IS NULL ORDER BY created_at, alert_id"
     )
     .bind(tenantId, logId)
     .all<AlertDbRow>();

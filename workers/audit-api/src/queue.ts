@@ -11,7 +11,7 @@ import {
   markExportFailed,
   deleteEvents
 } from "./data.js";
-import { evaluateAlerts } from "./alerts.js";
+import { evaluateAlerts, processAlertJob } from "./alerts.js";
 import { processAuditExport } from "./export.js";
 import { payloadKey } from "./events.js";
 import type { AuditExportMessage, Env, QueueMessage } from "./types.js";
@@ -132,16 +132,25 @@ export async function processQueueMessages(
     }
     if (duplicateIds.length > 0)
       await deleteEvents(first.tenantId, first.logId, duplicateIds, env.DB);
-    const alerts = await listAlerts(first.tenantId, first.logId, env.DB);
     const integratedRows = [...integratedByIndex.entries()].map(([index, row]) => ({
       ...row,
       status: "integrated" as const,
       logIndex: index
     }));
-    await updateIntegratedEvents(integratedRows, env.DB);
-    for (const row of integratedRows) {
-      await evaluateAlerts(env, row, now, alerts);
+    const alerts = await listAlerts(first.tenantId, first.logId, env.DB);
+    if (
+      alerts.some((alert) => integratedRows.some((row) => row.action === alert.action)) &&
+      integratedRows.length > 0
+    ) {
+      await env.AUDIT_EXPORT.send({
+        type: "alerts",
+        tenantId: first.tenantId,
+        logId: first.logId,
+        eventIds: integratedRows.map((row) => row.eventId),
+        evaluatedAt: now
+      });
     }
+    await updateIntegratedEvents(integratedRows, env.DB);
   }
 }
 
@@ -153,6 +162,7 @@ export async function consumeQueue(
     for (const message of batch.messages) {
       const body = message.body as unknown as AuditExportMessage;
       if ("exportId" in body) await markExportFailed(body.exportId, env.DB);
+      else if ("type" in body && body.type === "alerts") await env.AUDIT_EXPORT.send(body);
       message.ack();
     }
     return;
@@ -163,6 +173,8 @@ export async function consumeQueue(
         const body = message.body as unknown as AuditExportMessage;
         if ("type" in body && body.type === "retention") {
           await drainExpiredEvents(env);
+        } else if ("type" in body && body.type === "alerts") {
+          await processAlertJob(env, body);
         } else if ("exportId" in body) {
           await processAuditExport(env, body);
         } else {
