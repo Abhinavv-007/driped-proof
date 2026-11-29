@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../api/client";
 import {
@@ -12,6 +12,7 @@ import {
   StatusPill
 } from "../components";
 import { cryptoClient } from "../crypto/client";
+import { createSafeSessionStorage } from "../safe-session";
 import {
   clearTrusteeAccess,
   readTrusteeAccess,
@@ -24,8 +25,17 @@ import { readableError, useElectionData, boardBodies, hasIndex, labelStatus } fr
 export function TrusteePage() {
   const { id = "" } = useParams();
   const { summary, board, error, loading, refresh } = useElectionData(id);
-  const [index, setIndex] = useState(() => readTrusteeAccess(sessionStorage, id).index);
-  const [token, setToken] = useState(() => readTrusteeAccess(sessionStorage, id).token);
+  const [storageWarning, setStorageWarning] = useState(false);
+  const sessionStore = useMemo(
+    () =>
+      createSafeSessionStorage(
+        () => window.sessionStorage,
+        () => setStorageWarning(true)
+      ),
+    []
+  );
+  const [index, setIndex] = useState(() => readTrusteeAccess(sessionStore, id).index);
+  const [token, setToken] = useState(() => readTrusteeAccess(sessionStore, id).token);
   const [tokenDraft, setTokenDraft] = useState("");
   const [handle, setHandle] = useState("");
   const [commit, setCommit] = useState<unknown>(null);
@@ -41,7 +51,7 @@ export function TrusteePage() {
   useEffect(() => {
     const seats = summary?.manifest.trustees.n;
     if (seats !== undefined && Number(index) > seats) {
-      clearTrusteeAccess(sessionStorage, id);
+      clearTrusteeAccess(sessionStore, id);
       setToken("");
       setIndex("1");
       setTokenDraft("");
@@ -49,7 +59,7 @@ export function TrusteePage() {
         "Saved trustee seat does not belong to this election. Enter your access again."
       );
     }
-  }, [id, index, summary]);
+  }, [id, index, sessionStore, summary]);
 
   const chosenIndex = Number(index);
   const currentCommit = board.find(
@@ -73,13 +83,13 @@ export function TrusteePage() {
       setActionError("Trustee token must be the 43-character value from the access kit.");
       return;
     }
-    saveTrusteeAccess(sessionStorage, id, value, index);
+    saveTrusteeAccess(sessionStore, id, value, index);
     setToken(value);
     setActionError("");
   };
 
   const switchTrustee = () => {
-    clearTrusteeAccess(sessionStorage, id);
+    clearTrusteeAccess(sessionStore, id);
     setToken("");
     setTokenDraft("");
     setIndex("1");
@@ -250,6 +260,11 @@ export function TrusteePage() {
     return (
       <main className="content-page">
         <PageTitle eyebrow="TRUSTEE CONSOLE" title="Loading election…" />
+        {storageWarning && (
+          <Notice tone="warning">
+            Couldn't save progress in this tab — keep the access kit download safe
+          </Notice>
+        )}
       </main>
     );
   }
@@ -258,6 +273,11 @@ export function TrusteePage() {
       <main className="content-page">
         <PageTitle eyebrow="TRUSTEE CONSOLE" title="Election unavailable." />
         <Notice tone="danger">{error || "Unknown election."}</Notice>
+        {storageWarning && (
+          <Notice tone="warning">
+            Couldn't save progress in this tab — keep the access kit download safe
+          </Notice>
+        )}
       </main>
     );
   }
@@ -282,6 +302,11 @@ export function TrusteePage() {
           {actionError}
         </Notice>
       )}
+      {storageWarning && (
+        <Notice tone="warning">
+          Couldn't save progress in this tab — keep the access kit download safe
+        </Notice>
+      )}
       {notice && (
         <p className="inline-note" role="status">
           {notice}
@@ -298,7 +323,7 @@ export function TrusteePage() {
               value={index}
               onChange={(event) => {
                 setIndex(event.target.value);
-                rememberTrusteeSeat(sessionStorage, id, event.target.value);
+                rememberTrusteeSeat(sessionStore, id, event.target.value);
               }}
             >
               {summary.manifest.trusteeNames.map((name, idx) => (

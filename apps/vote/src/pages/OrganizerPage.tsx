@@ -14,6 +14,7 @@ import type { CredentialRecord } from "../crypto/protocol";
 import { chunkCredentialKeys } from "../credential-chunks";
 import { useSession } from "../state";
 import type { BallotManifest, BoardEntry, TokenKit } from "../model";
+import { createSafeSessionStorage } from "../safe-session";
 import {
   clearOrganizerSession,
   parseVoterCsv,
@@ -70,7 +71,16 @@ function uploadedCredentialKeys(entries: readonly BoardEntry[], totalChunks: num
 export function OrganizerPage() {
   const { setTokenKit } = useSession();
   const turnstileSitekey = import.meta.env.VITE_TURNSTILE_SITEKEY?.trim() ?? "";
-  const [initialProgress] = useState(() => readOrganizerProgress(sessionStorage));
+  const [storageWarning, setStorageWarning] = useState(false);
+  const sessionStore = useMemo(
+    () =>
+      createSafeSessionStorage(
+        () => window.sessionStorage,
+        () => setStorageWarning(true)
+      ),
+    []
+  );
+  const [initialProgress] = useState(() => readOrganizerProgress(sessionStore));
   const now = useMemo(() => Date.now(), []);
   const [step, setStep] = useState(initialProgress?.step ?? 1);
   const [id, setId] = useState(initialProgress?.election ?? DEFAULT_ID);
@@ -99,7 +109,7 @@ export function OrganizerPage() {
   const [initialOrganizerToken] = useState(() =>
     initialProgress === null
       ? ""
-      : (readOrganizerToken(sessionStorage, initialProgress.election) ?? "")
+      : (readOrganizerToken(sessionStore, initialProgress.election) ?? "")
   );
   const [organizerToken, setOrganizerToken] = useState(initialOrganizerToken);
   const [credentials, setCredentials] = useState<CredentialRecord[]>([]);
@@ -169,8 +179,8 @@ export function OrganizerPage() {
 
   useEffect(() => {
     if (manifest === null || step === 1) return;
-    saveOrganizerProgress(sessionStorage, manifest.id, step);
-  }, [manifest, step]);
+    saveOrganizerProgress(sessionStore, manifest.id, step);
+  }, [manifest, sessionStore, step]);
 
   useEffect(() => {
     if (previousManifestDraftSignature.current === manifestDraftSignature) return;
@@ -276,11 +286,7 @@ export function OrganizerPage() {
       setTokenKit(created.tokens);
       setPending(created.pending);
       setStep(2);
-      try {
-        saveOrganizerToken(sessionStorage, manifestValue.id, created.tokens.organizerToken);
-      } catch {
-        setNotice("Election created. Keep the downloaded access kit safe to resume this session.");
-      }
+      saveOrganizerToken(sessionStore, manifestValue.id, created.tokens.organizerToken);
     } catch (cause) {
       setError(readableError(cause));
       if (turnstileSitekey !== "") {
@@ -322,7 +328,7 @@ export function OrganizerPage() {
       setKit(parsed.kit);
       setTokenKit(parsed.kit);
       setOrganizerToken(parsed.kit.organizerToken);
-      saveOrganizerToken(sessionStorage, parsed.election, parsed.kit.organizerToken);
+      saveOrganizerToken(sessionStore, parsed.election, parsed.kit.organizerToken);
       setUploaded(current.counts.credentialChunks);
       setUploadedCredentials(current.counts.credentials);
       setCredentialChunkTotal(credentialChunkCount(credentialEntries));
@@ -532,12 +538,7 @@ export function OrganizerPage() {
     ) {
       return;
     }
-    try {
-      clearOrganizerSession(sessionStorage, manifest.id);
-    } catch (cause) {
-      setError(readableError(cause));
-      return;
-    }
+    clearOrganizerSession(sessionStore, manifest.id);
     resetCredentialState();
     setManifest(null);
     setKit(null);
@@ -607,6 +608,11 @@ export function OrganizerPage() {
       {error && (
         <Notice tone="danger" title="Could not continue">
           {error}
+        </Notice>
+      )}
+      {storageWarning && (
+        <Notice tone="warning">
+          Couldn't save progress in this tab — keep the access kit download safe
         </Notice>
       )}
       {notice && (

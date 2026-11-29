@@ -23,7 +23,7 @@ export default defineConfig({
       command: "pnpm preview:e2e",
       port: previewPort,
       env: { PORT: String(previewPort) },
-      reuseExistingServer: false,
+      reuseExistingServer: !process.env.CI,
       timeout: 30_000
     }
   ]

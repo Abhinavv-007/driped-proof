@@ -469,10 +469,21 @@ test("reloads a partial credential upload, resumes from voters.csv, and opens", 
 
 test("keeps the access kit visible when saving the organizer token fails", async ({ page }) => {
   await page.addInitScript(() => {
+    const sessionStorage = window.sessionStorage;
+    const getItem = Storage.prototype.getItem;
     const setItem = Storage.prototype.setItem;
+    const removeItem = Storage.prototype.removeItem;
+    Storage.prototype.getItem = function (key) {
+      if (this === sessionStorage) throw new Error("session storage unavailable");
+      return getItem.call(this, key);
+    };
     Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith("organizer:")) throw new Error("session storage unavailable");
+      if (this === sessionStorage) throw new Error("session storage unavailable");
       setItem.call(this, key, value);
+    };
+    Storage.prototype.removeItem = function (key) {
+      if (this === sessionStorage) throw new Error("session storage unavailable");
+      removeItem.call(this, key);
     };
   });
   await installMocks(page, { value: "setup" });
@@ -482,6 +493,9 @@ test("keeps the access kit visible when saving the organizer token fails", async
   await create.click();
   await expect(page.getByText("ONE-TIME ACCESS KIT")).toBeVisible();
   await expect(page.getByRole("button", { name: "Download access kit" })).toBeVisible();
+  await expect(
+    page.getByText("Couldn't save progress in this tab — keep the access kit download safe")
+  ).toBeVisible();
 });
 
 test("confirms starting a new election, clears credentials, and keeps resume available", async ({
