@@ -8,16 +8,22 @@ import {
   getEventsByIds,
   listAlerts
 } from "./data.js";
-import { decryptAlertSecret } from "./crypto.js";
+import { decryptAlertSecret, deriveKek } from "./crypto.js";
 import type { AlertsMessage, AlertRow, AuditEventRow, Env } from "./types.js";
 
 const encoder = new TextEncoder();
 const ALERT_JOB_QUERY_BUDGET = 128;
 
-function alertActorKey(actor: string | null | undefined): string {
+async function alertActorKey(
+  env: Env,
+  tenantId: string,
+  actor: string | null | undefined
+): Promise<string> {
   if (actor === undefined) return "";
-  if (actor === null) return "\u0000";
-  return `\u0001${actor}`;
+  const value = actor === null ? "\u0000" : `\u0001${actor}`;
+  return encodeHex(
+    hmac(sha256, await deriveKek(env, tenantId, "alert-actor/v1"), encoder.encode(value))
+  );
 }
 
 function windowContainingEvent(
@@ -75,7 +81,7 @@ async function evaluateAlert(
   if (
     !(await claimAlertEventWindow(
       alert.alertId,
-      alertActorKey(actor),
+      await alertActorKey(env, event.tenantId, actor),
       window.from,
       window.to,
       env.DB

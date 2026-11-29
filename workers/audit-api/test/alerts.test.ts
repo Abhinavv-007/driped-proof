@@ -602,4 +602,96 @@ describe("Audit webhook alerts", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("stores a stable tenant-scoped keyed actor identifier", async () => {
+    const first = await createDedupeFixture("alert-actor-key-tenant-a");
+    const second = await createDedupeFixture("alert-actor-key-tenant-b");
+    const firstAlertId = "alert-actor-key-tenant-a-rule";
+    const secondAlertId = "alert-actor-key-tenant-b-rule";
+    const actor = "private-actor-name";
+    await createDedupeAlert(first.tenantId, first.logId, first.testEnv, {
+      alertId: firstAlertId,
+      action: "record.read",
+      perActor: true,
+      threshold: 1,
+      windowSeconds: 60
+    });
+    await createDedupeAlert(second.tenantId, second.logId, second.testEnv, {
+      alertId: secondAlertId,
+      action: "record.read",
+      perActor: true,
+      threshold: 1,
+      windowSeconds: 60
+    });
+    const firstEvents = [
+      dedupeEvent(first.tenantId, first.logId, "actor-key-event-1", now, "record.read", actor, 0),
+      dedupeEvent(
+        first.tenantId,
+        first.logId,
+        "actor-key-event-2",
+        now + 120_000,
+        "record.read",
+        actor,
+        1
+      )
+    ];
+    const secondEvent = dedupeEvent(
+      second.tenantId,
+      second.logId,
+      "actor-key-event-3",
+      now,
+      "record.read",
+      actor,
+      0
+    );
+    await insertEvents([...firstEvents, secondEvent], env.DB);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async (_input: RequestInfo | URL, _init?: RequestInit) =>
+          new Response(null, { status: 204 })
+      )
+    );
+
+    await evaluateAlertJob(
+      first.testEnv,
+      first.tenantId,
+      first.logId,
+      [firstAlertId],
+      [firstEvents[0]!.eventId],
+      now
+    );
+    await evaluateAlertJob(
+      first.testEnv,
+      first.tenantId,
+      first.logId,
+      [firstAlertId],
+      [firstEvents[1]!.eventId],
+      now + 120_000
+    );
+    await evaluateAlertJob(
+      second.testEnv,
+      second.tenantId,
+      second.logId,
+      [secondAlertId],
+      [secondEvent.eventId],
+      now
+    );
+
+    const firstRows = await env.DB.prepare(
+      "SELECT actor_key FROM alert_fires WHERE alert_id = ? ORDER BY window_from"
+    )
+      .bind(firstAlertId)
+      .all<{ actor_key: string }>();
+    const secondRows = await env.DB.prepare("SELECT actor_key FROM alert_fires WHERE alert_id = ?")
+      .bind(secondAlertId)
+      .all<{ actor_key: string }>();
+    const firstKeys = firstRows.results?.map((row) => row.actor_key) ?? [];
+    const secondKey = secondRows.results?.[0]?.actor_key;
+    expect(firstKeys).toHaveLength(2);
+    expect(firstKeys[0]).toMatch(/^[0-9a-f]{64}$/u);
+    expect(firstKeys[0]).not.toContain(actor);
+    expect(firstKeys[1]).toBe(firstKeys[0]);
+    expect(secondKey).not.toBe(firstKeys[0]);
+  });
 });

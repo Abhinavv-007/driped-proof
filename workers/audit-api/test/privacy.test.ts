@@ -444,7 +444,7 @@ describe("Audit retention and erasure", () => {
       },
       env.DB
     );
-    const expiredWindowTo = now - 3_650 * day - 1;
+    const expiredWindowTo = now - 400 * day - 1;
     await claimAlertEventWindow(alertId, "", expiredWindowTo - day, expiredWindowTo, env.DB);
     await claimAlertEventWindow(alertId, "", now - 60_000, now, env.DB);
 

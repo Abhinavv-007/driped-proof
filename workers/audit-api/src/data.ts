@@ -1026,12 +1026,20 @@ export async function claimAlertEventWindow(
   return (result.meta.changes ?? 0) === 1;
 }
 
-const MAX_AUDIT_RETENTION_MS = 3_650 * 86_400_000;
+const MAX_AUDIT_RETENTION_DAYS = 3_650;
 
 export async function pruneAlertFires(now: number, db: D1Database): Promise<void> {
   await db
-    .prepare("DELETE FROM alert_fires WHERE window_to < ?")
-    .bind(now - MAX_AUDIT_RETENTION_MS)
+    .prepare(
+      `DELETE FROM alert_fires
+       WHERE window_to < ? - (
+         SELECT MIN(logs.retention_days, ?) * 86400000
+         FROM alerts
+         JOIN logs ON logs.tenant_id = alerts.tenant_id AND logs.log_id = alerts.log_id
+         WHERE alerts.alert_id = alert_fires.alert_id
+       )`
+    )
+    .bind(now, MAX_AUDIT_RETENTION_DAYS)
     .run();
 }
 
