@@ -10,10 +10,14 @@ VECTORS = ROOT / "spec" / "vectors"
 
 def test_audit_vectors_verify_and_tampered_variants_fail():
     values = json.loads((VECTORS / "audit-vectors.json").read_text())
-    for filename in ("audit-hosted.zip", "audit-commit-only.zip"):
+    for filename in (
+        "audit-hosted.zip",
+        "audit-commit-only.zip",
+        "audit-export-snapshot.zip",
+    ):
         result = verify_audit_bundle((VECTORS / filename).read_bytes(), values["logKey"])
         assert result["ok"], result["errors"]
-        assert result["eventCount"] == 2
+        assert result["eventCount"] == (1 if filename == "audit-export-snapshot.zip" else 2)
         assert result["erasedEventCount"] == 0
     for filename in (
         "audit-hosted-tampered-event.zip",

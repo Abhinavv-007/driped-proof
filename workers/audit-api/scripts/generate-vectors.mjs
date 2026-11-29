@@ -106,7 +106,7 @@ function archive(
     files: hashes
   };
   files["manifest.json"] = jcsBytes(manifest);
-  return zipSync(files, { level: 6 });
+  return zipSync(files, { level: 6, mtime: new Date("2026-11-29T05:25:52Z") });
 }
 
 const hostedRecords = events.map((event, index) => ({
@@ -145,9 +145,32 @@ const largeCheckpoint = signNote(
   seed
 );
 const largeRecords = largeEntries.map((entry) => ({ index: entry.index }));
+const snapshotEntries = entries.slice(0, 1);
+const snapshotRoot = rootFromLeaves(encodedEntries.slice(0, 1));
+const snapshotCheckpoint = signNote(
+  formatCheckpoint({ origin, size: 1n, root: snapshotRoot, extensions: [] }),
+  origin,
+  seed
+);
+const snapshotRecords = [
+  { index: 0, event: events[0], salt: encodeHex(salts[0] ?? new Uint8Array()) }
+];
 
 await Promise.all([
   writeFile(resolve(output, "audit-hosted.zip"), archive("hosted", hostedRecords)),
+  writeFile(
+    resolve(output, "audit-export-snapshot.zip"),
+    archive(
+      "hosted",
+      snapshotRecords,
+      snapshotEntries,
+      snapshotCheckpoint,
+      encodeBase64(snapshotRoot),
+      1,
+      null,
+      snapshotEntries[0].t * 1000
+    )
+  ),
   writeFile(resolve(output, "audit-commit-only.zip"), archive("commit", commitRecords)),
   writeFile(resolve(output, "audit-hosted-erased.zip"), archive("hosted", erasedRecords)),
   writeFile(resolve(output, "audit-hosted-tampered.zip"), archive("hosted", changedEvent)),

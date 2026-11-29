@@ -9,7 +9,13 @@ import {
 import { unzipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyAuditBundleBytes } from "../../../packages/verify-cli/src/audit-bundle.js";
-import { createExport, createLog, createTenant, getExport, insertEvents } from "../src/data.js";
+import {
+  createExport,
+  createLog,
+  createTenant,
+  getExport,
+  insertEvents
+} from "../src/data.js";
 import { processAuditExport } from "../src/export.js";
 import { auditEntry } from "../src/queue.js";
 import type { AuditEventRow, Env, ProofCoreClient } from "../src/types.js";
@@ -99,13 +105,26 @@ describe("Audit background exports", () => {
         lastIndex: -1,
         part: 0,
         count: 0,
-        maxIndex: null,
-        createdBefore: now
+        maxIndex: 999,
+        createdBefore: now,
+        checkpoint,
+        proof: [],
+        verifierKey,
+        size: 1000,
+        root: encodeBase64(rootFromLeaves(entries)),
+        manifestTo: now + 999 * 1000
       }),
       now,
       env.DB
     );
 
+    await processAuditExport(testEnv, { exportId });
+    const appended = rows[999];
+    if (appended === undefined) throw new Error("missing test event");
+    await insertEvents(
+      [{ ...appended, eventId: "late-event", commitment: "f".repeat(64), logIndex: 1000 }],
+      env.DB
+    );
     let exported = await getExport(tenantId, logId, exportId, env.DB);
     for (let attempt = 0; attempt < 10 && exported?.state === "building"; attempt += 1) {
       await processAuditExport(testEnv, { exportId });
@@ -136,5 +155,13 @@ describe("Audit background exports", () => {
     expect(encodeBase64(rootFromLeaves(entries))).toBe(manifest.checkpointRoot);
     expect(eventPart.index).toBe(0);
     expect(Object.keys(files)).toContain("entries.jsonl");
+    expect(
+      JSON.parse(new TextDecoder().decode(files["manifest.json"] ?? new Uint8Array()))
+    ).toMatchObject({
+      to: now + 999 * 1000
+    });
+    const objects = await env.EVENTS.list({ prefix: `exports/${tenantId}/${logId}/${exportId}/` });
+    expect(objects.objects.filter((object) => object.key.endsWith(".zip"))).toHaveLength(1);
   });
+
 });

@@ -17,7 +17,6 @@ import {
   exportEntryPage,
   exportEventsAfter,
   getLog,
-  maxExportEventIndex,
   markExportReady,
   updateExportCursor
 } from "./data.js";
@@ -44,6 +43,12 @@ type ExportCursor =
       count: number;
       maxIndex: number | null;
       createdBefore: number;
+      checkpoint: string;
+      proof: string[];
+      verifierKey: string;
+      size: number;
+      root: string;
+      manifestTo: number | null;
       parts: PartMetadata[];
     }
   | {
@@ -59,6 +64,7 @@ type ExportCursor =
       verifierKey?: string;
       size?: number;
       root?: string;
+      manifestTo?: number | null;
     }
   | {
       phase: "zip";
@@ -71,6 +77,7 @@ type ExportCursor =
       verifierKey: string;
       size: number;
       root: string;
+      manifestTo: number | null;
     };
 
 interface PartMetadata {
@@ -87,6 +94,12 @@ function cursorFor(row: ExportRow): ExportCursor {
       count: 0,
       maxIndex: null,
       createdBefore: row.createdAt,
+      checkpoint: "",
+      proof: [],
+      verifierKey: "",
+      size: 0,
+      root: "",
+      manifestTo: row.to,
       parts: []
     };
   }
@@ -105,6 +118,12 @@ function cursorFor(row: ExportRow): ExportCursor {
       count: eventCursor.count ?? 0,
       maxIndex: eventCursor.maxIndex ?? null,
       createdBefore: eventCursor.createdBefore ?? row.createdAt,
+      checkpoint: eventCursor.checkpoint ?? "",
+      proof: eventCursor.proof ?? [],
+      verifierKey: eventCursor.verifierKey ?? "",
+      size: eventCursor.size ?? 0,
+      root: eventCursor.root ?? "",
+      manifestTo: eventCursor.manifestTo ?? null,
       parts: eventCursor.parts ?? []
     };
   }
@@ -271,7 +290,8 @@ async function advanceEntries(
     proof: current.proof as string[],
     verifierKey: current.verifierKey as string,
     size: current.size as number,
-    root: current.root as string
+    root: current.root as string,
+    manifestTo: current.manifestTo ?? row.to
   };
   const updated = await updateExportCursor(row.exportId, JSON.stringify(zipCursor), env.DB);
   if (!updated) {
@@ -338,7 +358,7 @@ async function zipExport(
     logId: row.logId,
     mode: log.mode,
     from: row.from,
-    to: row.to,
+    to: cursor.manifestTo,
     origin: auditOrigin(row.logId),
     checkpoint: cursor.checkpoint,
     checkpointSize: cursor.size,
@@ -418,7 +438,7 @@ async function zipExport(
       logId: row.logId,
       mode: log.mode,
       from: row.from,
-      to: row.to,
+      to: cursor.manifestTo,
       origin: auditOrigin(row.logId),
       checkpoint: cursor.checkpoint,
       checkpointSize: cursor.size,
@@ -471,28 +491,13 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
       env.DB
     );
     if (pending > 0) throw new Error("Export events are not integrated yet");
-    if (cursor.maxIndex === null) {
-      const maxIndex = await maxExportEventIndex(
-        row.tenantId,
-        row.logId,
-        row.from ?? undefined,
-        row.to ?? undefined,
-        cursor.createdBefore,
-        env.DB
-      );
-      const next: ExportCursor = { ...cursor, maxIndex };
-      if (!(await updateExportCursor(row.exportId, JSON.stringify(next), env.DB))) return;
-      await enqueue(env, message);
-      return;
-    }
     const rows = await exportEventsAfter(
       row.tenantId,
       row.logId,
       row.from,
       row.to,
-      cursor.createdBefore,
       cursor.lastIndex,
-      cursor.maxIndex,
+      cursor.size,
       EVENT_BATCH,
       env.DB
     );
@@ -535,6 +540,12 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
         count: cursor.count + rows.length,
         maxIndex: cursor.maxIndex,
         createdBefore: cursor.createdBefore,
+        checkpoint: cursor.checkpoint,
+        proof: cursor.proof,
+        verifierKey: cursor.verifierKey,
+        size: cursor.size,
+        root: cursor.root,
+        manifestTo: cursor.manifestTo,
         parts: [...cursor.parts, { size: bytes.length, hash: encodeHex(sha256(bytes)) }]
       };
       if (!(await updateExportCursor(row.exportId, JSON.stringify(next), env.DB))) {
@@ -551,7 +562,13 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
       index: 0,
       stack: [],
       parts: cursor.parts,
-      entryParts: []
+      entryParts: [],
+      checkpoint: cursor.checkpoint,
+      proof: cursor.proof,
+      verifierKey: cursor.verifierKey,
+      size: cursor.size,
+      root: cursor.root,
+      manifestTo: cursor.manifestTo
     };
     if (!(await updateExportCursor(row.exportId, JSON.stringify(next), env.DB))) return;
     await enqueue(env, message);

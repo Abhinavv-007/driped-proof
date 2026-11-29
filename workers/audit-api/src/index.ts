@@ -1,4 +1,4 @@
-import { parseCheckpoint, verifyReceipt } from "@driped/proof";
+import { encodeBase64, parseCheckpoint, verifyCheckpoint, verifyReceipt } from "@driped/proof";
 import {
   bearerToken,
   buildSecurityHeaders,
@@ -20,6 +20,8 @@ import {
   countExportEvents,
   createLog,
   createTenant,
+  exportEntryPage,
+  maxExportEntryTimestamp,
   deleteExport,
   deleteOldRateLimits,
   deleteMember,
@@ -235,13 +237,28 @@ async function createExportForLog(
   from?: number,
   to?: number
 ): Promise<string> {
-  const createdBefore = currentTime(env);
-  const count = await countExportEvents(log.tenantId, log.logId, from, to, createdBefore, env.DB);
-  if (count > MAX_EXPORT_EVENTS) throw new HttpFailure(413, "export_too_large");
   const checkpoint = await env.PROOF.consistency(auditOrigin(log.logId), 0n);
-  if (parseCheckpoint(checkpoint.checkpoint).size > 2_000_000n) {
+  const createdBefore = currentTime(env);
+  const parsedCheckpoint = parseCheckpoint(checkpoint.checkpoint);
+  if (parsedCheckpoint.size > 2_000_000n) {
     throw new HttpFailure(413, "export_too_large");
   }
+  const size = Number(parsedCheckpoint.size);
+  const verifierKey = await env.PROOF.verifierKey(auditOrigin(log.logId));
+  const verified = verifyCheckpoint(checkpoint.checkpoint, [verifierKey]);
+  if (parsedCheckpoint.origin !== auditOrigin(log.logId) || verified.verifiedKeys.length === 0) {
+    throw new HttpFailure(503, "export_unavailable");
+  }
+  const lastEntry =
+    size === 0 ? [] : await exportEntryPage(log.tenantId, log.logId, size - 1, size, 1, env.DB);
+  if (size > 0 && lastEntry[0]?.index !== size - 1) {
+    throw new HttpFailure(503, "export_unavailable");
+  }
+  const checkpointTo = await maxExportEntryTimestamp(log.tenantId, log.logId, size, env.DB);
+  const manifestTo =
+    to ?? (checkpointTo === null ? (from ?? null) : Math.max(checkpointTo, from ?? checkpointTo));
+  const count = await countExportEvents(log.tenantId, log.logId, from, to, size, env.DB);
+  if (count > MAX_EXPORT_EVENTS) throw new HttpFailure(413, "export_too_large");
   const exportId = randomId();
   await createExport(
     exportId,
@@ -254,8 +271,14 @@ async function createExportForLog(
       lastIndex: -1,
       part: 0,
       count: 0,
-      maxIndex: null,
-      createdBefore
+      maxIndex: size - 1,
+      createdBefore,
+      checkpoint: checkpoint.checkpoint,
+      proof: checkpoint.proof,
+      verifierKey,
+      size,
+      root: encodeBase64(parsedCheckpoint.root),
+      manifestTo
     }),
     createdBefore,
     env.DB

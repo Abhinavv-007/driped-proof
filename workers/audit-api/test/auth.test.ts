@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { clearJwksCacheForTest } from "@driped/worker-kit";
-import { formatCheckpoint, rootFromLeaves } from "@driped/proof";
+import { formatCheckpoint, rootFromLeaves, signNote, verifierKeyForSeed } from "@driped/proof";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiKey as generateApiKey, parseApiKey } from "../src/crypto.js";
 import {
@@ -397,17 +397,24 @@ describe("Audit API key tenancy and scopes", () => {
   it("creates a bounded background export and enqueues its worker job", async () => {
     const { key, tenantId } = await fixture(["export"]);
     const origin = "proof.driped.in/audit/audit-log-1234";
+    const seed = new Uint8Array(32).fill(11);
+    const verifierKey = verifierKeyForSeed(origin, seed);
     const send = vi.fn(async () => undefined);
     const proof = {
       consistency: async () => ({
-        checkpoint: formatCheckpoint({
+        checkpoint: signNote(
+          formatCheckpoint({
+            origin,
+            size: 0n,
+            root: rootFromLeaves([]),
+            extensions: []
+          }),
           origin,
-          size: 0n,
-          root: rootFromLeaves([]),
-          extensions: []
-        }),
+          seed
+        ),
         proof: []
-      })
+      }),
+      verifierKey: async () => verifierKey
     } as unknown as ProofCoreClient;
     const testEnv = Object.assign(Object.create(requestEnv()), {
       PROOF: proof,

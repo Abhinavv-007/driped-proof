@@ -1026,14 +1026,14 @@ export async function countExportEvents(
   logId: string,
   from: number | undefined,
   to: number | undefined,
-  createdBefore: number,
+  size: number,
   db: D1Database
 ): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND created_at <= ? AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)"
+      "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND status = 'integrated' AND log_index >= 0 AND log_index < ? AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)"
     )
-    .bind(tenantId, logId, createdBefore, from ?? null, from ?? null, to ?? null, to ?? null)
+    .bind(tenantId, logId, size, from ?? null, from ?? null, to ?? null, to ?? null)
     .first<{ count: number }>();
   return row?.count ?? 0;
 }
@@ -1077,20 +1077,19 @@ export async function exportEventsAfter(
   logId: string,
   from: number | null,
   to: number | null,
-  createdBefore: number,
   afterIndex: number,
-  maxIndex: number,
+  size: number,
   limit: number,
   db: D1Database
 ): Promise<AuditEventRow[]> {
   const rows = await db
     .prepare(
       `SELECT ${EVENT_COLUMNS} FROM audit_events
-       WHERE tenant_id = ? AND log_id = ? AND status = 'integrated' AND created_at <= ? AND log_index > ? AND log_index <= ?
+       WHERE tenant_id = ? AND log_id = ? AND status = 'integrated' AND log_index > ? AND log_index < ?
          AND (? IS NULL OR event_ts / 1000 >= ? / 1000) AND (? IS NULL OR event_ts / 1000 <= ? / 1000)
        ORDER BY log_index LIMIT ?`
     )
-    .bind(tenantId, logId, createdBefore, afterIndex, maxIndex, from, from, to, to, limit)
+    .bind(tenantId, logId, afterIndex, size, from, from, to, to, limit)
     .all<EventDbRow>();
   return (rows.results ?? []).map(toEvent);
 }
@@ -1120,6 +1119,21 @@ export async function exportEntryPage(
     t: Math.floor(row.event_ts / 1000),
     c: row.commitment
   }));
+}
+
+export async function maxExportEntryTimestamp(
+  tenantId: string,
+  logId: string,
+  size: number,
+  db: D1Database
+): Promise<number | null> {
+  const row = await db
+    .prepare(
+      "SELECT MAX(event_ts) AS maximum FROM audit_events WHERE tenant_id = ? AND log_id = ? AND log_index >= 0 AND log_index < ?"
+    )
+    .bind(tenantId, logId, size)
+    .first<{ maximum: number | null }>();
+  return row?.maximum ?? null;
 }
 
 export async function oldExports(

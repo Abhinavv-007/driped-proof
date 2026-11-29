@@ -24,6 +24,9 @@ describe("Audit bundle command", () => {
       await runCli(["audit", `${vectors}/audit-commit-only.zip`, "--log-key", values.logKey])
     ).toBe(0);
     expect(
+      await runCli(["audit", `${vectors}/audit-export-snapshot.zip`, "--log-key", values.logKey])
+    ).toBe(0);
+    expect(
       await runCli(["audit", `${vectors}/audit-1000-commit-only.zip`, "--log-key", values.logKey])
     ).toBe(0);
     for (const filename of [
