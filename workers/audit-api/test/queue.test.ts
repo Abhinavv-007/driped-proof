@@ -298,4 +298,40 @@ describe("Audit queue ingestion", () => {
     expect(result.explicitAcks).toEqual(["export-dead-letter-1"]);
     expect((await getExport(tenantId, logId, exportId, env.DB))?.state).toBe("failed");
   });
+
+  it("acks and drops alert jobs that reach the dead-letter queue", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-alert-dlq-1234";
+    const send = vi.fn(async () => undefined);
+    const testEnv = Object.assign(Object.create(env), {
+      AUDIT_EXPORT: { send }
+    }) as Env;
+    const logError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const batch = createMessageBatch("audit-export-dlq", [
+      {
+        id: "alert-dead-letter-1",
+        timestamp: new Date(1),
+        attempts: 3,
+        body: {
+          type: "alerts",
+          tenantId,
+          logId,
+          eventIds: [crypto.randomUUID(), crypto.randomUUID()],
+          evaluatedAt: Date.now()
+        }
+      }
+    ]);
+    const context = createExecutionContext();
+    await auditWorker.queue(batch, testEnv, context);
+    const result = await getQueueResult(batch, context);
+    expect(result.explicitAcks).toEqual(["alert-dead-letter-1"]);
+    expect(send).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith({
+      event: "alert_job_dropped",
+      tenantId,
+      logId,
+      eventCount: 2
+    });
+    logError.mockRestore();
+  });
 });

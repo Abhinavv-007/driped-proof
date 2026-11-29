@@ -162,7 +162,14 @@ export async function consumeQueue(
     for (const message of batch.messages) {
       const body = message.body as unknown as AuditExportMessage;
       if ("exportId" in body) await markExportFailed(body.exportId, env.DB);
-      else if ("type" in body && body.type === "alerts") await env.AUDIT_EXPORT.send(body);
+      else if ("type" in body && body.type === "alerts") {
+        console.error({
+          event: "alert_job_dropped",
+          tenantId: body.tenantId,
+          logId: body.logId,
+          eventCount: Array.isArray(body.eventIds) ? body.eventIds.length : 0
+        });
+      }
       message.ack();
     }
     return;
