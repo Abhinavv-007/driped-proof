@@ -110,6 +110,7 @@ export function verifyAuditBundleBytes(
   logKey: string
 ): {
   eventCount: number;
+  erasedEventCount: number;
   checkpointSize: number;
 } {
   if (data.length > MAX_AUDIT_BUNDLE_BYTES) throw new Error("Audit bundle exceeds the size limit");
@@ -128,11 +129,15 @@ export function verifyAuditBundleBytes(
     "consistency",
     "files",
     "format",
+    "from",
     "logId",
     "mode",
     "origin",
+    "to",
     "verifierKey"
   ];
+  const from = manifest.from;
+  const to = manifest.to;
   if (
     !exactKeys(manifest, manifestKeys) ||
     manifest.format !== "driped-audit-export-v2" ||
@@ -146,7 +151,10 @@ export function verifyAuditBundleBytes(
     !Number.isSafeInteger(manifest.checkpointSize) ||
     manifest.checkpointSize < 0 ||
     manifest.checkpointSize > MAX_CHECKPOINT_ENTRIES ||
-    typeof manifest.checkpointRoot !== "string"
+    typeof manifest.checkpointRoot !== "string" ||
+    !(from === null || (typeof from === "number" && Number.isSafeInteger(from) && from >= 0)) ||
+    !(to === null || (typeof to === "number" && Number.isSafeInteger(to) && to >= 0)) ||
+    (typeof from === "number" && typeof to === "number" && from > to)
   ) {
     throw new Error("Invalid Audit manifest fields");
   }
@@ -215,8 +223,9 @@ export function verifyAuditBundleBytes(
     for (const value of records) {
       const record = object(value, "export event");
       const hosted = manifest.mode === "hosted";
+      const erased = hosted && exactKeys(record, ["erased", "index"]) && record.erased === true;
       if (
-        !exactKeys(record, hosted ? ["event", "index", "salt"] : ["index"]) ||
+        (!exactKeys(record, hosted ? ["event", "index", "salt"] : ["index"]) && !erased) ||
         typeof record.index !== "number" ||
         !Number.isSafeInteger(record.index) ||
         record.index <= previousEventIndex ||
@@ -239,6 +248,9 @@ export function verifyAuditBundleBytes(
   if (entryRecords.length !== manifest.checkpointSize)
     throw new Error("Checkpoint entry count mismatch");
   const stack: Array<Uint8Array | undefined> = [];
+  const fromSeconds = typeof from === "number" ? Math.floor(from / 1000) : 0;
+  const toSeconds = typeof to === "number" ? Math.floor(to / 1000) : Number.MAX_SAFE_INTEGER;
+  let erasedEventCount = 0;
   for (let index = 0; index < entryRecords.length; index += 1) {
     const entry = object(entryRecords[index], "checkpoint entry");
     if (
@@ -251,6 +263,10 @@ export function verifyAuditBundleBytes(
       !/^[0-9a-f]{64}$/u.test(entry.c)
     ) {
       throw new Error("Invalid checkpoint entry line");
+    }
+    const inRange = entry.t >= fromSeconds && entry.t <= toSeconds;
+    if (inRange !== eventIndexes.has(index)) {
+      throw new Error("Export events do not cover the requested range");
     }
     if (eventIndexes.has(index)) commitmentAt.set(index, entry.c);
     appendLeaf(stack, encodeEntry({ v: 1, kind: "audit.event", t: entry.t, c: entry.c }));
@@ -286,6 +302,10 @@ export function verifyAuditBundleBytes(
     const commitment = commitmentAt.get(record.index as number);
     if (commitment === undefined) throw new Error("Export event has no checkpoint entry");
     if (manifest.mode === "hosted") {
+      if (record.erased === true) {
+        erasedEventCount += 1;
+        continue;
+      }
       const event = object(record.event, "hosted event");
       if (
         typeof event.ts !== "number" ||
@@ -302,5 +322,9 @@ export function verifyAuditBundleBytes(
         throw new Error("Hosted event timestamp mismatch");
     }
   }
-  return { eventCount: eventRecords.length, checkpointSize: manifest.checkpointSize };
+  return {
+    eventCount: eventRecords.length,
+    erasedEventCount,
+    checkpointSize: manifest.checkpointSize
+  };
 }

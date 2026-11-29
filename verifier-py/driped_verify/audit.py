@@ -197,6 +197,8 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
             "verifierKey",
             "consistency",
             "files",
+            "from",
+            "to",
         }
         manifest = _object(strict_json_loads(raw_manifest.decode("utf-8")), manifest_keys, "manifest")
         log_id = manifest["logId"]
@@ -211,6 +213,13 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
             or type(manifest["checkpointSize"]) is not int
             or not 0 <= manifest["checkpointSize"] <= MAX_CHECKPOINT_ENTRIES
             or not isinstance(manifest["checkpointRoot"], str)
+            or (manifest["from"] is not None and (type(manifest["from"]) is not int or manifest["from"] < 0))
+            or (manifest["to"] is not None and (type(manifest["to"]) is not int or manifest["to"] < 0))
+            or (
+                type(manifest["from"]) is int
+                and type(manifest["to"]) is int
+                and manifest["from"] > manifest["to"]
+            )
         ):
             raise ValueError("manifest fields invalid")
         timestamp = now if now is not None else 1_900_000_000
@@ -260,7 +269,15 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
                 raise ValueError("export part exceeds its event limit")
             for value in records:
                 hosted = manifest["mode"] == "hosted"
-                record = _object(value, {"index", "event", "salt"} if hosted else {"index"}, "event")
+                erased = (
+                    hosted
+                    and isinstance(value, dict)
+                    and set(value) == {"index", "erased"}
+                    and value["erased"] is True
+                )
+                record = value if erased else _object(
+                    value, {"index", "event", "salt"} if hosted else {"index"}, "event"
+                )
                 index = record["index"]
                 if (
                     type(index) is not int
@@ -280,6 +297,9 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
             raise ValueError("checkpoint entry count mismatch")
         stack: list[bytes | None] = []
         commitments: dict[int, str] = {}
+        from_seconds = manifest["from"] // 1000 if manifest["from"] is not None else 0
+        to_seconds = manifest["to"] // 1000 if manifest["to"] is not None else MAX_SAFE_INTEGER
+        erased_event_count = 0
         for index, value in enumerate(entries):
             entry = _object(value, {"index", "t", "c"}, "checkpoint entry")
             if (
@@ -291,6 +311,9 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
                 or not re.fullmatch(r"[0-9a-f]{64}", entry["c"])
             ):
                 raise ValueError("checkpoint entry line invalid")
+            in_range = from_seconds <= entry["t"] <= to_seconds
+            if in_range != (index in event_indexes):
+                raise ValueError("export events do not cover the requested range")
             if index in event_indexes:
                 commitments[index] = entry["c"]
             encoded = jcs({"v": 1, "kind": "audit.event", "t": entry["t"], "c": entry["c"]})
@@ -319,6 +342,9 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
             if commitment is None:
                 raise ValueError("event has no checkpoint entry")
             if manifest["mode"] == "hosted":
+                if record.get("erased") is True:
+                    erased_event_count += 1
+                    continue
                 event = record["event"]
                 salt = record["salt"]
                 if (
@@ -334,8 +360,15 @@ def verify_audit_bundle(data: bytes, log_key: str, *, now: int | None = None) ->
         return {
             "ok": True,
             "eventCount": len(event_records),
+            "erasedEventCount": erased_event_count,
             "checkpointSize": checkpoint["size"],
             "errors": [],
         }
     except (ValueError, TypeError, KeyError, UnicodeError, OSError, zipfile.BadZipFile) as exc:
-        return {"ok": False, "eventCount": 0, "checkpointSize": 0, "errors": [str(exc)]}
+        return {
+            "ok": False,
+            "eventCount": 0,
+            "erasedEventCount": 0,
+            "checkpointSize": 0,
+            "errors": [str(exc)],
+        }

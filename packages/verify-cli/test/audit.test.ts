@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runCli } from "../src/cli.js";
+import { verifyAuditBundleBytes } from "../src/audit-bundle.js";
 
 const vectors = fileURLToPath(new URL("../../../spec/vectors/", import.meta.url));
 
@@ -14,6 +15,12 @@ describe("Audit bundle command", () => {
       0
     );
     expect(
+      verifyAuditBundleBytes(
+        new Uint8Array(await readFile(`${vectors}/audit-hosted-erased.zip`)),
+        values.logKey
+      ).erasedEventCount
+    ).toBe(1);
+    expect(
       await runCli(["audit", `${vectors}/audit-commit-only.zip`, "--log-key", values.logKey])
     ).toBe(0);
     expect(
@@ -21,6 +28,7 @@ describe("Audit bundle command", () => {
     ).toBe(0);
     for (const filename of [
       "audit-hosted-tampered-event.zip",
+      "audit-hosted-tampered-dropped-event.zip",
       "audit-hosted-tampered-entry.zip",
       "audit-hosted-tampered-dropped-entry.zip",
       "audit-hosted-tampered-root.zip"

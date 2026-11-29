@@ -7,5 +7,6 @@ export async function verifyAuditBundleFile(path: string, logKey: string): Promi
   const info = await stat(path);
   if (info.size > MAX_AUDIT_BUNDLE_BYTES) throw new Error("Audit bundle exceeds the size limit");
   const bytes = new Uint8Array(await readFile(path));
-  verifyAuditBundleBytes(bytes, logKey);
+  const report = verifyAuditBundleBytes(bytes, logKey);
+  process.stdout.write(`${JSON.stringify({ ok: true, ...report })}\n`);
 }

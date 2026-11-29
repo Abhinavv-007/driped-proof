@@ -83,13 +83,18 @@ An export ZIP contains `manifest.json`, `entries.jsonl`, numbered
 `parts/part-N.jsonl` files, and `VERIFY.md`. Each line in `entries.jsonl` is
 JCS `{ "index": N, "t": seconds, "c": commitment }` for every checkpoint
 index, including entries outside the event range. A hosted part line is
-`{ "index": N, "event": EVENT, "salt": HEX }`; a commit-only line is
-`{ "index": N }`. The manifest hashes every other file and carries the latest
+`{ "index": N, "event": EVENT, "salt": HEX }` or
+`{ "index": N, "erased": true }`; a commit-only line is `{ "index": N }`.
+The manifest includes `mode`, `from`, and `to`, where range bounds are Unix
+milliseconds or `null`. It hashes every other file and carries the latest
 signed checkpoint and consistency proof. Verifiers recompute the RFC 6962
 root from all entries and require it to match the checkpoint root. Each
-hosted event commitment must match `entries[index].c`. Exports whose hosted
-payload was erased or expired fail rather than claiming to contain the event.
-Export ZIPs and rows are deleted after seven days.
+hosted event commitment must match `entries[index].c`. Verifiers require a
+record for every entry whose timestamp falls within the inclusive range
+`floor(from/1000)` through `floor(to/1000)` (an omitted bound is unbounded),
+reject records outside that range, and report explicit erased markers
+separately from decryptable events. Export ZIPs and rows are deleted after
+seven days.
 
 Threshold alerts use a per-alert encrypted 32-byte secret and fire at most
 once per alert/window. The signature input is `<unix-seconds>.<body>`; the

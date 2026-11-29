@@ -12,9 +12,11 @@
   `node scripts/generate-rights-vector.mjs`; both the TypeScript and Python
   verifiers consume it.
 - `audit-hosted.zip`, `audit-commit-only.zip`, and
-  `audit-1000-commit-only.zip` are valid Driped Audit bundles; the latter tests
-  larger exports in both verifiers.
-  `audit-hosted-tampered-event.zip`, `audit-hosted-tampered-entry.zip`,
+  `audit-1000-commit-only.zip` are valid Driped Audit bundles; the large export
+  verifies in both verifiers. Both verifiers also accept the explicit erased
+  marker in `audit-hosted-erased.zip`.
+  `audit-hosted-tampered-event.zip`, `audit-hosted-tampered-dropped-event.zip`,
+  `audit-hosted-tampered-entry.zip`,
   `audit-hosted-tampered-dropped-entry.zip`, and
   `audit-hosted-tampered-root.zip` are negative vectors. `audit-vectors.json`
   contains the public log verifier key. Generate the ZIPs with

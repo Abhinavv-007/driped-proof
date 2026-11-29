@@ -14,13 +14,18 @@ def test_audit_vectors_verify_and_tampered_variants_fail():
         result = verify_audit_bundle((VECTORS / filename).read_bytes(), values["logKey"])
         assert result["ok"], result["errors"]
         assert result["eventCount"] == 2
+        assert result["erasedEventCount"] == 0
     for filename in (
         "audit-hosted-tampered-event.zip",
+        "audit-hosted-tampered-dropped-event.zip",
         "audit-hosted-tampered-entry.zip",
         "audit-hosted-tampered-dropped-entry.zip",
         "audit-hosted-tampered-root.zip",
     ):
         assert not verify_audit_bundle((VECTORS / filename).read_bytes(), values["logKey"])["ok"]
+    erased = verify_audit_bundle((VECTORS / "audit-hosted-erased.zip").read_bytes(), values["logKey"])
+    assert erased["ok"]
+    assert erased["erasedEventCount"] == 1
 
 
 def test_1000_event_export_vector_verifies():
