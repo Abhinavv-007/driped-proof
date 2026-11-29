@@ -234,13 +234,23 @@ export async function reserveEvent(
   expectedVersion: number,
   expectedStatus: RightsState["status"],
   event: string,
+  reservedAt: number,
   db: D1Database
 ): Promise<number | null> {
   const result = await db
     .prepare(
-      "UPDATE requests SET status = ?, version = version + 1 WHERE user_id = ? AND id = ? AND version = ? AND status = ?"
+      "UPDATE requests SET status = ?, updated_at = ?, version = version + 1 WHERE user_id = ? AND id = ? AND version = ? AND (status = ? OR (status LIKE 'pending:%' AND updated_at < ?)) AND json_extract(state_json, '$.status') = ?"
     )
-    .bind(`pending:${event}`, userId, requestId, expectedVersion, expectedStatus)
+    .bind(
+      `pending:${event}`,
+      reservedAt,
+      userId,
+      requestId,
+      expectedVersion,
+      expectedStatus,
+      reservedAt - 120,
+      expectedStatus
+    )
     .run();
   return (result.meta.changes ?? 0) === 1 ? expectedVersion + 1 : null;
 }

@@ -2,7 +2,8 @@ import { env } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearJwksCacheForTest } from "../src/auth.js";
 import * as authModule from "../src/auth.js";
-import { commitDeadlineEvent, getRequest, updateState } from "../src/data.js";
+import * as dataModule from "../src/data.js";
+import { commitDeadlineEvent, getRequest, reserveEvent, updateState } from "../src/data.js";
 import app from "../src/index.js";
 import type { Env, WorkflowParams } from "../src/types.js";
 import {
@@ -342,6 +343,39 @@ describe("rights API", () => {
       bindings
     );
     await entered;
+    const detail = await authorizedFetch("event-race-user", `/v1/requests/${request.id}`);
+    expect(
+      ((await detail.json()) as { request: { state: { status: string } } }).request.state.status
+    ).toBe("sent");
+    const listed = await authorizedFetch("event-race-user", "/v1/requests");
+    expect(
+      ((await listed.json()) as { requests: Array<{ state: { status: string } }> }).requests[0]
+        ?.state.status
+    ).toBe("sent");
+    const duplicate = await authorizedFetch("event-race-user", "/v1/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        companyId: "company-event-race",
+        type: "access",
+        token: newRequestToken((length) => crypto.getRandomValues(new Uint8Array(length)))
+      })
+    });
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toEqual({ error: "request_already_open" });
+    const pending = await getRequest("event-race-user", request.id, (env as unknown as Env).DB);
+    expect(pending?.state.status).toBe("sent");
+    const deadlineTransition = await commitDeadlineEvent(
+      "event-race-user",
+      request.id,
+      "no_reply",
+      at + 2,
+      "sent",
+      pending!.version,
+      { ...pending!.state, status: "no_reply" },
+      at + 2,
+      (env as unknown as Env).DB
+    );
+    expect(deadlineTransition).toBe(false);
     const reply = await authorizedFetch("event-race-user", `/v1/requests/${request.id}/events`, {
       method: "POST",
       body: JSON.stringify({ event: "reply", at: at + 1, c: "ef".repeat(32) })
@@ -353,6 +387,93 @@ describe("rights API", () => {
     const current = await getRequest("event-race-user", request.id, (env as unknown as Env).DB);
     expect(current?.state.status).toBe("closed");
     expect(current?.events.map(({ event }) => event)).toEqual(["sent", "closed"]);
+  });
+
+  it("takes over reservations older than two minutes using the stored state", async () => {
+    const token = newRequestToken((length) => crypto.getRandomValues(new Uint8Array(length)));
+    const created = await authorizedFetch("stale-event-user", "/v1/requests", {
+      method: "POST",
+      body: JSON.stringify({ companyId: "company-stale-event", type: "access", token })
+    });
+    const { request } = (await created.json()) as { request: { id: string } };
+    const at = Math.floor(Date.now() / 1000);
+    const sent = await authorizedFetch("stale-event-user", `/v1/requests/${request.id}/events`, {
+      method: "POST",
+      body: JSON.stringify({ event: "sent", at, c: "ab".repeat(32) })
+    });
+    expect(sent.status).toBe(201);
+
+    const db = (env as unknown as Env).DB;
+    const current = await getRequest("stale-event-user", request.id, db);
+    const reservedAt = Math.floor(Date.now() / 1000);
+    const reservedVersion = await reserveEvent(
+      "stale-event-user",
+      request.id,
+      current!.version,
+      current!.state.status,
+      "reply",
+      reservedAt,
+      db
+    );
+    expect(reservedVersion).toBe(current!.version + 1);
+    const reservation = await db
+      .prepare("SELECT status, updated_at FROM requests WHERE id = ?")
+      .bind(request.id)
+      .first<{ status: string; updated_at: number }>();
+    expect(reservation).toEqual({ status: "pending:reply", updated_at: reservedAt });
+    await db
+      .prepare("UPDATE requests SET updated_at = ? WHERE id = ?")
+      .bind(reservedAt - 121, request.id)
+      .run();
+
+    const takeover = await authorizedFetch(
+      "stale-event-user",
+      `/v1/requests/${request.id}/events`,
+      {
+        method: "POST",
+        body: JSON.stringify({ event: "closed", at: at + 1, c: "cd".repeat(32) })
+      }
+    );
+    expect(takeover.status).toBe(201);
+    expect(((await takeover.json()) as { state: { status: string } }).state.status).toBe("closed");
+    const closed = await getRequest("stale-event-user", request.id, db);
+    expect(closed?.state.status).toBe("closed");
+    expect(closed?.events.map(({ event }) => event)).toEqual(["sent", "closed"]);
+  });
+
+  it("reverts an event reservation when commitEvent throws", async () => {
+    const token = newRequestToken((length) => crypto.getRandomValues(new Uint8Array(length)));
+    const created = await authorizedFetch("commit-error-user", "/v1/requests", {
+      method: "POST",
+      body: JSON.stringify({ companyId: "company-commit-error", type: "access", token })
+    });
+    const { request } = (await created.json()) as { request: { id: string } };
+    const commit = vi
+      .spyOn(dataModule, "commitEvent")
+      .mockRejectedValueOnce(new Error("D1 unavailable"));
+    const response = await authorizedFetch(
+      "commit-error-user",
+      `/v1/requests/${request.id}/events`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          event: "sent",
+          at: Math.floor(Date.now() / 1000),
+          c: "ab".repeat(32)
+        })
+      }
+    );
+    commit.mockRestore();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "internal_error" });
+    const db = (env as unknown as Env).DB;
+    const current = await getRequest("commit-error-user", request.id, db);
+    expect(current?.state.status).toBe("draft");
+    const row = await db
+      .prepare("SELECT status FROM requests WHERE id = ?")
+      .bind(request.id)
+      .first<{ status: string }>();
+    expect(row?.status).toBe("draft");
   });
 
   it("does not leave an event row when erasure races a pending Proof append", async () => {

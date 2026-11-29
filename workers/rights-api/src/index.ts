@@ -543,46 +543,51 @@ app.post("/v1/requests/:id/events", async (context) => {
     request.version,
     request.state.status,
     event,
+    Math.floor(Date.now() / 1000),
     context.env.DB
   );
   if (reservedVersion === null) throw new HttpFailure(409, "conflict");
   let receipt: unknown | null = null;
   let logIndex: number | null = null;
-  if (cEvents.has(event)) {
-    try {
-      const [appended] = await context.env.PROOF.append(RIGHTS_ORIGIN, [
-        rightsEntry(entryKind(event), at, commitment as string)
-      ]);
-      if (appended === undefined) throw new Error("Proof Core returned no receipt");
-      receipt = appended;
-      logIndex = appended.index;
-    } catch {
-      await revertEvent(
-        userId,
-        requestId,
-        event,
-        reservedVersion,
-        request.state.status,
-        Math.floor(Date.now() / 1000),
-        context.env.DB
-      ).catch(() => undefined);
-      throw new HttpFailure(503, "log_unavailable");
+  try {
+    if (cEvents.has(event)) {
+      try {
+        const [appended] = await context.env.PROOF.append(RIGHTS_ORIGIN, [
+          rightsEntry(entryKind(event), at, commitment as string)
+        ]);
+        if (appended === undefined) throw new Error("Proof Core returned no receipt");
+        receipt = appended;
+        logIndex = appended.index;
+      } catch {
+        throw new HttpFailure(503, "log_unavailable");
+      }
     }
+    const committed = await commitEvent(
+      userId,
+      requestId,
+      event,
+      reservedVersion,
+      at,
+      typeof commitment === "string" ? commitment : null,
+      logIndex,
+      receipt,
+      nextState,
+      Math.floor(Date.now() / 1000),
+      context.env.DB
+    );
+    if (!committed) throw new HttpFailure(409, "conflict");
+  } catch (error) {
+    await revertEvent(
+      userId,
+      requestId,
+      event,
+      reservedVersion,
+      request.state.status,
+      Math.floor(Date.now() / 1000),
+      context.env.DB
+    ).catch(() => undefined);
+    throw error;
   }
-  const committed = await commitEvent(
-    userId,
-    requestId,
-    event,
-    reservedVersion,
-    at,
-    typeof commitment === "string" ? commitment : null,
-    logIndex,
-    receipt,
-    nextState,
-    Math.floor(Date.now() / 1000),
-    context.env.DB
-  );
-  if (!committed) throw new HttpFailure(409, "conflict");
   if (nextState.status !== "draft") await rescheduleDeadline(context.env, userId, requestId);
   return context.json({ state: nextState, receipt, logIndex }, 201);
 });
