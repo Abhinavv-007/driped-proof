@@ -32,6 +32,18 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7))
 
+  packages/ballot-crypto:
+    dependencies:
+      "@driped/proof":
+        specifier: workspace:*
+        version: link:../proof
+      "@noble/curves":
+        specifier: ^2.0.1
+        version: 2.4.0
+      "@noble/hashes":
+        specifier: ^2.0.1
+        version: 2.4.0
+
   packages/proof:
     dependencies:
       "@noble/curves":
