@@ -280,7 +280,8 @@ app.all("/v1/elections/:id/cast", async (context) => {
       value,
       bytes,
       context.req.header("cf-connecting-ip") ?? "unknown",
-      testProofFault(context, "publish-then-throw")
+      testProofFault(context, "publish-then-throw"),
+      testProofFault(context, "before-publish")
     )
   );
 });
@@ -294,7 +295,8 @@ app.all("/v1/elections/:id/close", async (context) => {
     await room.close(
       bearerToken(context.req.raw),
       value,
-      testProofFault(context, "publish-then-throw")
+      testProofFault(context, "publish-then-throw"),
+      testProofFault(context, "before-publish")
     )
   );
 });

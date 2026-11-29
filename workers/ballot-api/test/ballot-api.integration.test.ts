@@ -195,10 +195,14 @@ function createElectionVerifier(
 async function finishElectionAndVerify(
   fixture: Awaited<ReturnType<typeof makeFixture>>,
   tokens: Tokens,
-  firstCommitAlreadyPublished = false
+  options: {
+    firstCommitAlreadyPublished?: boolean;
+    failLastCastBeforePublish?: boolean;
+    failCloseReconciliation?: boolean;
+  } = {}
 ): Promise<void> {
   const id = fixture.manifest.id;
-  const commits = firstCommitAlreadyPublished ? fixture.commits.slice(1) : fixture.commits;
+  const commits = options.firstCommitAlreadyPublished ? fixture.commits.slice(1) : fixture.commits;
   for (const commit of commits) {
     const trusteeToken = tokens.trusteeTokens[commit.index - 1];
     if (trusteeToken === undefined) throw new Error("Missing trustee token");
@@ -222,12 +226,44 @@ async function finishElectionAndVerify(
     expect(response.response.status).toBe(200);
   }
   await openElection(fixture, tokens);
-  for (const ballot of fixture.ballots) {
-    const response = await post(`/v1/elections/${id}/cast`, ballot);
-    expect(response.response.status).toBe(200);
+  for (let index = 0; index < fixture.ballots.length; index += 1) {
+    const ballot = fixture.ballots[index];
+    if (ballot === undefined) throw new Error("Missing fixture ballot");
+    if (options.failLastCastBeforePublish && index === fixture.ballots.length - 1) {
+      const interrupted = await request(`/v1/elections/${id}/cast`, {
+        method: "POST",
+        body: ballot,
+        headers: { "x-test-proof-fault": "before-publish" }
+      });
+      expectError(interrupted, 503, "log_unavailable");
+    } else {
+      const response = await post(`/v1/elections/${id}/cast`, ballot);
+      expect(response.response.status).toBe(200);
+    }
+  }
+  if (options.failCloseReconciliation) {
+    const interrupted = await request(`/v1/elections/${id}/close`, {
+      method: "POST",
+      body: { election: id, force: true },
+      token: tokens.organizerToken,
+      headers: { "x-test-proof-fault": "before-publish" }
+    });
+    expectError(interrupted, 503, "log_unavailable");
   }
   const closed = await closeElection(fixture, tokens);
   expect(closed.response.status).toBe(200);
+  const board = await request<Array<{ index: number; kind: string }>>(
+    `/v1/elections/${id}/board?from=0&limit=200`
+  );
+  expect(board.response.status).toBe(200);
+  const casts = board.body.filter((entry) => entry.kind === "ballot.cast");
+  const closeEntry = board.body.find((entry) => entry.kind === "ballot.close");
+  const lastCast = casts.at(-1);
+  if (closeEntry === undefined || lastCast === undefined) {
+    throw new Error("Missing cast or close entry");
+  }
+  expect(casts).toHaveLength(fixture.ballots.length);
+  expect(lastCast.index).toBeLessThan(closeEntry.index);
   for (let trusteeIndex = 1; trusteeIndex <= fixture.manifest.trustees.k; trusteeIndex += 1) {
     const partial = fixture.partialBodies.get(trusteeIndex);
     const trusteeToken = tokens.trusteeTokens[trusteeIndex - 1];
@@ -690,8 +726,20 @@ describe("ballot-api HTTP Worker", () => {
         trusteeToken
       );
       expect(committed.response.status).toBe(200);
-      await finishElectionAndVerify(fixture, created.body, true);
+      await finishElectionAndVerify(fixture, created.body, {
+        firstCommitAlreadyPublished: true
+      });
     }
+  });
+
+  it("reconciles a pending cast before publishing close", async () => {
+    const manifest = { ...fixtureManifest(1), id: "pending-cast-close-election" };
+    const fixture = await makeFixture(1, manifest);
+    const tokens = await createElection(fixture);
+    await finishElectionAndVerify(fixture, tokens, {
+      failLastCastBeforePublish: true,
+      failCloseReconciliation: true
+    });
   });
 
   it("rejects a degenerate joint key before appending the final trustee commitment", async () => {

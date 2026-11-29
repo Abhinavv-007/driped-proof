@@ -601,9 +601,10 @@ export class ElectionRoom extends DurableObject<Env> {
     input: unknown,
     rawBody: Uint8Array,
     ip: string,
-    throwAfterPublish = false
+    throwAfterPublish = false,
+    throwBeforePublish = false
   ): Promise<RoomResult<CastResponse>> {
-    const operation = this.processCast(input, rawBody, ip, throwAfterPublish);
+    const operation = this.processCast(input, rawBody, ip, throwAfterPublish, throwBeforePublish);
     this.inFlightCasts.add(operation);
     return operation
       .then(
@@ -616,7 +617,8 @@ export class ElectionRoom extends DurableObject<Env> {
   close(
     token: string | null,
     input: unknown,
-    throwAfterPublish = false
+    throwAfterPublish = false,
+    throwBeforePublish = false
   ): Promise<RoomResult<EntryResponse>> {
     return this.execute(() =>
       this.withTransition(async () => {
@@ -631,6 +633,7 @@ export class ElectionRoom extends DurableObject<Env> {
         }
         const phase = this.phase();
         if (phase === "closed") {
+          await this.reconcilePending();
           const existing = this.entries("ballot.close").at(-1);
           if (existing !== undefined) {
             return { index: existing.idx, receipt: parseJson<Receipt>(existing.receipt) };
@@ -643,7 +646,26 @@ export class ElectionRoom extends DurableObject<Env> {
         const force = input.force === true;
         if (!force && timestamp < manifest.closes) fail(409, "election_not_closed");
         if (force && timestamp < manifest.opens) fail(409, "election_not_open");
+        this.closingInProgress = true;
         try {
+          this.ctx.storage.transactionSync(() => {
+            this.setMeta("phase", "closing");
+            this.setMeta("closing_timestamp", String(timestamp));
+          });
+          await this.waitForCasts();
+          await this.reconcilePending({ includeClose: false, throwBeforePublish });
+          if (this.hasPendingNonClose()) fail(503, "log_unavailable");
+          const pendingClose = this.pendingByKind("ballot.close");
+          if (pendingClose !== undefined) {
+            return await this.withPendingQueue(() =>
+              this.publishPending(
+                this.origin(),
+                pendingClose,
+                throwAfterPublish,
+                throwBeforePublish
+              )
+            );
+          }
           return await this.appendEvent(
             this.origin(),
             "ballot.close",
@@ -652,10 +674,10 @@ export class ElectionRoom extends DurableObject<Env> {
               timestamp,
               completePhase: "closed",
               throwAfterPublish,
+              throwBeforePublish,
               beforePublish: this.waitForCasts.bind(this)
             },
             () => {
-              this.closingInProgress = true;
               this.setMeta("phase", "closing");
               this.setMeta("closing_timestamp", String(timestamp));
             }
@@ -663,7 +685,7 @@ export class ElectionRoom extends DurableObject<Env> {
         } finally {
           this.closingInProgress = false;
         }
-      })
+      }, false)
     );
   }
 
@@ -914,7 +936,8 @@ export class ElectionRoom extends DurableObject<Env> {
     input: unknown,
     rawBody: Uint8Array,
     ip: string,
-    throwAfterPublish: boolean
+    throwAfterPublish: boolean,
+    throwBeforePublish: boolean
   ): Promise<CastResponse> {
     const timestamp = this.now();
     this.enforceIpRateLimit(ip, timestamp);
@@ -974,7 +997,8 @@ export class ElectionRoom extends DurableObject<Env> {
           credential,
           tracker,
           rawDigest: sha256(rawBody),
-          throwAfterPublish
+          throwAfterPublish,
+          throwBeforePublish
         },
         () => {
           const current = this.latestCast(credential);
@@ -1111,18 +1135,35 @@ export class ElectionRoom extends DurableObject<Env> {
     return next;
   }
 
-  private reconcilePending(options: { throwBeforePublish?: boolean } = {}): Promise<void> {
+  private reconcilePending(
+    options: { includeClose?: boolean; throwBeforePublish?: boolean } = {}
+  ): Promise<void> {
     return this.withPendingQueue(() => this.reconcilePendingRows(options));
   }
 
-  private async reconcilePendingRows(options: { throwBeforePublish?: boolean } = {}): Promise<void> {
+  private async reconcilePendingRows(
+    options: { includeClose?: boolean; throwBeforePublish?: boolean } = {}
+  ): Promise<void> {
     const rows = this.ctx.storage.sql
       .exec<PendingRow>(
         "SELECT id, kind, entry, body, credential, tracker, raw_digest, complete_phase FROM pending ORDER BY CASE WHEN kind = 'ballot.close' THEN 1 ELSE 0 END, id"
       )
       .toArray();
     for (const row of rows) {
-      if (this.closingInProgress && row.kind === "ballot.close") continue;
+      if (
+        row.kind === "ballot.close" &&
+        (this.closingInProgress || options.includeClose === false)
+      ) {
+        continue;
+      }
+      if (row.kind === "ballot.cast" && this.countKind("ballot.close") > 0) {
+        this.ctx.storage.sql.exec("DELETE FROM pending WHERE id = ?", row.id);
+        console.error("Discarded pending ballot.cast after ballot.close", {
+          id: row.id,
+          origin: this.origin()
+        });
+        continue;
+      }
       await this.publishPending(
         this.origin(),
         row,
@@ -1145,6 +1186,25 @@ export class ElectionRoom extends DurableObject<Env> {
     return (
       (this.ctx.storage.sql
         .exec<CountRow>("SELECT COUNT(*) AS count FROM pending WHERE kind = ?", kind)
+        .toArray()[0]?.count ?? 0) > 0
+    );
+  }
+
+  private pendingByKind(kind: string): PendingRow | undefined {
+    return this.ctx.storage.sql
+      .exec<PendingRow>(
+        "SELECT id, kind, entry, body, credential, tracker, raw_digest, complete_phase FROM pending WHERE kind = ? ORDER BY id LIMIT 1",
+        kind
+      )
+      .toArray()[0];
+  }
+
+  private hasPendingNonClose(): boolean {
+    return (
+      (this.ctx.storage.sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) AS count FROM pending WHERE kind <> 'ballot.close'"
+        )
         .toArray()[0]?.count ?? 0) > 0
     );
   }
