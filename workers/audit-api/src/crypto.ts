@@ -142,7 +142,7 @@ export async function eventDek(
   now: number
 ): Promise<Uint8Array> {
   const existing = await getWrappedDek(tenantId, logId, subjectKey, generation, env.DB);
-  const keyContext = `log/${logId}/subject/${subjectKey}/generation/${generation}`;
+  const keyContext = eventKekContext(logId, subjectKey, generation);
   const kek = await deriveKek(env, tenantId, keyContext);
   if (existing !== null) return unwrapDek(kek, existing);
   const dek = randomBytes(32);
@@ -162,12 +162,13 @@ export async function existingEventDek(
   generation: number,
   wrapped: Uint8Array
 ): Promise<Uint8Array> {
-  const kek = await deriveKek(
-    env,
-    tenantId,
-    `log/${logId}/subject/${subjectKey}/generation/${generation}`
-  );
+  const kek = await deriveKek(env, tenantId, eventKekContext(logId, subjectKey, generation));
   return unwrapDek(kek, wrapped);
+}
+
+function eventKekContext(logId: string, subjectKey: string, generation: number): string {
+  const context = `log/${logId}/subject/${subjectKey}`;
+  return generation === 0 ? context : `${context}/generation/${generation}`;
 }
 
 function associatedData(logId: string, eventId: string): Uint8Array {
