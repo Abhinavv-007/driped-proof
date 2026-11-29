@@ -20,18 +20,20 @@ const RETENTION_CHUNK_SIZE = 200;
 const RETENTION_CHUNK_QUERY_COST = 1 + RETENTION_CHUNK_SIZE * 2;
 export const SCHEDULED_D1_QUERY_BUDGET = 1_000;
 export const EXPIRED_EXPORT_CLEANUP_LIMIT = 100;
-export const EXPIRED_EXPORT_CLEANUP_QUERY_RESERVE = 1 + EXPIRED_EXPORT_CLEANUP_LIMIT;
+export const ALERT_FIRE_PRUNE_QUERY_COST = 1;
+export const SCHEDULED_CLEANUP_QUERY_RESERVE =
+  1 + EXPIRED_EXPORT_CLEANUP_LIMIT + ALERT_FIRE_PRUNE_QUERY_COST;
 
 export async function drainExpiredEvents(
   env: Env,
   now = Date.now(),
   queryBudget = SCHEDULED_D1_QUERY_BUDGET,
-  exportCleanupQueryReserve = EXPIRED_EXPORT_CLEANUP_QUERY_RESERVE
+  scheduledCleanupQueryReserve = SCHEDULED_CLEANUP_QUERY_RESERVE
 ): Promise<boolean> {
   let remainingBudget = queryBudget;
   let backlogRemains = false;
 
-  while (remainingBudget - exportCleanupQueryReserve >= RETENTION_CHUNK_QUERY_COST) {
+  while (remainingBudget - scheduledCleanupQueryReserve >= RETENTION_CHUNK_QUERY_COST) {
     const rows = await expiredEvents(now, RETENTION_CHUNK_SIZE + 1, env.DB);
     remainingBudget -= 1;
     const chunk = rows.slice(0, RETENTION_CHUNK_SIZE);
@@ -48,7 +50,7 @@ export async function drainExpiredEvents(
     if (!backlogRemains) return false;
   }
 
-  if (!backlogRemains && remainingBudget - exportCleanupQueryReserve >= 1) {
+  if (!backlogRemains && remainingBudget - scheduledCleanupQueryReserve >= 1) {
     backlogRemains = (await expiredEvents(now, 1, env.DB)).length > 0;
   }
   if (backlogRemains) await env.AUDIT_EXPORT.send({ type: "retention" });

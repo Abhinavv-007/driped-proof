@@ -3,13 +3,104 @@ import { encodeBase64, encodeHex } from "@driped/proof";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { evaluateAlerts } from "../src/alerts.js";
+import { evaluateAlerts, processAlertJob } from "../src/alerts.js";
 import { encryptAlertSecret } from "../src/crypto.js";
 import { createAlert, createLog, createTenant, insertEvent, insertEvents } from "../src/data.js";
-import type { AlertRow, AuditEventRow, Env } from "../src/types.js";
+import type { AlertRow, AlertsMessage, AuditEventRow, Env } from "../src/types.js";
 
 const now = 1_700_000_000_000;
 const encoder = new TextEncoder();
+
+async function createDedupeFixture(logId: string) {
+  const tenantId = crypto.randomUUID();
+  const testEnv = Object.assign(Object.create(env), {
+    AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(7)),
+    WEBHOOK_SIGNING_SALT: "test-webhook-salt"
+  }) as Env;
+  await createTenant(
+    tenantId,
+    `alert-dedupe-${logId}`,
+    "Alert dedupe",
+    "owner",
+    `alert-dedupe-${logId}-console`,
+    now,
+    env.DB
+  );
+  await createLog(tenantId, logId, "Alert dedupe", "hosted", 400, now, env.DB);
+  return { tenantId, logId, testEnv };
+}
+
+async function createDedupeAlert(
+  tenantId: string,
+  logId: string,
+  testEnv: Env,
+  config: Pick<AlertRow, "alertId" | "action" | "perActor" | "threshold" | "windowSeconds">
+): Promise<void> {
+  await createAlert(
+    {
+      ...config,
+      tenantId,
+      logId,
+      webhookUrl: `https://hooks.example.com/audit/${config.alertId}`,
+      encryptedSecret: await encryptAlertSecret(
+        testEnv,
+        tenantId,
+        config.alertId,
+        new Uint8Array(32).fill(13)
+      ),
+      createdAt: now
+    },
+    env.DB
+  );
+}
+
+function dedupeEvent(
+  tenantId: string,
+  logId: string,
+  eventId: string,
+  eventTs: number,
+  action: string,
+  actor: string,
+  logIndex: number
+): AuditEventRow {
+  return {
+    tenantId,
+    logId,
+    eventId,
+    mode: "hosted",
+    commitment: "a".repeat(64),
+    eventTs,
+    actor,
+    action,
+    resource: `/${eventId}`,
+    source: "test",
+    seq: logIndex,
+    subjectHash: null,
+    dekGeneration: 0,
+    status: "integrated",
+    logIndex,
+    createdAt: eventTs,
+    expiresAt: eventTs + 400 * 86_400_000
+  };
+}
+
+async function evaluateAlertJob(
+  testEnv: Env,
+  tenantId: string,
+  logId: string,
+  alertIds: string[],
+  eventIds: string[],
+  evaluatedAt: number
+): Promise<void> {
+  await processAlertJob(testEnv, {
+    type: "alerts",
+    tenantId,
+    logId,
+    alertIds,
+    eventIds,
+    evaluatedAt
+  } as unknown as AlertsMessage);
+}
 
 beforeEach(async () => {
   await env.DB.exec(
@@ -52,7 +143,6 @@ describe("Audit webhook alerts", () => {
       windowSeconds: 60,
       webhookUrl: "https://hooks.example.com/audit",
       encryptedSecret: await encryptAlertSecret(testEnv, tenantId, alertId, secret),
-      lastFiredWindow: null,
       createdAt: now
     };
     await createAlert(alert, env.DB);
@@ -127,7 +217,6 @@ describe("Audit webhook alerts", () => {
       windowSeconds: 10,
       webhookUrl: "https://hooks.example.com/audit",
       encryptedSecret: await encryptAlertSecret(testEnv, tenantId, alertId, secret),
-      lastFiredWindow: null,
       createdAt: now
     };
     await createAlert(alert, env.DB);
@@ -211,7 +300,6 @@ describe("Audit webhook alerts", () => {
             alertId,
             new Uint8Array(32).fill(13)
           ),
-          lastFiredWindow: null,
           createdAt: now
         },
         env.DB
@@ -292,7 +380,6 @@ describe("Audit webhook alerts", () => {
           alertId,
           new Uint8Array(32).fill(13)
         ),
-        lastFiredWindow: null,
         createdAt: now
       },
       env.DB
@@ -362,7 +449,6 @@ describe("Audit webhook alerts", () => {
           alertId,
           new Uint8Array(32).fill(13)
         ),
-        lastFiredWindow: null,
         createdAt: now
       },
       env.DB
@@ -396,5 +482,124 @@ describe("Audit webhook alerts", () => {
 
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
     expect(JSON.parse(String(request?.body)).count).toBe(10);
+  });
+
+  it("deduplicates the same event window across ingest-time boundaries", async () => {
+    const { tenantId, logId, testEnv } = await createDedupeFixture("alert-event-boundary");
+    const alertId = "alert-event-boundary-rule";
+    await createDedupeAlert(tenantId, logId, testEnv, {
+      alertId,
+      action: "record.read",
+      perActor: false,
+      threshold: 2,
+      windowSeconds: 60
+    });
+    const events = [
+      dedupeEvent(tenantId, logId, "boundary-event-1", now, "record.read", "service", 0),
+      dedupeEvent(tenantId, logId, "boundary-event-2", now + 1_000, "record.read", "service", 1)
+    ];
+    await insertEvents(events, env.DB);
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const ingestBoundary = (Math.floor(now / 60_000) + 1) * 60_000;
+
+    await evaluateAlertJob(
+      testEnv,
+      tenantId,
+      logId,
+      [alertId],
+      events.map((event) => event.eventId),
+      ingestBoundary - 1
+    );
+    await evaluateAlertJob(
+      testEnv,
+      tenantId,
+      logId,
+      [alertId],
+      events.map((event) => event.eventId),
+      ingestBoundary + 1
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires for distinct non-overlapping event-time windows in one ingest window", async () => {
+    const { tenantId, logId, testEnv } = await createDedupeFixture("alert-distinct-event-windows");
+    const alertId = "alert-distinct-event-windows-rule";
+    await createDedupeAlert(tenantId, logId, testEnv, {
+      alertId,
+      action: "record.write",
+      perActor: false,
+      threshold: 2,
+      windowSeconds: 10
+    });
+    const events = [
+      dedupeEvent(
+        tenantId,
+        logId,
+        "burst-one-event-1",
+        now + 100_000,
+        "record.write",
+        "service",
+        0
+      ),
+      dedupeEvent(
+        tenantId,
+        logId,
+        "burst-one-event-2",
+        now + 101_000,
+        "record.write",
+        "service",
+        1
+      ),
+      dedupeEvent(
+        tenantId,
+        logId,
+        "burst-two-event-1",
+        now + 120_000,
+        "record.write",
+        "service",
+        2
+      ),
+      dedupeEvent(tenantId, logId, "burst-two-event-2", now + 121_000, "record.write", "service", 3)
+    ];
+    await insertEvents(events, env.DB);
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [events[1]!.eventId], now);
+    await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [events[3]!.eventId], now);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("deduplicates per-actor alerts independently for each actor", async () => {
+    const { tenantId, logId, testEnv } = await createDedupeFixture("alert-per-actor-dedupe");
+    const alertId = "alert-per-actor-dedupe-rule";
+    await createDedupeAlert(tenantId, logId, testEnv, {
+      alertId,
+      action: "record.read",
+      perActor: true,
+      threshold: 1,
+      windowSeconds: 60
+    });
+    const events = [
+      dedupeEvent(tenantId, logId, "actor-event-a", now, "record.read", "actor-a", 0),
+      dedupeEvent(tenantId, logId, "actor-event-b", now, "record.read", "actor-b", 1)
+    ];
+    await insertEvents(events, env.DB);
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [events[0]!.eventId], now);
+    await evaluateAlertJob(testEnv, tenantId, logId, [alertId], [events[1]!.eventId], now);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

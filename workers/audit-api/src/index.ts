@@ -56,6 +56,7 @@ import {
   markExportFailed,
   oldExports,
   pendingExpiredExports,
+  pruneAlertFires,
   markExportCleanupComplete
 } from "./data.js";
 import {
@@ -703,7 +704,6 @@ app.post("/v1/console/logs/:logId/alerts", async (context) => {
     windowSeconds: body.windowSeconds,
     webhookUrl: body.webhookUrl,
     encryptedSecret,
-    lastFiredWindow: null,
     createdAt: currentTime(context.env)
   };
   await createAlert(alert, context.env.DB);
@@ -1038,6 +1038,7 @@ export async function runScheduled(
   for (const exported of await pendingExpiredExports(EXPIRED_EXPORT_CLEANUP_LIMIT, env.DB)) {
     await cleanupExpiredExport(env, exported);
   }
+  await pruneAlertFires(now, env.DB);
   for (const candidate of await heartbeatCandidates(env.DB)) {
     const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;
     if (now - baseline <= 900_000) {

@@ -91,7 +91,6 @@ describe("durable audit alert jobs", () => {
           alertId,
           new Uint8Array(32).fill(index + 10)
         ),
-        lastFiredWindow: null,
         createdAt: now + index
       };
       await createAlert(alert, env.DB);
@@ -219,7 +218,6 @@ describe("durable audit alert jobs", () => {
             lateAlertId,
             new Uint8Array(32).fill(99)
           ),
-          lastFiredWindow: null,
           createdAt: now + 100
         },
         env.DB
@@ -313,7 +311,6 @@ describe("durable audit alert jobs", () => {
             alertId,
             new Uint8Array(32).fill(index + 10)
           ),
-          lastFiredWindow: null,
           createdAt: now + index
         },
         env.DB

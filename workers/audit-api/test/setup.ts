@@ -5,6 +5,7 @@ import commitIdempotency from "../migrations/0002_commit_event_idempotency.sql?r
 import dekGenerations from "../migrations/0003_dek_generations.sql?raw";
 import destroyedDekGeneration from "../migrations/0004_destroyed_dek_generation.sql?raw";
 import exportErrorCode from "../migrations/0005_audit_export_error_code.sql?raw";
+import alertFires from "../migrations/0006_alert_fires.sql?raw";
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, [
@@ -39,6 +40,13 @@ beforeAll(async () => {
     {
       name: "0005_audit_export_error_code.sql",
       queries: exportErrorCode
+        .split(";")
+        .map((statement) => statement.trim())
+        .filter(Boolean)
+    },
+    {
+      name: "0006_alert_fires.sql",
+      queries: alertFires
         .split(";")
         .map((statement) => statement.trim())
         .filter(Boolean)

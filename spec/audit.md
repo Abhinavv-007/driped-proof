@@ -102,7 +102,9 @@ separately from decryptable events. Export ZIPs and rows are deleted after
 seven days.
 
 Threshold alerts use a per-alert encrypted 32-byte secret and fire at most
-once per alert/window. The signature input is `<unix-seconds>.<body>`; the
+once for each alert, actor (when per-actor), and overlapping event-time
+window. Event-time windows use the configured duration; ingest time does not
+change deduplication. The signature input is `<unix-seconds>.<body>`; the
 `x-driped-signature` header is `t=<seconds>,v1=<hex-HMAC-SHA256>`. Webhook
 requests use HTTPS, reject local/IP-literal destinations, do not follow
 redirects, and have a short timeout.

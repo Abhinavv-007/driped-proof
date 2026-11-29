@@ -5,9 +5,11 @@ import { decryptEventPayload, payloadKey, storeHostedEvent } from "../src/events
 import { createApiKey as generateApiKey, subjectHash } from "../src/crypto.js";
 import {
   createApiKey as createKeyRecord,
+  createAlert,
   createExport,
   createLog,
   createTenant,
+  claimAlertEventWindow,
   destroySubjectDek,
   dueErasures,
   getErasure,
@@ -426,6 +428,25 @@ describe("Audit retention and erasure", () => {
     await markExportReady(exportId, objectKey, env.DB);
     await env.EVENTS.put(objectKey, new Uint8Array([1]));
     await scheduleErasure(tenantId, erasureLogId, digest, now, 0, "backlog test", env.DB);
+    const alertId = crypto.randomUUID();
+    await createAlert(
+      {
+        alertId,
+        tenantId,
+        logId: erasureLogId,
+        action: "record.read",
+        perActor: false,
+        threshold: 1,
+        windowSeconds: 60,
+        webhookUrl: "https://hooks.example.com/audit",
+        encryptedSecret: new Uint8Array(32).fill(1),
+        createdAt: now
+      },
+      env.DB
+    );
+    const expiredWindowTo = now - 3_650 * day - 1;
+    await claimAlertEventWindow(alertId, "", expiredWindowTo - day, expiredWindowTo, env.DB);
+    await claimAlertEventWindow(alertId, "", now - 60_000, now, env.DB);
 
     let statements = 0;
     const budget = 600;
@@ -452,6 +473,12 @@ describe("Audit retention and erasure", () => {
     await expect(runScheduled(scheduledEnv, now, budget)).resolves.toBeUndefined();
     expect((await getErasure(tenantId, erasureLogId, digest, env.DB))?.state).toBe("destroyed");
     expect(await env.EVENTS.get(objectKey)).toBeNull();
+    const remainingAlertFires = await env.DB.prepare(
+      "SELECT window_to FROM alert_fires WHERE alert_id = ? ORDER BY window_to"
+    )
+      .bind(alertId)
+      .all<{ window_to: number }>();
+    expect(remainingAlertFires.results?.map((row) => row.window_to)).toEqual([now]);
     const remaining = await env.DB.prepare(
       "SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id = ? AND log_id = ? AND actor IS NOT NULL"
     )

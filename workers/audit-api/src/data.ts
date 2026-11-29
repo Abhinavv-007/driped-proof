@@ -56,7 +56,6 @@ interface AlertDbRow {
   window_seconds: number;
   webhook_url: string;
   encrypted_secret: ArrayBuffer;
-  last_fired_window: number | null;
   created_at: number;
 }
 
@@ -131,7 +130,6 @@ function toAlert(row: AlertDbRow): AlertRow {
     windowSeconds: row.window_seconds,
     webhookUrl: row.webhook_url,
     encryptedSecret: new Uint8Array(row.encrypted_secret),
-    lastFiredWindow: row.last_fired_window,
     createdAt: row.created_at
   };
 }
@@ -891,12 +889,13 @@ export async function alertEventTimestamps(
   action: string,
   eventTs: number,
   windowMs: number,
-  actor: string | undefined,
+  actor: string | null | undefined,
   threshold: number,
   db: D1Database
 ): Promise<number[]> {
-  const actorFilter = actor === undefined ? "" : " AND actor = ?";
-  const actorValue = actor === undefined ? [] : [actor];
+  const actorFilter =
+    actor === undefined ? "" : actor === null ? " AND actor IS NULL" : " AND actor = ?";
+  const actorValue = typeof actor === "string" ? [actor] : [];
   const limit = Math.max(1, threshold);
   const rows = await db
     .prepare(
@@ -939,11 +938,12 @@ export async function countAlertEventsInWindow(
   action: string,
   from: number,
   to: number,
-  actor: string | undefined,
+  actor: string | null | undefined,
   db: D1Database
 ): Promise<number> {
-  const actorFilter = actor === undefined ? "" : " AND actor = ?";
-  const actorValue = actor === undefined ? [] : [actor];
+  const actorFilter =
+    actor === undefined ? "" : actor === null ? " AND actor IS NULL" : " AND actor = ?";
+  const actorValue = typeof actor === "string" ? [actor] : [];
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS count FROM audit_events
@@ -962,7 +962,7 @@ export async function listAlerts(
 ): Promise<AlertRow[]> {
   const rows = await db
     .prepare(
-      "SELECT alert_id, tenant_id, log_id, action, per_actor, threshold, window_seconds, webhook_url, encrypted_secret, last_fired_window, created_at FROM alerts WHERE tenant_id = ? AND log_id = ? AND revoked_at IS NULL ORDER BY created_at, alert_id"
+      "SELECT alert_id, tenant_id, log_id, action, per_actor, threshold, window_seconds, webhook_url, encrypted_secret, created_at FROM alerts WHERE tenant_id = ? AND log_id = ? AND revoked_at IS NULL ORDER BY created_at, alert_id"
     )
     .bind(tenantId, logId)
     .all<AlertDbRow>();
@@ -972,7 +972,7 @@ export async function listAlerts(
 export async function createAlert(alert: AlertRow, db: D1Database): Promise<void> {
   await db
     .prepare(
-      "INSERT INTO alerts (alert_id, tenant_id, log_id, action, per_actor, threshold, window_seconds, webhook_url, encrypted_secret, last_fired_window, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO alerts (alert_id, tenant_id, log_id, action, per_actor, threshold, window_seconds, webhook_url, encrypted_secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     .bind(
       alert.alertId,
@@ -984,7 +984,6 @@ export async function createAlert(alert: AlertRow, db: D1Database): Promise<void
       alert.windowSeconds,
       alert.webhookUrl,
       alert.encryptedSecret,
-      alert.lastFiredWindow,
       alert.createdAt
     )
     .run();
@@ -1006,19 +1005,34 @@ export async function revokeAlert(
   return (result.meta.changes ?? 0) === 1;
 }
 
-export async function claimAlertWindow(
+export async function claimAlertEventWindow(
   alertId: string,
-  windowStart: number,
-  now: number,
+  actorKey: string,
+  windowFrom: number,
+  windowTo: number,
   db: D1Database
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      "INSERT OR IGNORE INTO alert_fires (alert_id, window_start, created_at) VALUES (?, ?, ?)"
+      `INSERT INTO alert_fires (alert_id, actor_key, window_from, window_to)
+       SELECT ?, ?, ?, ?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM alert_fires
+         WHERE alert_id = ? AND actor_key = ? AND window_from <= ? AND window_to >= ?
+       )`
     )
-    .bind(alertId, windowStart, now)
+    .bind(alertId, actorKey, windowFrom, windowTo, alertId, actorKey, windowTo, windowFrom)
     .run();
   return (result.meta.changes ?? 0) === 1;
+}
+
+const MAX_AUDIT_RETENTION_MS = 3_650 * 86_400_000;
+
+export async function pruneAlertFires(now: number, db: D1Database): Promise<void> {
+  await db
+    .prepare("DELETE FROM alert_fires WHERE window_to < ?")
+    .bind(now - MAX_AUDIT_RETENTION_MS)
+    .run();
 }
 
 export async function createExport(

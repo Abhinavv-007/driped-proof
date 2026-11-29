@@ -110,7 +110,6 @@ export interface AlertRow {
   windowSeconds: number;
   webhookUrl: string;
   encryptedSecret: Uint8Array;
-  lastFiredWindow: number | null;
   createdAt: number;
 }
 

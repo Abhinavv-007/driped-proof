@@ -3,7 +3,7 @@ import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
   alertEventTimestamps,
-  claimAlertWindow,
+  claimAlertEventWindow,
   countAlertEventsInWindow,
   getEventsByIds,
   listAlerts
@@ -13,6 +13,12 @@ import type { AlertsMessage, AlertRow, AuditEventRow, Env } from "./types.js";
 
 const encoder = new TextEncoder();
 const ALERT_JOB_QUERY_BUDGET = 128;
+
+function alertActorKey(actor: string | null | undefined): string {
+  if (actor === undefined) return "";
+  if (actor === null) return "\u0000";
+  return `\u0001${actor}`;
+}
 
 function windowContainingEvent(
   timestamps: readonly number[],
@@ -41,7 +47,7 @@ async function evaluateAlert(
   alert: AlertRow
 ): Promise<number> {
   if (event.action === null || alert.action !== event.action) return 0;
-  const actor = alert.perActor ? (event.actor ?? undefined) : undefined;
+  const actor = alert.perActor ? event.actor : undefined;
   const windowMs = alert.windowSeconds * 1000;
   const timestamps = await alertEventTimestamps(
     event.tenantId,
@@ -66,8 +72,17 @@ async function evaluateAlert(
   );
   if (count < alert.threshold) return 2;
   const nowSeconds = Math.floor(now / 1000);
-  const windowStart = Math.floor(nowSeconds / alert.windowSeconds) * alert.windowSeconds;
-  if (!(await claimAlertWindow(alert.alertId, windowStart, nowSeconds, env.DB))) return 3;
+  if (
+    !(await claimAlertEventWindow(
+      alert.alertId,
+      alertActorKey(actor),
+      window.from,
+      window.to,
+      env.DB
+    ))
+  ) {
+    return 3;
+  }
   const secret = await decryptAlertSecret(
     env,
     event.tenantId,
@@ -79,7 +94,7 @@ async function evaluateAlert(
     action: alert.action,
     count,
     windowSeconds: alert.windowSeconds,
-    ...(actor === undefined ? {} : { actor })
+    ...(typeof actor === "string" ? { actor } : {})
   });
   const timestamp = String(nowSeconds);
   const signedMessage = encoder.encode(`${timestamp}.${body}`);
