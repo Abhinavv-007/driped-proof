@@ -9,7 +9,8 @@ import zipfile
 from pathlib import Path
 
 from driped_verify.ballot import jcs
-from driped_verify.rights import verify_board_pack
+from driped_verify.cli import main
+from driped_verify.rights import MAX_ARCHIVE_SIZE, verify_board_pack
 
 ROOT = Path(__file__).resolve().parents[2]
 VECTOR = json.loads((ROOT / "spec/vectors/rights.json").read_text(encoding="utf-8"))
@@ -93,3 +94,18 @@ def test_rights_cli_exit_codes(tmp_path: Path) -> None:
     invalid = subprocess.run(command, capture_output=True, text=True, check=False)
     assert invalid.returncode == 1
     assert json.loads(invalid.stdout)["ok"] is False
+
+
+def test_rights_cli_rejects_oversized_file_before_reading(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    path = tmp_path / "oversized.zip"
+    with path.open("wb") as file:
+        file.truncate(MAX_ARCHIVE_SIZE + 1)
+
+    def reject_read(_self: Path) -> bytes:
+        raise AssertionError("oversized file must not be read")
+
+    monkeypatch.setattr(Path, "read_bytes", reject_read)
+    assert main(["rights", str(path), "--log-key", VECTOR["logKey"]]) == 2
+    assert "size limit" in capsys.readouterr().err

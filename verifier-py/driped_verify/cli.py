@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Sequence
 
 from .ballot import strict_json_loads, verify_election_bundle
-from .rights import verify_board_pack
+from .rights import MAX_ARCHIVE_SIZE, verify_board_pack
 
 
 def _nonnegative_int(value: str) -> int:
@@ -38,6 +39,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "rights":
+            if os.stat(args.file).st_size > MAX_ARCHIVE_SIZE:
+                raise ValueError("Rights Board pack exceeds the size limit")
             pack = Path(args.file).read_bytes()
             report = verify_board_pack(pack, args.log_key)
             print(json.dumps(report, ensure_ascii=False, separators=(",", ":")))
