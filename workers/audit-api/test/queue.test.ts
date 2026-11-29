@@ -1,4 +1,9 @@
-import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import {
+  createExecutionContext,
+  createMessageBatch,
+  env as workerEnv,
+  getQueueResult
+} from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   encodeBase64,
@@ -21,7 +26,29 @@ import {
 import auditWorker from "../src/index.js";
 import { auditEntry, processQueueMessages } from "../src/queue.js";
 import { storeCommitEvent } from "../src/events.js";
+import { r2Budget } from "../src/r2-budget.js";
 import type { AuditEventRow, Env, ProofCoreClient, QueueMessage } from "../src/types.js";
+
+const safeR2Budget = async () => ({
+  writesFrozen: false,
+  readsFrozen: false,
+  reasons: [],
+  storageBytes: 0,
+  classA: 0,
+  classB: 0,
+  checkedAt: Date.now()
+});
+const env = Object.create(workerEnv) as Env;
+Object.defineProperties(env, {
+  ENVIRONMENT: { configurable: true, enumerable: true, value: "test", writable: true },
+  TEST_R2_BUDGET: { configurable: true, enumerable: true, value: "unfrozen", writable: true },
+  PROOF: {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: Object.assign(Object.create(workerEnv.PROOF), { r2Budget: safeR2Budget })
+  }
+});
 
 const seed = new Uint8Array(32).fill(9);
 
@@ -32,6 +59,37 @@ beforeEach(async () => {
 });
 
 describe("Audit queue ingestion", () => {
+  it("delays frozen ingest work instead of acknowledging it", async () => {
+    const retry = vi.fn();
+    const ack = vi.fn();
+    const message = {
+      id: "frozen-ingest",
+      timestamp: new Date(),
+      attempts: 1,
+      body: { tenantId: "tenant", logId: "audit-log", eventId: "event" },
+      retry,
+      ack
+    };
+    const batch = { queue: "audit-ingest", messages: [message] } as unknown as MessageBatch;
+    const testEnv = Object.assign(Object.create(env), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 900_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    await auditWorker.queue(batch, testEnv, createExecutionContext());
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 3600 });
+    expect(ack).not.toHaveBeenCalled();
+  });
+
   it("returns the existing id for a duplicate commit-only commitment and second", async () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-commit-dupe";
@@ -50,6 +108,11 @@ describe("Audit queue ingestion", () => {
     const testEnv = Object.assign(Object.create(env), {
       INGEST: { sendBatch: vi.fn(async () => undefined) }
     }) as Env;
+    expect(testEnv.TEST_R2_BUDGET).toBe("unfrozen");
+    await expect(r2Budget(testEnv)).resolves.toMatchObject({
+      writesFrozen: false,
+      readsFrozen: false
+    });
     const event = { c: "d".repeat(64), t: 1_000 };
     const first = await storeCommitEvent(testEnv, log, event, 2);
     const duplicate = await storeCommitEvent(testEnv, log, event, 3);
@@ -80,6 +143,11 @@ describe("Audit queue ingestion", () => {
     const testEnv = Object.assign(Object.create(env), {
       INGEST: { sendBatch: vi.fn(async () => undefined) }
     }) as Env;
+    expect(testEnv.TEST_R2_BUDGET).toBe("unfrozen");
+    await expect(r2Budget(testEnv)).resolves.toMatchObject({
+      writesFrozen: false,
+      readsFrozen: false
+    });
     await storeCommitEvent(
       testEnv,
       log,
@@ -139,6 +207,15 @@ describe("Audit queue ingestion", () => {
     const keyForLog = verifierKeyForSeed(origin, seed);
     const proof: ProofCoreClient = {
       append: vi.fn(async (_origin, entries) => entries.map(() => receipt)),
+      r2Budget: async () => ({
+        writesFrozen: false,
+        readsFrozen: false,
+        reasons: [],
+        storageBytes: 0,
+        classA: 0,
+        classB: 0,
+        checkedAt: Date.now()
+      }),
       receipt: async () => receipt,
       verifierKey: async () => keyForLog,
       consistency: async () => ({ checkpoint: "", proof: [] }),
@@ -210,6 +287,15 @@ describe("Audit queue ingestion", () => {
     } | null = null;
     const keyForLog = verifierKeyForSeed(`proof.driped.in/audit/${logId}`, seed);
     const proof: ProofCoreClient = {
+      r2Budget: async () => ({
+        writesFrozen: false,
+        readsFrozen: false,
+        reasons: [],
+        storageBytes: 0,
+        classA: 0,
+        classB: 0,
+        checkedAt: Date.now()
+      }),
       append: async (origin, entries) => {
         const entry = entries[0];
         if (entry === undefined) throw new Error("missing test entry");

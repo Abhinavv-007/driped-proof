@@ -8,6 +8,11 @@ export interface Env {
   LOG_MASTER_SEED: string;
   ROOT_SEED: string;
   READ_TOKEN_KEY: string;
+  CF_ACCOUNT_ID?: string;
+  CF_ANALYTICS_TOKEN?: string;
+  R2_MAX_STORAGE_BYTES?: string;
+  R2_MAX_CLASS_A?: string;
+  R2_MAX_CLASS_B?: string;
   WITNESSES?: string;
   WITNESS_THRESHOLD?: string;
   PUBLIC_BASE?: string;

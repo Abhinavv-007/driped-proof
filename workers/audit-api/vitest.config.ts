@@ -12,6 +12,7 @@ export default defineConfig({
         },
         bindings: {
           ENVIRONMENT: "test",
+          TEST_R2_BUDGET: "unfrozen",
           FIREBASE_PROJECT_ID: "audit-test-project",
           TEST_JWKS_URL: "https://jwks.test/keys",
           ALLOWED_ORIGINS: "https://console.test",

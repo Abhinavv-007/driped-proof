@@ -77,6 +77,15 @@ describe("Audit background exports", () => {
       seed
     );
     const proof: ProofCoreClient = {
+      r2Budget: async () => ({
+        writesFrozen: false,
+        readsFrozen: false,
+        reasons: [],
+        storageBytes: 0,
+        classA: 0,
+        classB: 0,
+        checkedAt: Date.now()
+      }),
       append: async () => [],
       receipt: async () => {
         throw new Error("unused");

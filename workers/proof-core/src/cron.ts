@@ -14,6 +14,13 @@ import { originPath } from "./origins.js";
 import { verifierKeyForOrigin } from "./keys.js";
 import { parseWitnesses } from "./witness-config.js";
 import type { Env, RegistryOrigin, WitnessConfig } from "./types.js";
+import {
+  evaluateBudget,
+  fetchR2Usage,
+  freshBudgetState,
+  r2BudgetLimits,
+  usageUnknownBudget
+} from "./r2-budget.js";
 
 const ROOT_ORIGIN = "proof.driped.in/root";
 
@@ -46,9 +53,15 @@ async function checkpointText(env: Env, origin: string): Promise<string> {
   return new TextDecoder().decode(await object.arrayBuffer());
 }
 
-async function monitorOrigins(env: Env, origins: RegistryOrigin[]): Promise<void> {
+async function monitorOrigins(
+  env: Env,
+  origins: RegistryOrigin[],
+  controller: ScheduledController
+): Promise<void> {
   const store = registry(env);
+  const fullSweep = new Date(controller.scheduledTime).getUTCMinutes() === 0;
   for (const origin of origins) {
+    if (!fullSweep && origin.size === origin.last_seen_size) continue;
     try {
       const checkpoint = parseCheckpoint(await checkpointText(env, origin.origin));
       const oldSize = origin.last_seen_size;
@@ -171,10 +184,38 @@ async function cosignRootCheckpoint(
   return written !== null;
 }
 
-export async function runScheduled(_controller: ScheduledController, env: Env): Promise<void> {
+export async function runScheduled(controller: ScheduledController, env: Env): Promise<void> {
   const store = registry(env);
+  const now = Number.isSafeInteger(controller.scheduledTime)
+    ? controller.scheduledTime
+    : Date.now();
+  let budget = usageUnknownBudget();
+  let usage: Awaited<ReturnType<typeof fetchR2Usage>> | undefined;
+  try {
+    usage = await fetchR2Usage(env, now);
+  } catch (error) {
+    console.error("Failed to refresh R2 usage budget", error);
+  }
+  if (usage !== undefined) {
+    budget = evaluateBudget(usage, r2BudgetLimits(env));
+    try {
+      await store.setR2Budget(budget);
+    } catch (error) {
+      console.error("Failed to persist R2 usage budget", error);
+      budget = usageUnknownBudget(budget);
+    }
+  } else {
+    try {
+      budget = await store.getR2Budget();
+    } catch (error) {
+      console.error("Failed to load R2 usage budget", error);
+    }
+  }
+  budget = freshBudgetState(budget, env, now);
+  if (budget.readsFrozen || budget.writesFrozen) return;
+
   const origins = await store.listOrigins();
-  await monitorOrigins(env, origins);
+  await monitorOrigins(env, origins, controller);
 
   const changed = origins.filter(
     (origin) => origin.origin !== ROOT_ORIGIN && origin.size > origin.last_root_logged_size

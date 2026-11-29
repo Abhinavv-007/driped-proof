@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { rootFromLeaves } from "@driped/proof";
 import { originVisibility } from "./origins.js";
 import type { Env, RegistryAlert, RegistryOrigin } from "./types.js";
+import { usageUnknownBudget, type R2BudgetState } from "./r2-budget.js";
 
 interface OriginRow {
   [key: string]: string | number | ArrayBuffer | null;
@@ -108,6 +109,14 @@ export class Registry extends DurableObject<Env> {
       .exec<OriginRow>("SELECT * FROM origins ORDER BY origin")
       .toArray()
       .map(fromRow);
+  }
+
+  async setR2Budget(state: R2BudgetState): Promise<void> {
+    await this.ctx.storage.put("r2Budget", state);
+  }
+
+  async getR2Budget(): Promise<R2BudgetState> {
+    return (await this.ctx.storage.get<R2BudgetState>("r2Budget")) ?? usageUnknownBudget();
   }
 
   async markRootLogged(origin: string, size: bigint): Promise<void> {

@@ -24,6 +24,7 @@ import {
 } from "./data.js";
 import { decryptEventPayload } from "./events.js";
 import type { Env, ExportMessage, ExportRow } from "./types.js";
+import { requireR2Reads, requireR2Writes } from "./r2-budget.js";
 
 const MAX_EXPORT_EVENTS = 100_000;
 const MAX_CHECKPOINT_ENTRIES = 2_000_000;
@@ -257,6 +258,7 @@ async function advanceEntries(
       page.set(line, offset);
       offset += line.length;
     }
+    await requireR2Writes(env);
     await env.EVENTS.put(entryPartKey(row, entryPart), page);
     entryParts = [...entryParts, { size: page.length, hash: encodeHex(sha256(page)) }];
     entryPart += 1;
@@ -380,6 +382,7 @@ async function zipExport(
   );
   const stream = new FixedLengthStream(storedZipSize(zipFiles));
   const attemptKey = `${zipKey(row)}/${crypto.randomUUID()}.zip`;
+  await requireR2Writes(env);
   const upload = env.EVENTS.put(attemptKey, stream.readable, {
     httpMetadata: { contentType: "application/zip" }
   });
@@ -401,6 +404,7 @@ async function zipExport(
   try {
     for (let part = 0; part < cursor.part; part += 1) {
       const key = partKey(row, part);
+      await requireR2Reads(env);
       const object = await env.EVENTS.get(key);
       if (object === null) throw new Error("Export part is missing");
       const bytes = new Uint8Array(await object.arrayBuffer());
@@ -419,6 +423,7 @@ async function zipExport(
     zip.add(entryFile);
     const digest = sha256.create();
     for (let part = 0; part < cursor.entryPart; part += 1) {
+      await requireR2Reads(env);
       const object = await env.EVENTS.get(entryPartKey(row, part));
       if (object === null) throw new Error("Export entry page is missing");
       const bytes = new Uint8Array(await object.arrayBuffer());
@@ -482,6 +487,8 @@ async function zipExport(
 }
 
 export async function processAuditExport(env: Env, message: ExportMessage): Promise<void> {
+  await requireR2Reads(env);
+  await requireR2Writes(env);
   const row = await getExportById(message.exportId, env);
   if (row === null || row.state !== "building") return;
   const cursor = cursorFor(row);
@@ -534,6 +541,7 @@ export async function processAuditExport(env: Env, message: ExportMessage): Prom
         bytes.set(line, offset);
         offset += line.length;
       }
+      await requireR2Writes(env);
       await env.EVENTS.put(partKey(row, cursor.part), bytes);
       const lastIndex = rows.at(-1)?.logIndex;
       if (lastIndex === undefined || lastIndex === null)

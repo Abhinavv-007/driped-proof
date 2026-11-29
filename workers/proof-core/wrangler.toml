@@ -8,6 +8,7 @@ account_id = "00000000000000000000000000000000"
 crons = ["* * * * *"]
 
 [vars]
+CF_ACCOUNT_ID = ""
 PUBLIC_BASE = "https://proof.driped.in"
 WITNESSES = "[]"
 WITNESS_THRESHOLD = "2"

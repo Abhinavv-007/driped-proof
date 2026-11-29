@@ -15,6 +15,8 @@ import { processAlertJob } from "./alerts.js";
 import { processAuditExport } from "./export.js";
 import { payloadKey } from "./events.js";
 import type { AuditExportMessage, Env, QueueMessage } from "./types.js";
+import { HttpFailure } from "@driped/worker-kit";
+import { r2Budget } from "./r2-budget.js";
 
 const RETENTION_CHUNK_SIZE = 200;
 const RETENTION_CHUNK_QUERY_COST = 1 + RETENTION_CHUNK_SIZE * 2;
@@ -191,8 +193,15 @@ export async function consumeQueue(
           throw new Error("Unknown audit export job");
         }
         message.ack();
-      } catch {
-        message.retry();
+      } catch (error) {
+        if (
+          error instanceof HttpFailure &&
+          (error.code === "storage_quota_reached" || error.code === "read_quota_reached")
+        ) {
+          message.retry({ delaySeconds: 3600 });
+        } else {
+          message.retry();
+        }
       }
     }
     return;
@@ -203,6 +212,10 @@ export async function consumeQueue(
       await recordDeadLetter(body.tenantId, body.logId, body.eventId, Date.now(), env.DB);
       message.ack();
     }
+    return;
+  }
+  if (batch.queue === "audit-ingest" && (await r2Budget(env)).writesFrozen) {
+    for (const message of batch.messages) message.retry({ delaySeconds: 3600 });
     return;
   }
   const groups = new Map<string, Message<QueueMessage | AuditExportMessage>[]>();
@@ -218,8 +231,17 @@ export async function consumeQueue(
     try {
       await processQueueMessages(env, bodies);
       for (const message of group) message.ack();
-    } catch {
-      for (const message of group) message.retry();
+    } catch (error) {
+      const quotaFailure =
+        error instanceof HttpFailure &&
+        (error.code === "storage_quota_reached" || error.code === "read_quota_reached");
+      const remoteQuotaFailure =
+        error instanceof Error &&
+        (error.message === "storage_quota_reached" || error.message === "read_quota_reached");
+      for (const message of group) {
+        if (quotaFailure || remoteQuotaFailure) message.retry({ delaySeconds: 3600 });
+        else message.retry();
+      }
     }
   }
 }

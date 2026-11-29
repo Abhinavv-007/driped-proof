@@ -82,6 +82,7 @@ import {
 } from "./queue.js";
 import type { AlertRow, ApiKeyRow, Env, LogMode, LogRow, MemberRole } from "./types.js";
 import { parseEventBody, parseLimit, parseTimestamp, type HostedEvent } from "./validation.js";
+import { canListR2ForDeletion, r2Budget, requireR2Reads, requireR2Writes } from "./r2-budget.js";
 
 const app = new Hono<{ Bindings: Env }>();
 app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
@@ -122,10 +123,14 @@ function appendErrorDetails(context: AuditContext, error: unknown) {
     return context.json({ error: error.code, guidance: EXPORT_TOO_LARGE_MESSAGE }, 413);
   }
   if (error instanceof HttpFailure) {
+    const includeRetryAfter =
+      error.retryAfter !== undefined &&
+      error.code !== "storage_quota_reached" &&
+      error.code !== "read_quota_reached";
     return context.json(
       {
         error: error.code,
-        ...(error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter })
+        ...(includeRetryAfter ? { retryAfter: error.retryAfter } : {})
       },
       error.status as ContentfulStatusCode
     );
@@ -251,6 +256,8 @@ async function createExportForLog(
   from?: number,
   to?: number
 ): Promise<string> {
+  await requireR2Writes(env);
+  await requireR2Reads(env);
   const checkpoint = await env.PROOF.consistency(auditOrigin(log.logId), 0n);
   const createdBefore = currentTime(env);
   const parsedCheckpoint = parseCheckpoint(checkpoint.checkpoint);
@@ -310,6 +317,7 @@ async function cleanupExpiredExport(
   env: Env,
   exported: NonNullable<Awaited<ReturnType<typeof getExport>>>
 ): Promise<void> {
+  if (!(await canListR2ForDeletion(env))) return;
   const keys = new Set<string>();
   const prefix = `exports/${exported.tenantId}/${exported.logId}/${exported.exportId}/`;
   let cursor: string | undefined;
@@ -814,6 +822,7 @@ app.get("/v1/console/logs/:logId/exports/:exportId", async (context) => {
   if (exported.state === "failed") return context.json(failedExportBody(exported.errorCode), 410);
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
+  await requireR2Reads(context.env);
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
   await recordConsoleAction(
@@ -847,6 +856,7 @@ app.post("/v1/logs/:logId/events", async (context) => {
     "append"
   );
   if (await isConsoleLog(log, context.env)) throw new HttpFailure(403, "forbidden");
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw, 1_048_576);
   const events = parseEventBody(body, log.mode);
   const ids =
@@ -963,6 +973,7 @@ app.get("/v1/logs/:logId/exports/:exportId", async (context) => {
   if (exported.state === "failed") return context.json(failedExportBody(exported.errorCode), 410);
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
+  await requireR2Reads(context.env);
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
   return new Response(object.body, {
@@ -1039,7 +1050,10 @@ export async function runScheduled(
     await cleanupExpiredExport(env, exported);
   }
   await pruneAlertFires(now, env.DB);
-  for (const candidate of await heartbeatCandidates(env.DB)) {
+  const budget = await r2Budget(env);
+  const candidates =
+    budget.readsFrozen || budget.writesFrozen ? [] : await heartbeatCandidates(env.DB);
+  for (const candidate of candidates) {
     const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;
     if (now - baseline <= 900_000) {
       await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, env.DB);
@@ -1072,6 +1086,7 @@ export async function runScheduled(
   }
   await deleteOldRateLimits(now, env.DB);
   for (const exported of await oldExports(now - 7 * 86_400_000, 100, env.DB)) {
+    if (!(await canListR2ForDeletion(env))) break;
     const listed = await env.EVENTS.list({
       prefix: `exports/${exported.tenantId}/${exported.logId}/${exported.exportId}/`,
       limit: 1000

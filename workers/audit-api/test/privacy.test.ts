@@ -474,7 +474,19 @@ describe("Audit retention and erasure", () => {
     } as unknown as Env["DB"];
     const scheduledEnv = testEnv({
       DB: budgetDb,
-      AUDIT_EXPORT: { send: vi.fn(async () => undefined) }
+      AUDIT_EXPORT: { send: vi.fn(async () => undefined) },
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: true,
+          reasons: ["storage_limit"],
+          storageBytes: 9_500_000_000,
+          classA: 0,
+          classB: 0,
+          checkedAt: now
+        })
+      } as Env["PROOF"]
     });
 
     await expect(runScheduled(scheduledEnv, now, budget)).resolves.toBeUndefined();

@@ -12,6 +12,8 @@ export default defineConfig({
           LOG_MASTER_SEED: "0000000000000000000000000000000000000000000000000000000000000000",
           ROOT_SEED: "1111111111111111111111111111111111111111111111111111111111111111",
           READ_TOKEN_KEY: "2222222222222222222222222222222222222222222222222222222222222222",
+          CF_ACCOUNT_ID: "test-account",
+          CF_ANALYTICS_TOKEN: "test-token",
           ENVIRONMENT: "test",
           TEST_FAULT: "after-r2-writes,registry-update",
           TEST_MAX_BATCH_ENTRIES: "4",
@@ -22,6 +24,7 @@ export default defineConfig({
     })
   ],
   test: {
+    setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.test.ts"],
     exclude: ["test/cli.integration.test.ts"]
   }

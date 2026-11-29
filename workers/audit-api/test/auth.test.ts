@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env as workerEnv } from "cloudflare:test";
 import { clearJwksCacheForTest } from "@driped/worker-kit";
 import { formatCheckpoint, rootFromLeaves, signNote, verifierKeyForSeed } from "@driped/proof";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,29 @@ import {
 } from "../src/data.js";
 import { app, runScheduled } from "../src/index.js";
 import { payloadKey } from "../src/events.js";
+import { r2Budget } from "../src/r2-budget.js";
 import type { Env, ProofCoreClient } from "../src/types.js";
+
+const safeR2Budget = async () => ({
+  writesFrozen: false,
+  readsFrozen: false,
+  reasons: [],
+  storageBytes: 0,
+  classA: 0,
+  classB: 0,
+  checkedAt: Date.now()
+});
+const env = Object.create(workerEnv) as Env;
+Object.defineProperties(env, {
+  ENVIRONMENT: { configurable: true, enumerable: true, value: "test", writable: true },
+  TEST_R2_BUDGET: { configurable: true, enumerable: true, value: "unfrozen", writable: true },
+  PROOF: {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: Object.assign(Object.create(workerEnv.PROOF), { r2Budget: safeR2Budget })
+  }
+});
 
 const now = 1_700_000_000_000;
 const encoder = new TextEncoder();
@@ -149,6 +171,40 @@ async function fixture(scopes: string[]) {
 }
 
 describe("Audit API key tenancy and scopes", () => {
+  it("rejects event ingestion while Proof Core writes are frozen", async () => {
+    const { key } = await fixture(["append"]);
+    const frozenEnv = Object.assign(Object.create(env), {
+      ENVIRONMENT: "test",
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 900_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    const response = await app.request(
+      "/v1/logs/audit-log-1234/events",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ events: [] })
+      },
+      frozenEnv
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "storage_quota_reached" });
+    expect(response.headers.get("retry-after")).toBe("3600");
+  });
+
   it("allows every routed HTTP method in CORS preflight", async () => {
     const response = await app.request(
       "/v1/logs/audit-log-1234/events",
@@ -296,6 +352,9 @@ describe("Audit API key tenancy and scopes", () => {
   });
 
   it("rejects append batches over 100 events", async () => {
+    expect(env.TEST_R2_BUDGET).toBe("unfrozen");
+    expect(env.ENVIRONMENT).toBe("test");
+    await expect(r2Budget(env)).resolves.toMatchObject({ writesFrozen: false });
     const { key } = await fixture(["append"]);
     const events = Array.from({ length: 101 }, () => ({
       actor: "service",
@@ -507,6 +566,7 @@ describe("Audit API key tenancy and scopes", () => {
     const verifierKey = verifierKeyForSeed(origin, seed);
     const send = vi.fn(async () => undefined);
     const proof = {
+      r2Budget: safeR2Budget,
       consistency: async () => ({
         checkpoint: signNote(
           formatCheckpoint({
@@ -550,6 +610,7 @@ describe("Audit API key tenancy and scopes", () => {
     const origin = "proof.driped.in/audit/audit-log-1234";
     const send = vi.fn(async () => undefined);
     const proof = {
+      r2Budget: safeR2Budget,
       consistency: async () => ({
         checkpoint: formatCheckpoint({
           origin,

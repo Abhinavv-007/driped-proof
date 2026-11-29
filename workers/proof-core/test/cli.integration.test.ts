@@ -21,6 +21,21 @@ interface SequencerNamespace {
   };
 }
 
+interface RegistryNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): {
+    setR2Budget(state: {
+      writesFrozen: boolean;
+      readsFrozen: boolean;
+      reasons: string[];
+      storageBytes: number;
+      classA: number;
+      classB: number;
+      checkedAt: number;
+    }): Promise<void>;
+  };
+}
+
 interface TestBindings {
   TILES: {
     get(key: string): Promise<{ text(): Promise<string> } | null>;
@@ -70,6 +85,8 @@ describe("CLI against a Miniflare-served proof-core Worker", () => {
           LOG_MASTER_SEED: masterSeed,
           ROOT_SEED: rootSeed,
           READ_TOKEN_KEY: readKey,
+          CF_ACCOUNT_ID: "test-account-id",
+          CF_ANALYTICS_TOKEN: "test-analytics-token",
           ENVIRONMENT: "development",
           WITNESSES: "[]"
         },
@@ -86,6 +103,24 @@ describe("CLI against a Miniflare-served proof-core Worker", () => {
       const namespace = (await mf.getDurableObjectNamespace(
         "SEQUENCER"
       )) as unknown as SequencerNamespace;
+      const registry = (await mf.getDurableObjectNamespace(
+        "REGISTRY"
+      )) as unknown as RegistryNamespace;
+      await registry.get(registry.idFromName("registry")).setR2Budget({
+        writesFrozen: false,
+        readsFrozen: false,
+        reasons: [],
+        storageBytes: 0,
+        classA: 0,
+        classB: 0,
+        checkedAt: Date.now()
+      });
+      const budgetResponse = await fetch(`${base}/v1/budget`);
+      expect(budgetResponse.status).toBe(200);
+      expect(await budgetResponse.json()).toMatchObject({
+        writesFrozen: false,
+        readsFrozen: false
+      });
       const sequencer = namespace.get(namespace.idFromName(origin));
       await sequencer.enqueue(origin, [
         encodeEntry({ v: 1, kind: "integration.first", t: 10, c: "1".repeat(64) })

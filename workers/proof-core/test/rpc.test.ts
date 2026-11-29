@@ -21,9 +21,19 @@ import { originPath } from "../src/origins.js";
 interface ProofCoreClient {
   append(origin: string, entries: Uint8Array[]): Promise<Receipt[]>;
   appendAsync(origin: string, entries: Uint8Array[]): Promise<string[]>;
+  appendAsync(origin: string, entries: Uint8Array[]): Promise<string[]>;
   testAppendError(origin: string, entries: Uint8Array[]): Promise<string | null>;
   receipt(origin: string, index: number): Promise<Receipt>;
   consistency(origin: string, oldSize: bigint): Promise<{ checkpoint: string; proof: string[] }>;
+  r2Budget(): Promise<{
+    writesFrozen: boolean;
+    readsFrozen: boolean;
+    reasons: string[];
+    storageBytes: number;
+    classA: number;
+    classB: number;
+    checkedAt: number;
+  }>;
   signReadUrl(origin: string, ttlSeconds: number): Promise<string>;
   verifierKey(origin: string): Promise<string>;
 }
@@ -283,5 +293,39 @@ describe("proof-core RPC and durable storage", () => {
     expect(
       (await SELF.fetch(`https://proof.driped.in${tampered.pathname}${tampered.search}`)).status
     ).toBe(404);
+  });
+
+  it("blocks appends and tile reads when the R2 budget is frozen", async () => {
+    const logOrigin = "proof.driped.in/ballot/quota-test";
+    await proofCore.append(logOrigin, [makeEntry(0)]);
+    const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+    await registry.setR2Budget({
+      writesFrozen: true,
+      readsFrozen: true,
+      reasons: ["storage_limit", "class_b_limit"],
+      storageBytes: 9_500_000_000,
+      classA: 0,
+      classB: 9_000_000,
+      checkedAt: Date.now()
+    });
+
+    const appendError = await proofCore
+      .append(logOrigin, [makeEntry(1)])
+      .catch((error: unknown) => error);
+    expect(appendError).toHaveProperty("message", "storage_quota_reached");
+    const asyncAppendError = await proofCore
+      .appendAsync(logOrigin, [makeEntry(1)])
+      .catch((error: unknown) => error);
+    expect(asyncAppendError).toHaveProperty("message", "storage_quota_reached");
+    const tile = await SELF.fetch(`https://proof.driped.in/ballot/quota-test/${tilePath(0, 0, 1)}`);
+    expect(tile.status).toBe(503);
+    expect(tile.headers.get("retry-after")).toBe("3600");
+    expect(await tile.json()).toEqual({ error: "read_quota_reached" });
+    const endpoint = await SELF.fetch("https://proof.driped.in/v1/budget");
+    const body = (await endpoint.json()) as Record<string, unknown>;
+    expect(body.writesFrozen).toBe(true);
+    expect(body.readsFrozen).toBe(true);
+    expect(body).not.toHaveProperty("CF_ANALYTICS_TOKEN");
+    expect(body).not.toHaveProperty("CF_ACCOUNT_ID");
   });
 });

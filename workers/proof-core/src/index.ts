@@ -24,11 +24,40 @@ import { Registry } from "./registry.js";
 import { Sequencer } from "./sequencer.js";
 import type { Env } from "./types.js";
 import { runScheduled } from "./cron.js";
+import {
+  budgetPercentages,
+  freshBudgetState,
+  r2BudgetLimits,
+  usageUnknownBudget,
+  type R2BudgetState
+} from "./r2-budget.js";
 
 const DEFAULT_PUBLIC_BASE = "https://proof.driped.in";
+const R2_BUDGET_CACHE_MS = 30_000;
+
+const budgetCache = new WeakMap<Env, { state: R2BudgetState; expiresAt: number }>();
 
 function registryStub(env: Env): DurableObjectStub<Registry> {
   return env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+}
+
+async function budget(env: Env): Promise<R2BudgetState> {
+  const now = Date.now();
+  const cached = budgetCache.get(env);
+  let state: R2BudgetState;
+  if (env.ENVIRONMENT !== "test" && cached !== undefined && now < cached.expiresAt) {
+    state = cached.state;
+  } else {
+    try {
+      state = await registryStub(env).getR2Budget();
+    } catch {
+      state = usageUnknownBudget();
+    }
+    if (env.ENVIRONMENT !== "test") {
+      budgetCache.set(env, { state, expiresAt: now + R2_BUDGET_CACHE_MS });
+    }
+  }
+  return freshBudgetState(state, env, now);
 }
 
 function sequencerStub(env: Env, origin: string): DurableObjectStub<Sequencer> {
@@ -156,6 +185,23 @@ async function serveRead(request: Request, env: Env): Promise<Response> {
   ) {
     return notFound();
   }
+  const currentBudget = await budget(env);
+  if (currentBudget.readsFrozen) {
+    return Response.json(
+      { error: "read_quota_reached" },
+      { status: 503, headers: { "retry-after": "3600" } }
+    );
+  }
+  const cacheable =
+    request.method === "GET" &&
+    resolved.visibility === "public" &&
+    resolved.resourcePath !== "checkpoint" &&
+    !resolved.resourcePath.includes(".p/");
+  const tileCache = (caches as unknown as { default: Cache }).default;
+  if (cacheable) {
+    const cached = await tileCache.match(request);
+    if (cached !== undefined) return cached;
+  }
   const object = await env.TILES.get(`${resolved.pathPrefix}/${resolved.resourcePath}`);
   if (object === null) return notFound();
   const headers = new Headers();
@@ -173,11 +219,27 @@ async function serveRead(request: Request, env: Env): Promise<Response> {
     headers.set("content-type", "application/octet-stream");
   }
   const response = new Response(request.method === "HEAD" ? null : object.body, { headers });
+  if (cacheable) await tileCache.put(request, response.clone());
   return response;
 }
 
 const app = new Hono<{ Bindings: Env }>();
 app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
+app.get("/v1/budget", async (context) => {
+  const state = await budget(context.env);
+  const percentages = budgetPercentages(state, r2BudgetLimits(context.env));
+  return addSecurityHeaders(
+    Response.json({
+      writesFrozen: state.writesFrozen,
+      readsFrozen: state.readsFrozen,
+      reasons: state.reasons,
+      ...percentages,
+      checkedAt: state.checkedAt
+    }),
+    context.req.raw.method,
+    true
+  );
+});
 app.on(["GET", "HEAD"], "*", async (context) => {
   const pathname = new URL(context.req.raw.url).pathname;
   const resolved = resolveOriginPath(pathname);
@@ -219,6 +281,7 @@ export class ProofCore extends WorkerEntrypoint<Env> {
 
   async append(origin: string, entries: Uint8Array[]): Promise<Receipt[]> {
     this.validateAppend(origin, entries);
+    if ((await budget(this.env)).writesFrozen) throw new Error("storage_quota_reached");
     const indices = await sequencerStub(this.env, origin).enqueue(origin, entries);
     return Promise.all(indices.map((index) => this.receipt(origin, Number(index))));
   }
@@ -235,7 +298,12 @@ export class ProofCore extends WorkerEntrypoint<Env> {
 
   async appendAsync(origin: string, entries: Uint8Array[]): Promise<string[]> {
     this.validateAppend(origin, entries);
+    if ((await budget(this.env)).writesFrozen) throw new Error("storage_quota_reached");
     return sequencerStub(this.env, origin).enqueueAsync(origin, entries);
+  }
+
+  async r2Budget(): Promise<R2BudgetState> {
+    return budget(this.env);
   }
 
   async alerts(origin: string): Promise<import("./types.js").RegistryAlert[]> {
