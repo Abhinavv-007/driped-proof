@@ -9,6 +9,19 @@ import {
   type RightsState,
   type RightType
 } from "@driped/rights";
+import {
+  bearerToken,
+  buildSecurityHeaders,
+  hasExactKeys,
+  HttpFailure,
+  integer,
+  isRecord,
+  objectString,
+  readJson,
+  securityTxtResponse,
+  safeEqual,
+  verifyFirebaseToken
+} from "@driped/worker-kit";
 import { Hono } from "hono";
 import {
   addDirectoryFlag,
@@ -26,22 +39,12 @@ import {
   upsertDirectoryEntry,
   upsertSubscription
 } from "./data.js";
-import { verifyFirebaseToken } from "./auth.js";
-import {
-  bearerToken,
-  hasExactKeys,
-  HttpFailure,
-  integer,
-  isRecord,
-  objectString,
-  readJson,
-  safeEqual
-} from "./validation.js";
 import { allowedPushEndpoint } from "./web-push.js";
 import type { DirectoryEntry, Env, RequestRow } from "./types.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 const app = new Hono<{ Bindings: Env }>();
+app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
 const rightTypes: readonly RightType[] = [
   "access",
   "correction",
@@ -231,11 +234,20 @@ function eventFromBody(
     case "form_submitted":
       return { type: "form_submitted", at, replyDays: state.replyDays ?? 30 };
     case "reply":
-      return { type: "reply", at };
+      return {
+        type: "reply",
+        at,
+        ...(body.receivedAt === undefined ? {} : { receivedAt: body.receivedAt as number })
+      };
     case "grievance_sent":
       return { type: "grievance_sent", at, penaltyAcknowledged: body.penaltyAcknowledged === true };
     case "grievance_answered":
-      return { type: "grievance_answered", at, unsatisfactory: body.unsatisfactory === true };
+      return {
+        type: "grievance_answered",
+        at,
+        unsatisfactory: body.unsatisfactory === true,
+        ...(body.receivedAt === undefined ? {} : { receivedAt: body.receivedAt as number })
+      };
     case "board_ready":
       return { type: "board_ready", at, penaltyAcknowledged: body.penaltyAcknowledged === true };
     case "closed":
@@ -300,29 +312,13 @@ async function cancelDeadline(env: Env, requestId: string): Promise<void> {
 }
 
 app.use("*", async (context, next) => {
-  const path = new URL(context.req.url).pathname;
-  const origin = context.req.header("origin");
-  const origins = allowedOrigins(context.env);
-  context.header("x-content-type-options", "nosniff");
-  context.header("referrer-policy", "no-referrer");
-  context.header("strict-transport-security", "max-age=63072000; includeSubDomains");
-  context.header(
-    "content-security-policy",
-    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"
-  );
-  context.header("x-frame-options", "DENY");
-  context.header("vary", "Origin");
-  if (path !== "/v1/directory/export") context.header("cache-control", "no-store");
-  if (origin !== undefined && !origins.has(origin)) {
+  const policy = buildSecurityHeaders(context.req.raw, allowedOrigins(context.env), {
+    publicCachePaths: ["/v1/directory/export"]
+  });
+  policy.headers.forEach((value, name) => context.header(name, value));
+  if (!policy.allowedOrigin) {
     return context.json({ error: "origin_not_allowed" }, 403);
   }
-  if (origin !== undefined) {
-    context.header("access-control-allow-origin", origin);
-    context.header("access-control-allow-credentials", "true");
-  }
-  context.header("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
-  context.header("access-control-allow-headers", "Authorization, Content-Type, X-Admin-Secret");
-  context.header("access-control-max-age", "86400");
   await next();
 });
 
@@ -515,18 +511,26 @@ app.post("/v1/requests/:id/events", async (context) => {
   const event = body.event;
   const at = body.at;
   const keys = cEvents.has(event) ? ["event", "at", "c"] : ["event", "at"];
-  const optionalKey =
-    event === "grievance_sent" || event === "board_ready"
-      ? "penaltyAcknowledged"
-      : event === "grievance_answered"
-        ? "unsatisfactory"
-        : undefined;
+  const optionalKeys = [
+    ...(event === "grievance_sent" || event === "board_ready" ? ["penaltyAcknowledged"] : []),
+    ...(event === "grievance_answered" ? ["unsatisfactory", "receivedAt"] : []),
+    ...(event === "reply" ? ["receivedAt"] : [])
+  ];
   if (
-    !hasExactKeys(body, keys) &&
-    (optionalKey === undefined || !hasExactKeys(body, [...keys, optionalKey]))
+    !keys.every((key) => Object.hasOwn(body, key)) ||
+    Object.keys(body).some((key) => !keys.includes(key) && !optionalKeys.includes(key))
   ) {
     throw new HttpFailure(400, "invalid_request");
   }
+  if (
+    body.receivedAt !== undefined &&
+    (!["reply", "grievance_answered"].includes(event) ||
+      !integer(body.receivedAt) ||
+      body.receivedAt > at)
+  ) {
+    throw new HttpFailure(400, "invalid_request");
+  }
+  const receivedAt = body.receivedAt as number | undefined;
   const commitment = body.c;
   if (
     (cEvents.has(event) &&
@@ -542,7 +546,10 @@ app.post("/v1/requests/:id/events", async (context) => {
   if (request === null) return context.json({ error: "not_found" }, 404);
   const duplicate = await getStoredEvent(userId, requestId, event, at, context.env.DB);
   if (duplicate !== null) {
-    if (duplicate.c !== (typeof commitment === "string" ? commitment : null)) {
+    if (
+      duplicate.c !== (typeof commitment === "string" ? commitment : null) ||
+      (duplicate.receivedAt ?? null) !== (receivedAt ?? null)
+    ) {
       throw new HttpFailure(409, "idempotency_conflict");
     }
     if (request.state.status !== "draft") await rescheduleDeadline(context.env, userId, requestId);
@@ -550,6 +557,7 @@ app.post("/v1/requests/:id/events", async (context) => {
       state: request.state,
       receipt: duplicate.receipt,
       logIndex: duplicate.logIndex,
+      ...(duplicate.receivedAt === undefined ? {} : { receivedAt: duplicate.receivedAt }),
       duplicate: true
     });
   }
@@ -595,6 +603,7 @@ app.post("/v1/requests/:id/events", async (context) => {
       receipt,
       nextState,
       Math.floor(Date.now() / 1000),
+      receivedAt ?? null,
       context.env.DB
     );
     if (!committed) throw new HttpFailure(409, "conflict");
@@ -611,7 +620,15 @@ app.post("/v1/requests/:id/events", async (context) => {
     throw error;
   }
   if (nextState.status !== "draft") await rescheduleDeadline(context.env, userId, requestId);
-  return context.json({ state: nextState, receipt, logIndex }, 201);
+  return context.json(
+    {
+      state: nextState,
+      receipt,
+      logIndex,
+      ...(receivedAt === undefined ? {} : { receivedAt })
+    },
+    201
+  );
 });
 
 app.delete("/v1/requests/:id", async (context) => {

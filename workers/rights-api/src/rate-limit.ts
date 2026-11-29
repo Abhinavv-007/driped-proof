@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { isRecord } from "./validation.js";
+import { isRecord } from "@driped/worker-kit";
 
 export class RateLimiter extends DurableObject {
   async fetch(request: Request): Promise<Response> {

@@ -12,6 +12,7 @@
   "dependencies": {
     "@driped/proof": "workspace:*",
     "@driped/rights": "workspace:*",
+    "@driped/worker-kit": "workspace:*",
     "hono": "^4.13.23"
   },
   "devDependencies": {

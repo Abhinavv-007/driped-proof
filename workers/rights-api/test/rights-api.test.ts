@@ -1,12 +1,13 @@
 import { env } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearJwksCacheForTest } from "../src/auth.js";
-import * as authModule from "../src/auth.js";
+import { clearJwksCacheForTest } from "@driped/worker-kit";
+import * as authModule from "@driped/worker-kit";
 import * as dataModule from "../src/data.js";
 import { commitDeadlineEvent, getRequest, reserveEvent, updateState } from "../src/data.js";
 import app from "../src/index.js";
 import type { Env, WorkflowParams } from "../src/types.js";
 import {
+  applyEvent,
   buildBoardPack,
   messageCommitment,
   newRequestToken,
@@ -90,6 +91,22 @@ async function authorizedFetch(
 }
 
 describe("rights API", () => {
+  it("serves security.txt before authentication", async () => {
+    const response = await app.fetch(
+      new Request("https://rights.test/.well-known/security.txt"),
+      requestEnv()
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("strict-transport-security")).toBe(
+      "max-age=63072000; includeSubDomains"
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await response.text()).toContain(
+      "Canonical: https://rights.test/.well-known/security.txt"
+    );
+  });
+
   beforeAll(async () => {
     const pair = await crypto.subtle.generateKey(
       {
@@ -118,7 +135,7 @@ describe("rights API", () => {
         "CREATE UNIQUE INDEX IF NOT EXISTS requests_one_open_type ON requests(user_id, company_id, type) WHERE status <> 'closed'"
       ),
       database.prepare(
-        "CREATE TABLE IF NOT EXISTS request_events (id TEXT PRIMARY KEY, request_id TEXT NOT NULL, user_id TEXT NOT NULL, event TEXT NOT NULL, at INTEGER NOT NULL, c TEXT, log_index INTEGER, receipt_json TEXT, created_at INTEGER NOT NULL, UNIQUE(user_id, request_id, event, at), FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE)"
+        "CREATE TABLE IF NOT EXISTS request_events (id TEXT PRIMARY KEY, request_id TEXT NOT NULL, user_id TEXT NOT NULL, event TEXT NOT NULL, at INTEGER NOT NULL, received_at INTEGER, c TEXT, log_index INTEGER, receipt_json TEXT, created_at INTEGER NOT NULL, UNIQUE(user_id, request_id, event, at), FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE)"
       ),
       database.prepare(
         "CREATE TABLE IF NOT EXISTS directory (id TEXT PRIMARY KEY, company TEXT NOT NULL, domains_json TEXT NOT NULL, channel_type TEXT NOT NULL, channel_value TEXT NOT NULL, identifier_kind TEXT NOT NULL, identifier_hint TEXT NOT NULL, source_url TEXT NOT NULL, last_checked TEXT NOT NULL, status TEXT NOT NULL)"
@@ -228,6 +245,22 @@ describe("rights API", () => {
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
   });
 
+  it("allows every routed HTTP method in CORS preflight", async () => {
+    const response = await app.fetch(
+      new Request("https://rights.test/v1/requests", {
+        method: "OPTIONS",
+        headers: {
+          origin: "https://driped.in",
+          "access-control-request-method": "PUT"
+        }
+      }),
+      requestEnv()
+    );
+    expect(response.headers.get("access-control-allow-methods")).toBe(
+      "GET, POST, PUT, DELETE, OPTIONS"
+    );
+  });
+
   it("rejects event fields that do not match the selected event", async () => {
     const response = await authorizedFetch("event-shape-user", "/v1/requests/missing/events", {
       method: "POST",
@@ -240,6 +273,55 @@ describe("rights API", () => {
     });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "invalid_request" });
+  });
+
+  it("persists and returns receivedAt for a reply recorded after no_reply", async () => {
+    const token = newRequestToken((length) => crypto.getRandomValues(new Uint8Array(length)));
+    const created = await authorizedFetch("received-at-user", "/v1/requests", {
+      method: "POST",
+      body: JSON.stringify({ companyId: "company-received-at", type: "access", token })
+    });
+    const { request } = (await created.json()) as {
+      request: { id: string; state: import("@driped/rights").RightsState };
+    };
+    const sent = await authorizedFetch("received-at-user", `/v1/requests/${request.id}/events`, {
+      method: "POST",
+      body: JSON.stringify({
+        event: "sent",
+        at: request.state.createdAt,
+        c: "ab".repeat(32)
+      })
+    });
+    const sentResult = (await sent.json()) as { state: import("@driped/rights").RightsState };
+    const noReply = applyEvent(sentResult.state, {
+      type: "no_reply",
+      at: sentResult.state.replyBy!
+    });
+    await updateState(
+      "received-at-user",
+      request.id,
+      noReply,
+      noReply.lastEventAt,
+      (env as unknown as Env).DB
+    );
+    const receivedAt = sentResult.state.replyBy! - 1;
+    const at = noReply.lastEventAt + 1;
+    const reply = await authorizedFetch("received-at-user", `/v1/requests/${request.id}/events`, {
+      method: "POST",
+      body: JSON.stringify({ event: "reply", at, receivedAt, c: "cd".repeat(32) })
+    });
+    expect(reply.status).toBe(201);
+    expect(await reply.json()).toMatchObject({
+      state: { status: "replied" },
+      receivedAt
+    });
+    const detail = await authorizedFetch("received-at-user", `/v1/requests/${request.id}`);
+    const detailBody = (await detail.json()) as {
+      request: { events: Array<{ event: string; receivedAt?: number }> };
+    };
+    expect(detailBody.request.events.find((event) => event.event === "reply")?.receivedAt).toBe(
+      receivedAt
+    );
   });
 
   it("scopes request reads to the authenticated Firebase subject", async () => {

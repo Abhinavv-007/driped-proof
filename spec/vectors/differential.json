@@ -1,0 +1,15 @@
+{
+  "trees": [
+    {
+      "size": 2,
+      "root": "sTeYX/SE+2ANuTEHx3sDZcgNePW0Kd7Q/Zc2HQd5mes="
+    }
+  ],
+  "consistency": {
+    "oldSize": 1,
+    "newSize": 2,
+    "oldRoot": "Aippeebat6pa5MPl5F9+l3ESp+Y1k4INvsHsc4ok+Tw=",
+    "newRoot": "sTeYX/SE+2ANuTEHx3sDZcgNePW0Kd7Q/Zc2HQd5mes=",
+    "proof": ["V+s1YV1H807HFMrN9f10YIpejhAnJOgLJLKHwMJ7ajE="]
+  }
+}

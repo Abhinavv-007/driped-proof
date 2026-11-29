@@ -51,11 +51,14 @@ jobs:
           python-version: "3.12"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @driped/proof build
+      - run: pnpm --filter @driped/worker-kit build
       - run: pnpm --filter @driped/proof-core-worker build
       - run: pnpm --filter @driped/ballot-crypto build
       - run: pnpm --filter @driped/rights build
+      - run: pnpm --filter @driped/audit build
+      - run: pnpm --filter @driped/audit-api-worker build
       - run: python -m venv verifier-py/.venv
-      - run: verifier-py/.venv/bin/pip install -r verifier-py/requirements.txt
+      - run: verifier-py/.venv/bin/pip install -r verifier-py/requirements.txt -e verifier-py -e sdk-python
       - run: pnpm --filter @driped/proof-core-worker typecheck
       - run: pnpm --filter @driped/proof-core-worker test
       - run: pnpm --filter @driped/ballot-api-worker build
@@ -68,6 +71,10 @@ jobs:
       - run: pnpm --filter @driped/rights-api-worker build
       - run: pnpm --filter @driped/rights-api-worker typecheck
       - run: pnpm --filter @driped/rights-api-worker test
+      - run: pnpm --filter @driped/worker-kit test
+      - run: pnpm --filter @driped/audit test
+      - run: pnpm --filter @driped/audit-api-worker typecheck
+      - run: pnpm --filter @driped/audit-api-worker test
       - run: pnpm --filter @driped/witness-worker build
       - run: pnpm --filter @driped/witness-worker typecheck
       - run: pnpm --filter @driped/witness-worker test
@@ -109,9 +116,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r verifier-py/requirements.txt
-      - run: python -m pytest
-        working-directory: verifier-py
+      - run: pip install -r verifier-py/requirements.txt -e verifier-py -e sdk-python
+      - run: python -m pytest verifier-py/tests sdk-python/tests
+
+  dart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - working-directory: dart/driped_proof
+        run: dart pub get
+      - working-directory: dart/driped_proof
+        run: dart format --output=none --set-exit-if-changed .
+      - working-directory: dart/driped_proof
+        run: dart analyze --fatal-infos
+      - working-directory: dart/driped_proof
+        run: dart test
 
   secrets:
     runs-on: ubuntu-latest

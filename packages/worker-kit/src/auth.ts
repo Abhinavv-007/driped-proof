@@ -1,5 +1,3 @@
-import type { Env } from "./types.js";
-
 const DEFAULT_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
@@ -25,6 +23,12 @@ interface FirebaseClaims {
   exp?: unknown;
   iat?: unknown;
   auth_time?: unknown;
+}
+
+export interface FirebaseEnvironment {
+  FIREBASE_PROJECT_ID: string;
+  ENVIRONMENT?: string;
+  TEST_JWKS_URL?: string;
 }
 
 const jwksCache = new Map<string, FirebaseJwks>();
@@ -78,7 +82,7 @@ async function loadJwks(url: string, fetchImpl: typeof fetch, now: number): Prom
 
 export async function verifyFirebaseToken(
   token: string,
-  env: Pick<Env, "FIREBASE_PROJECT_ID" | "ENVIRONMENT" | "TEST_JWKS_URL">,
+  env: FirebaseEnvironment,
   options: { now?: number; fetchImpl?: typeof fetch } = {}
 ): Promise<string | null> {
   try {

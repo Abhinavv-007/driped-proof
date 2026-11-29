@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { TextEncoder } from "node:util";
 import { URL } from "node:url";
 import {
@@ -31,6 +31,8 @@ const receipt = {
   proof: []
 };
 const logKey = verifierKeyForSeed(origin, seed);
+const vectorPath = new URL("../spec/vectors/rights.json", import.meta.url);
+const previousVector = JSON.parse(await readFile(vectorPath, "utf8"));
 const pack = buildBoardPack({
   request: { id: "rights-vector-1", type: "access" },
   timeline: [{ event: "sent", at: 1_800_000_000 }],
@@ -41,9 +43,12 @@ const vector = {
   version: 1,
   logKey,
   messageCommitment: commitment,
+  ...(previousVector.stateVectors === undefined
+    ? {}
+    : { stateVectors: previousVector.stateVectors }),
+  ...(previousVector.receiptVectors === undefined
+    ? {}
+    : { receiptVectors: previousVector.receiptVectors }),
   packBase64: Buffer.from(pack).toString("base64")
 };
-await writeFile(
-  new URL("../spec/vectors/rights.json", import.meta.url),
-  `${JSON.stringify(vector, null, 2)}\n`
-);
+await writeFile(vectorPath, `${JSON.stringify(vector, null, 2)}\n`);
