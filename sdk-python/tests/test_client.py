@@ -60,6 +60,39 @@ def test_flush_posts_buffered_events_to_local_server():
     assert seen[0]["events"][0]["id"] == item.id
 
 
+def test_flush_never_sends_more_than_100_events_per_request():
+    seen: list[dict] = []
+
+    class Response:
+        status = 202
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b"{}"
+
+    def opener(request, **_kwargs):
+        seen.append(json.loads(request.data))
+        return Response()
+
+    client = AuditClient(
+        api_key=_api_key(), log="test-log-1234", mode="hosted", opener=opener
+    )
+    for index in range(201):
+        client.log(
+            {"actor": "app", "action": "read", "resource": "/items", "ts": index}
+        )
+    client.flush()
+    client.close()
+    assert all(len(batch["events"]) <= 100 for batch in seen)
+    assert sum(len(batch["events"]) for batch in seen) == 201
+
+
 def test_flush_waits_for_threshold_or_one_second_before_sending():
     started = threading.Event()
 

@@ -21,5 +21,5 @@ with DripedAudit(
     receipt = handle.final()
 ```
 
-Events flush in batches of up to 100, with retry/backoff and receipt
+Events flush in requests of at most 100, with retry/backoff and receipt
 verification via `driped-verify`.

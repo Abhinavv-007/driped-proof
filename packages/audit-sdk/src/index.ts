@@ -1,6 +1,8 @@
 import { commit, verifyReceipt, type Receipt } from "@driped/proof";
 import { parseApiKey } from "./key.js";
 
+const MAX_BATCH_SIZE = 100;
+
 export interface AuditEvent {
   actor: string;
   action: string;
@@ -165,7 +167,7 @@ export class DripedAudit {
     };
     this.buffer.push(pending);
     this.pendingCount += 1;
-    if (this.buffer.length >= 100) void this.flush();
+    if (this.buffer.length >= MAX_BATCH_SIZE) void this.flush();
     else this.schedule();
     return {
       id,
@@ -200,7 +202,7 @@ export class DripedAudit {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     while (this.buffer.length > 0) {
-      const batch = this.buffer.splice(0, 100);
+      const batch = this.buffer.splice(0, MAX_BATCH_SIZE);
       try {
         await this.append(batch);
         batch.forEach((item) => item.resolve());

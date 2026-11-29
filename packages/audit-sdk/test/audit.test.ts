@@ -138,4 +138,26 @@ describe("DripedAudit client", () => {
     expect(delays).toEqual([0, 250]);
     await client.close();
   });
+
+  it("never sends more than 100 events in one request", async () => {
+    const batches: number[] = [];
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        batches.push((JSON.parse(String(init.body)) as { events: unknown[] }).events.length);
+      }
+      return new Response("{}", { status: 202 });
+    });
+    const client = new DripedAudit({
+      apiKey,
+      log: "test-log-1234",
+      mode: "hosted",
+      fetchImpl
+    });
+    for (let index = 0; index < 201; index += 1) {
+      client.log({ actor: "svc", action: "read", resource: "r", ts: index });
+    }
+    await client.flush();
+    await client.close();
+    expect(batches).toEqual([100, 100, 1]);
+  });
 });

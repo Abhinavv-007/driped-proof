@@ -19,6 +19,8 @@ from urllib.parse import quote
 from driped_verify.audit import verify_audit_receipt
 from driped_verify.ballot import jcs
 
+MAX_BATCH_SIZE = 100
+
 
 class BufferFullError(RuntimeError):
     pass
@@ -228,7 +230,7 @@ class AuditClient:
                     run_heartbeat = self._source is not None and current >= heartbeat_at
                     should_flush = bool(self._buffer) and (
                         self._flush_requested
-                        or len(self._buffer) >= 100
+                        or len(self._buffer) >= MAX_BATCH_SIZE
                         or (self._flush_at is not None and current >= self._flush_at)
                         or self._stop
                     )
@@ -245,8 +247,8 @@ class AuditClient:
                 if run_heartbeat:
                     heartbeat_at = time.monotonic() + self._heartbeat_seconds
                 if should_flush:
-                    batch = self._buffer[:100]
-                    del self._buffer[:100]
+                    batch = self._buffer[:MAX_BATCH_SIZE]
+                    del self._buffer[:MAX_BATCH_SIZE]
                     self._in_flight += 1
                     self._flush_requested = bool(self._buffer)
                     self._flush_at = (
