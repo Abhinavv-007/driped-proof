@@ -1,16 +1,20 @@
 import { env } from "cloudflare:test";
 import { clearJwksCacheForTest } from "@driped/worker-kit";
+import { formatCheckpoint, rootFromLeaves } from "@driped/proof";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiKey as generateApiKey, parseApiKey } from "../src/crypto.js";
 import {
   createApiKey as createKeyRecord,
   createLog,
   createTenant,
+  createExport,
   findApiKey,
+  insertEvents,
+  markExportFailed,
   setMember
 } from "../src/data.js";
 import { app } from "../src/index.js";
-import type { Env } from "../src/types.js";
+import type { Env, ProofCoreClient } from "../src/types.js";
 
 const now = 1_700_000_000_000;
 const encoder = new TextEncoder();
@@ -53,7 +57,8 @@ function requestEnv(): Env {
     TEST_JWKS_URL: jwksUrl,
     AUDIT_MASTER_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(4))),
     WEBHOOK_SIGNING_SALT: "audit-test-salt",
-    INGEST: { send: vi.fn(async () => undefined) },
+    INGEST: { sendBatch: vi.fn(async () => undefined) },
+    AUDIT_EXPORT: { send: vi.fn(async () => undefined) },
     ALLOWED_ORIGINS: "https://console.test"
   }) as Env;
 }
@@ -182,6 +187,230 @@ describe("Audit API key tenancy and scopes", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ events: [], nextCursor: null });
+  });
+
+  it("pages source summaries and truncates excessive gaps", async () => {
+    const { key, tenantId } = await fixture(["read"]);
+    const events = [
+      ...Array.from({ length: 102 }, (_, index) => ({
+        tenantId,
+        logId: "audit-log-1234",
+        eventId: `source-event-${index}`,
+        mode: "commit" as const,
+        commitment: index.toString(16).padStart(64, "0"),
+        eventTs: now + index * 1000,
+        actor: null,
+        action: index === 101 ? "audit.heartbeat" : "read",
+        resource: null,
+        source: "source-000",
+        seq: index === 0 ? 1 : index * 2 + 1,
+        subjectHash: null,
+        status: "integrated" as const,
+        logIndex: index,
+        createdAt: now,
+        expiresAt: now + 400 * 86_400_000
+      })),
+      ...Array.from({ length: 101 }, (_, index) => ({
+        tenantId,
+        logId: "audit-log-1234",
+        eventId: `other-source-event-${index}`,
+        mode: "commit" as const,
+        commitment: (index + 102).toString(16).padStart(64, "0"),
+        eventTs: now + (index + 102) * 1000,
+        actor: null,
+        action: "read",
+        resource: null,
+        source: `source-${String(index + 1).padStart(3, "0")}`,
+        seq: 1,
+        subjectHash: null,
+        status: "integrated" as const,
+        logIndex: index + 102,
+        createdAt: now,
+        expiresAt: now + 400 * 86_400_000
+      }))
+    ];
+    for (let offset = 0; offset < events.length; offset += 100) {
+      await insertEvents(events.slice(offset, offset + 100), env.DB);
+    }
+
+    const response = await app.request(
+      "/v1/logs/audit-log-1234/sources",
+      { headers: { authorization: `Bearer ${key}` } },
+      env
+    );
+    expect(response.status).toBe(200);
+    const firstPage = (await response.json()) as {
+      sources: Array<{
+        source: string;
+        lastSeq: number | null;
+        gaps: number[][];
+        gapsTruncated: boolean;
+        lastHeartbeat: number | null;
+      }>;
+      nextCursor: string | null;
+    };
+    expect(firstPage.sources).toHaveLength(100);
+    expect(firstPage.sources[0]).toMatchObject({
+      source: "source-000",
+      lastSeq: 203,
+      gaps: Array.from({ length: 100 }, (_, index) => [index * 2 + 2, index * 2 + 2]),
+      gapsTruncated: true,
+      lastHeartbeat: now + 101_000
+    });
+    expect(firstPage.nextCursor).toBe("source-099");
+
+    const secondResponse = await app.request(
+      `/v1/logs/audit-log-1234/sources?cursor=${firstPage.nextCursor}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      env
+    );
+    const secondPage = (await secondResponse.json()) as {
+      sources: Array<{ source: string }>;
+      nextCursor: string | null;
+    };
+    expect(secondPage.sources.map((source) => source.source)).toEqual(["source-100", "source-101"]);
+    expect(secondPage.nextCursor).toBeNull();
+  });
+
+  it("rejects append batches over 100 events", async () => {
+    const { key } = await fixture(["append"]);
+    const events = Array.from({ length: 101 }, () => ({
+      actor: "service",
+      action: "read",
+      resource: "/records/1",
+      ts: now
+    }));
+    const response = await app.request(
+      "/v1/logs/audit-log-1234/events",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ events })
+      },
+      env
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it("returns 202 while an export is building", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const exportId = crypto.randomUUID();
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      JSON.stringify({ phase: "events", lastIndex: -1, part: 0 }),
+      now,
+      env.DB
+    );
+    const response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ state: "building" });
+  });
+
+  it("returns 410 for an export that failed in the queue", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const exportId = crypto.randomUUID();
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now,
+      env.DB
+    );
+    await markExportFailed(exportId, env.DB);
+    const response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({ state: "failed" });
+  });
+
+  it("creates a bounded background export and enqueues its worker job", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const origin = "proof.driped.in/audit/audit-log-1234";
+    const send = vi.fn(async () => undefined);
+    const proof = {
+      consistency: async () => ({
+        checkpoint: formatCheckpoint({
+          origin,
+          size: 0n,
+          root: rootFromLeaves([]),
+          extensions: []
+        }),
+        proof: []
+      })
+    } as unknown as ProofCoreClient;
+    const testEnv = Object.assign(Object.create(requestEnv()), {
+      PROOF: proof,
+      AUDIT_EXPORT: { send }
+    }) as Env;
+    const response = await app.request(
+      "/v1/logs/audit-log-1234/exports",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ from: 0, to: 1 })
+      },
+      testEnv
+    );
+    expect(response.status).toBe(202);
+    const result = (await response.json()) as { exportId: string };
+    expect(result.exportId).toBeTruthy();
+    expect(send).toHaveBeenCalledWith({ exportId: result.exportId });
+    expect(tenantId).toBeTruthy();
+  });
+
+  it("rejects exports whose checkpoint exceeds two million entries", async () => {
+    const { key } = await fixture(["export"]);
+    const origin = "proof.driped.in/audit/audit-log-1234";
+    const send = vi.fn(async () => undefined);
+    const proof = {
+      consistency: async () => ({
+        checkpoint: formatCheckpoint({
+          origin,
+          size: 2_000_001n,
+          root: rootFromLeaves([]),
+          extensions: []
+        }),
+        proof: []
+      })
+    } as unknown as ProofCoreClient;
+    const testEnv = Object.assign(Object.create(requestEnv()), {
+      PROOF: proof,
+      AUDIT_EXPORT: { send }
+    }) as Env;
+    const response = await app.request(
+      "/v1/logs/audit-log-1234/exports",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json"
+        },
+        body: "{}"
+      },
+      testEnv
+    );
+    expect(response.status).toBe(413);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("returns 404 for a console user outside the log's tenant", async () => {

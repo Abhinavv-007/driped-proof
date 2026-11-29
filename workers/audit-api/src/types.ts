@@ -14,10 +14,15 @@ export interface QueueMessage {
   eventId: string;
 }
 
+export interface AuditExportMessage {
+  exportId: string;
+}
+
 export interface Env {
   DB: D1Database;
   EVENTS: R2Bucket;
   INGEST: Queue<QueueMessage>;
+  AUDIT_EXPORT: Queue<AuditExportMessage>;
   PROOF: ProofCoreClient;
   FIREBASE_PROJECT_ID: string;
   AUDIT_MASTER_KEY: string;
@@ -95,7 +100,10 @@ export interface ExportRow {
   exportId: string;
   tenantId: string;
   logId: string;
-  status: "ready" | "failed";
-  objectKey: string;
+  state: "building" | "ready" | "failed";
+  objectKey: string | null;
+  from: number | null;
+  to: number | null;
+  cursor: string | null;
   createdAt: number;
 }

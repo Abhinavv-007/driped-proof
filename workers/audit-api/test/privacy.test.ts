@@ -29,7 +29,7 @@ beforeEach(async () => {
 function testEnv(): Env {
   return Object.assign(Object.create(env), {
     AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(13)),
-    INGEST: { send: vi.fn(async () => undefined) }
+    INGEST: { sendBatch: vi.fn(async () => undefined) }
   }) as Env;
 }
 

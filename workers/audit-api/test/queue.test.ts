@@ -7,7 +7,15 @@ import {
   signNote,
   verifierKeyForSeed
 } from "@driped/proof";
-import { createLog, createTenant, getEvent, insertEvent, logStats } from "../src/data.js";
+import {
+  createExport,
+  createLog,
+  createTenant,
+  getEvent,
+  getExport,
+  insertEvent,
+  logStats
+} from "../src/data.js";
 import auditWorker from "../src/index.js";
 import { processQueueMessages } from "../src/queue.js";
 import type { AuditEventRow, Env, ProofCoreClient, QueueMessage } from "../src/types.js";
@@ -93,7 +101,7 @@ describe("Audit queue ingestion", () => {
     };
     const testEnv = Object.assign(Object.create(env), {
       PROOF: proof,
-      INGEST: { send: vi.fn(async () => undefined) }
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
     }) as Env;
     const message: QueueMessage = { tenantId, logId, eventId: row.eventId };
     await processQueueMessages(testEnv, [message], 2);
@@ -120,5 +128,35 @@ describe("Audit queue ingestion", () => {
     const result = await getQueueResult(batch, context);
     expect(result.explicitAcks).toEqual(["dead-letter-1"]);
     expect(await logStats(tenantId, logId, env.DB)).toMatchObject({ deadLetters: 1 });
+  });
+
+  it("marks exports failed when their messages reach the dead-letter queue", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-export-dlq-1234";
+    const exportId = crypto.randomUUID();
+    await createTenant(
+      tenantId,
+      "export-dlq-tenant",
+      "Export DLQ",
+      "owner",
+      "export-dlq-console",
+      1,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Export DLQ", "commit", 400, 1, env.DB);
+    await createExport(exportId, tenantId, logId, undefined, undefined, null, 1, env.DB);
+    const batch = createMessageBatch("audit-export-dlq", [
+      {
+        id: "export-dead-letter-1",
+        timestamp: new Date(1),
+        attempts: 1,
+        body: { exportId }
+      }
+    ]);
+    const context = createExecutionContext();
+    await auditWorker.queue(batch, env as unknown as Env, context);
+    const result = await getQueueResult(batch, context);
+    expect(result.explicitAcks).toEqual(["export-dead-letter-1"]);
+    expect((await getExport(tenantId, logId, exportId, env.DB))?.state).toBe("failed");
   });
 });

@@ -3,13 +3,18 @@ import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { claimAlertWindow, countEventsForAlert, listAlerts } from "./data.js";
 import { decryptAlertSecret } from "./crypto.js";
-import type { AuditEventRow, Env } from "./types.js";
+import type { AlertRow, AuditEventRow, Env } from "./types.js";
 
 const encoder = new TextEncoder();
 
-export async function evaluateAlerts(env: Env, event: AuditEventRow, now: number): Promise<void> {
+export async function evaluateAlerts(
+  env: Env,
+  event: AuditEventRow,
+  now: number,
+  loadedAlerts?: readonly AlertRow[]
+): Promise<void> {
   if (event.action === null) return;
-  const alerts = await listAlerts(event.tenantId, event.logId, env.DB);
+  const alerts = loadedAlerts ?? (await listAlerts(event.tenantId, event.logId, env.DB));
   for (const alert of alerts) {
     if (alert.action !== event.action) continue;
     const actor = alert.perActor ? (event.actor ?? undefined) : undefined;

@@ -144,11 +144,23 @@ export async function eventDek(
   const keyContext = `log/${logId}/subject/${subjectKey}`;
   const kek = await deriveKek(env, tenantId, keyContext);
   if (existing !== null) return unwrapDek(kek, existing);
-  const created = await wrapDek(kek, randomBytes(32));
-  await createWrappedDek(tenantId, logId, subjectKey, created, now, env.DB);
+  const dek = randomBytes(32);
+  const created = await wrapDek(kek, dek);
+  if (await createWrappedDek(tenantId, logId, subjectKey, created, now, env.DB)) return dek;
   const stored = await getWrappedDek(tenantId, logId, subjectKey, env.DB);
   if (stored === null) throw new Error("Failed to persist a wrapped event key");
   return unwrapDek(kek, stored);
+}
+
+export async function existingEventDek(
+  env: Env,
+  tenantId: string,
+  logId: string,
+  subjectKey: string,
+  wrapped: Uint8Array
+): Promise<Uint8Array> {
+  const kek = await deriveKek(env, tenantId, `log/${logId}/subject/${subjectKey}`);
+  return unwrapDek(kek, wrapped);
 }
 
 function associatedData(logId: string, eventId: string): Uint8Array {

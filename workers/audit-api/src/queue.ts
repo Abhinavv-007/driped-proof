@@ -1,6 +1,14 @@
 import { encodeEntry, verifyReceipt, type LogEntry } from "@driped/proof";
-import { updateEventStatus, pendingEvents, listPendingEvents, recordDeadLetter } from "./data.js";
+import {
+  updateIntegratedEvents,
+  pendingEvents,
+  listAlerts,
+  listPendingEvents,
+  recordDeadLetter,
+  markExportFailed
+} from "./data.js";
 import { evaluateAlerts } from "./alerts.js";
+import { processAuditExport } from "./export.js";
 import type { Env, QueueMessage } from "./types.js";
 
 export function auditOrigin(logId: string): string {
@@ -54,20 +62,41 @@ export async function processQueueMessages(
         expectedCommitment: row.commitment
       });
       if (!verified.ok) throw new Error(`Proof receipt failed verification: ${verified.reason}`);
-      await updateEventStatus(
-        row.tenantId,
-        row.logId,
-        row.eventId,
-        "integrated",
-        receipt.index,
-        env.DB
-      );
-      await evaluateAlerts(env, { ...row, status: "integrated", logIndex: receipt.index }, now);
+    }
+    const alerts = await listAlerts(first.tenantId, first.logId, env.DB);
+    const integratedRows = rows.map((row, index) => {
+      const receipt = receipts[index];
+      if (receipt === undefined) throw new Error("Missing Proof receipt");
+      return { ...row, status: "integrated" as const, logIndex: receipt.index };
+    });
+    await updateIntegratedEvents(integratedRows, env.DB);
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = integratedRows[index];
+      if (row === undefined) throw new Error("Missing integrated event");
+      await evaluateAlerts(env, row, now, alerts);
     }
   }
 }
 
 export async function consumeQueue(batch: MessageBatch<QueueMessage>, env: Env): Promise<void> {
+  if (batch.queue === "audit-export-dlq") {
+    for (const message of batch.messages) {
+      await markExportFailed((message.body as unknown as { exportId: string }).exportId, env.DB);
+      message.ack();
+    }
+    return;
+  }
+  if (batch.queue === "audit-export") {
+    for (const message of batch.messages) {
+      try {
+        await processAuditExport(env, message.body as unknown as { exportId: string });
+        message.ack();
+      } catch {
+        message.retry();
+      }
+    }
+    return;
+  }
   if (batch.queue === "audit-ingest-dlq") {
     for (const message of batch.messages) {
       await recordDeadLetter(
@@ -101,8 +130,11 @@ export async function consumeQueue(batch: MessageBatch<QueueMessage>, env: Env):
 
 export async function requeuePendingEvents(env: Env, now = Date.now()): Promise<number> {
   const rows = await listPendingEvents(now, 500, env.DB);
-  for (const row of rows) {
-    await env.INGEST.send({ tenantId: row.tenantId, logId: row.logId, eventId: row.eventId });
+  for (let offset = 0; offset < rows.length; offset += 100) {
+    const messages = rows
+      .slice(offset, offset + 100)
+      .map((row) => ({ body: { tenantId: row.tenantId, logId: row.logId, eventId: row.eventId } }));
+    await env.INGEST.sendBatch(messages);
   }
   return rows.length;
 }

@@ -22,7 +22,7 @@ describe("scheduled heartbeat-gap checks", () => {
     const eventId = crypto.randomUUID();
     const testEnv = Object.assign(Object.create(env), {
       AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(21)),
-      INGEST: { send: vi.fn(async () => undefined) }
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
     }) as Env;
     await createTenant(tenantId, slug, "Heartbeat", "owner", `${slug}-console`, now, env.DB);
     await createLog(tenantId, logId, "Heartbeat", "hosted", 400, now, env.DB);

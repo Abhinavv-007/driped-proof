@@ -45,7 +45,7 @@ export function parseEventBody(value: unknown, mode: LogMode): Array<HostedEvent
     : isRecord(value) && hasExactKeys(value, ["events"]) && Array.isArray(value.events)
       ? value.events
       : [value];
-  if (rows.length < 1 || rows.length > 1000) throw new HttpFailure(400, "invalid_events");
+  if (rows.length < 1 || rows.length > 100) throw new HttpFailure(400, "invalid_events");
   return rows.map((raw) => parseEvent(raw, mode));
 }
 

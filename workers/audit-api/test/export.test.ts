@@ -1,23 +1,18 @@
 import { env } from "cloudflare:test";
 import {
-  decodeBase64,
   encodeBase64,
-  encodeHex,
   formatCheckpoint,
-  leafHash,
-  parseCheckpoint,
+  rootFromLeaves,
   signNote,
-  verifyConsistency,
-  verifyReceipt,
   verifierKeyForSeed
 } from "@driped/proof";
 import { unzipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildAuditBundle } from "../src/export.js";
-import { createLog, createTenant, getEvent, getLog, updateEventStatus } from "../src/data.js";
-import { storeHostedEvent } from "../src/events.js";
+import { verifyAuditBundleBytes } from "../../../packages/verify-cli/src/audit-bundle.js";
+import { createExport, createLog, createTenant, getExport, insertEvents } from "../src/data.js";
+import { processAuditExport } from "../src/export.js";
 import { auditEntry } from "../src/queue.js";
-import type { Env, ProofCoreClient } from "../src/types.js";
+import type { AuditEventRow, Env, ProofCoreClient } from "../src/types.js";
 
 const now = 1_700_000_000_000;
 const seed = new Uint8Array(32).fill(3);
@@ -28,17 +23,13 @@ beforeEach(async () => {
   );
 });
 
-describe("Audit export builder", () => {
-  it("writes verifiable event and receipt chunks with complete consistency metadata", async () => {
+describe("Audit background exports", () => {
+  it("finishes a 1,000-event export over multiple invocations", async () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-export-1234";
-    const eventId = crypto.randomUUID();
+    const exportId = crypto.randomUUID();
     const origin = `proof.driped.in/audit/${logId}`;
     const verifierKey = verifierKeyForSeed(origin, seed);
-    const baseEnv = Object.assign(Object.create(env), {
-      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(8)),
-      INGEST: { send: vi.fn(async () => undefined) }
-    }) as Env;
     await createTenant(
       tenantId,
       "export-tenant",
@@ -48,90 +39,101 @@ describe("Audit export builder", () => {
       now,
       env.DB
     );
-    await createLog(tenantId, logId, "Export", "hosted", 400, now, env.DB);
-    const log = await getLog(tenantId, logId, env.DB);
-    if (log === null) throw new Error("missing test log");
-    await storeHostedEvent(
-      baseEnv,
-      log,
-      {
-        id: eventId,
-        actor: "application",
-        action: "record.read",
-        resource: "/records/1",
-        ts: now
-      },
-      now
-    );
-    await updateEventStatus(tenantId, logId, eventId, "integrated", 0, env.DB);
-    const event = await getEvent(tenantId, logId, eventId, env.DB);
-    if (event === null) throw new Error("missing test event");
-    const entry = auditEntry(event.commitment, event.eventTs);
+    await createLog(tenantId, logId, "Export", "commit", 400, now, env.DB);
+    const rows: AuditEventRow[] = Array.from({ length: 1000 }, (_, index) => ({
+      tenantId,
+      logId,
+      eventId: `event-${index}`,
+      mode: "commit",
+      commitment: index.toString(16).padStart(64, "0"),
+      eventTs: now + index * 1000,
+      actor: null,
+      action: null,
+      resource: null,
+      source: null,
+      seq: null,
+      subjectHash: null,
+      status: "integrated",
+      logIndex: index,
+      createdAt: now,
+      expiresAt: now + 400 * 86_400_000
+    }));
+    for (let offset = 0; offset < rows.length; offset += 100) {
+      await insertEvents(rows.slice(offset, offset + 100), env.DB);
+    }
+    const entries = rows.map((row) => auditEntry(row.commitment, row.eventTs));
     const checkpoint = signNote(
-      formatCheckpoint({ origin, size: 1n, root: leafHash(entry), extensions: [] }),
+      formatCheckpoint({
+        origin,
+        size: BigInt(rows.length),
+        root: rootFromLeaves(entries),
+        extensions: []
+      }),
       origin,
       seed
     );
-    const receipt = {
-      v: 1 as const,
-      origin,
-      index: 0,
-      entry: encodeBase64(entry),
-      checkpoint,
-      proof: []
-    };
     const proof: ProofCoreClient = {
-      append: async () => [receipt],
-      receipt: async () => receipt,
+      append: async () => [],
+      receipt: async () => {
+        throw new Error("unused");
+      },
       verifierKey: async () => verifierKey,
       consistency: async () => ({ checkpoint, proof: [] }),
       signReadUrl: async () => ""
     };
-    const testEnv = Object.assign(Object.create(baseEnv), { PROOF: proof }) as Env;
-
-    const bundle = await buildAuditBundle(testEnv, log);
-    const files = unzipSync(bundle);
-    const eventChunk = JSON.parse(
-      new TextDecoder().decode(files["events/000000.json"])
-    ) as unknown[];
-    const receiptChunk = JSON.parse(
-      new TextDecoder().decode(files["receipts/000000.json"])
-    ) as Array<{ entry: string; checkpoint: string }>;
-    const consistency = JSON.parse(new TextDecoder().decode(files["consistency.json"])) as {
-      checkpoint: string;
-      paths: Array<{ size: number; root: string }>;
-    };
-    const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"])) as {
-      files: Record<string, string>;
-    };
-    const eventBytes = files["events/000000.json"];
-    if (eventBytes === undefined) throw new Error("missing event chunk");
-
-    expect(eventChunk).toHaveLength(1);
-    expect(receiptChunk).toHaveLength(1);
-    expect(receiptChunk[0]).toMatchObject({ entry: encodeBase64(entry), checkpoint });
-    expect(consistency).toMatchObject({ checkpoint, paths: [{ size: 1 }] });
-    expect(consistency.paths[0]?.root).toBe(encodeBase64(leafHash(entry)));
-    expect(
-      verifyReceipt(receiptChunk[0], [verifierKey], {
-        expectedOrigin: origin,
-        expectedCommitment: event.commitment
-      }).ok
-    ).toBe(true);
-    const latest = parseCheckpoint(consistency.checkpoint);
-    const path = consistency.paths[0];
-    if (path === undefined) throw new Error("missing consistency path");
-    expect(
-      verifyConsistency(
-        BigInt(path.size),
-        latest.size,
-        decodeBase64(path.root),
-        latest.root,
-        path.proof.map(decodeBase64)
-      )
-    ).toBe(true);
-    expect(manifest.files["events/000000.json"]).toBe(
-      encodeHex(new Uint8Array(await crypto.subtle.digest("SHA-256", eventBytes)))
+    const sent = vi.fn(async () => undefined);
+    const testEnv = Object.assign(Object.create(env), {
+      PROOF: proof,
+      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(8)),
+      AUDIT_EXPORT: { send: sent }
+    }) as Env;
+    await createExport(
+      exportId,
+      tenantId,
+      logId,
+      undefined,
+      undefined,
+      JSON.stringify({
+        phase: "events",
+        lastIndex: -1,
+        part: 0,
+        count: 0,
+        maxIndex: null,
+        createdBefore: now
+      }),
+      now,
+      env.DB
     );
+
+    let exported = await getExport(tenantId, logId, exportId, env.DB);
+    for (let attempt = 0; attempt < 10 && exported?.state === "building"; attempt += 1) {
+      await processAuditExport(testEnv, { exportId });
+      exported = await getExport(tenantId, logId, exportId, env.DB);
+    }
+
+    expect(exported?.state).toBe("ready");
+    expect(sent.mock.calls.length).toBeGreaterThanOrEqual(4);
+    if (exported?.objectKey === null || exported === null) throw new Error("missing export ZIP");
+    const object = await env.EVENTS.get(exported.objectKey);
+    if (object === null) throw new Error("missing ZIP object");
+    const bundle = new Uint8Array(await object.arrayBuffer());
+    expect(verifyAuditBundleBytes(bundle, verifierKey)).toMatchObject({
+      eventCount: 1000,
+      checkpointSize: 1000
+    });
+    const files = unzipSync(bundle);
+    const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"])) as {
+      checkpointSize: number;
+      checkpointRoot: string;
+    };
+    const eventPartBytes = files["parts/part-0.jsonl"];
+    if (eventPartBytes === undefined) throw new Error("missing event part");
+    const eventPart = JSON.parse(
+      new TextDecoder().decode(eventPartBytes).split("\n", 1)[0] ?? ""
+    ) as { index: number };
+    expect(manifest).toMatchObject({ checkpointSize: 1000 });
+    expect(encodeBase64(rootFromLeaves(entries))).toBe(manifest.checkpointRoot);
+    expect(eventPart.index).toBe(0);
+    expect(Object.keys(files)).toContain("entries.jsonl");
   });
 });

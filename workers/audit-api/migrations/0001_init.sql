@@ -127,8 +127,11 @@ CREATE TABLE audit_exports (
   export_id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
   log_id TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('ready', 'failed')),
-  object_key TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('building', 'ready', 'failed')),
+  object_key TEXT,
+  from_ts INTEGER,
+  to_ts INTEGER,
+  cursor TEXT,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (tenant_id, log_id) REFERENCES logs(tenant_id, log_id) ON DELETE CASCADE
 );

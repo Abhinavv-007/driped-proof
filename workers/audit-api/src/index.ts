@@ -1,4 +1,4 @@
-import { verifyReceipt } from "@driped/proof";
+import { parseCheckpoint, verifyReceipt } from "@driped/proof";
 import {
   bearerToken,
   buildSecurityHeaders,
@@ -17,8 +17,10 @@ import {
   createAlert,
   createApiKey as insertApiKey,
   createExport,
+  countExportEvents,
   createLog,
   createTenant,
+  deleteExport,
   deleteOldRateLimits,
   deleteMember,
   dueErasures,
@@ -37,7 +39,8 @@ import {
   listLogs,
   listMemberTenants,
   listMembers,
-  listSourceEvents,
+  listSourceSummaries,
+  sourceGaps,
   logStats,
   revokeAlert,
   revokeApiKey,
@@ -48,7 +51,9 @@ import {
   destroySubjectDek,
   heartbeatCandidates,
   claimHeartbeatGap,
-  clearHeartbeatGap
+  clearHeartbeatGap,
+  markExportFailed,
+  oldExports
 } from "./data.js";
 import {
   auditLogId,
@@ -61,8 +66,8 @@ import {
   subjectHash,
   webhookUrl
 } from "./crypto.js";
-import { decryptEventPayload, storeCommitEvent, storeHostedEvent, payloadKey } from "./events.js";
-import { buildAuditBundle } from "./export.js";
+import { decryptEventPayload, storeCommitEvents, storeHostedEvents, payloadKey } from "./events.js";
+import { MAX_EXPORT_EVENTS } from "./export.js";
 import { auditOrigin, consumeQueue, requeuePendingEvents } from "./queue.js";
 import type { AlertRow, ApiKeyRow, Env, LogMode, LogRow, MemberRole } from "./types.js";
 import { parseEventBody, parseLimit, parseTimestamp, type HostedEvent } from "./validation.js";
@@ -208,11 +213,13 @@ async function recordConsoleAction(
     ts: currentTime(env),
     meta: metadata
   };
-  await storeHostedEvent(env, log, event, currentTime(env));
+  await storeHostedEvents(env, log, [event], currentTime(env));
 }
 
 async function logForApi(request: Request, env: Env, logId: string, scope: string) {
-  return apiKeyContext(request, env, logId, scope);
+  const context = await apiKeyContext(request, env, logId, scope);
+  await enforceRate(env, "key", context.keyHash, scope === "append" ? 600 : 300, currentTime(env));
+  return context;
 }
 
 async function createExportForLog(
@@ -221,13 +228,37 @@ async function createExportForLog(
   from?: number,
   to?: number
 ): Promise<string> {
+  const createdBefore = currentTime(env);
+  const count = await countExportEvents(log.tenantId, log.logId, from, to, createdBefore, env.DB);
+  if (count > MAX_EXPORT_EVENTS) throw new HttpFailure(413, "export_too_large");
+  const checkpoint = await env.PROOF.consistency(auditOrigin(log.logId), 0n);
+  if (parseCheckpoint(checkpoint.checkpoint).size > 2_000_000n) {
+    throw new HttpFailure(413, "export_too_large");
+  }
   const exportId = randomId();
-  const bytes = await buildAuditBundle(env, log, from, to);
-  const objectKey = `exports/${log.tenantId}/${log.logId}/${exportId}.zip`;
-  await env.EVENTS.put(objectKey, bytes, {
-    httpMetadata: { contentType: "application/zip" }
-  });
-  await createExport(exportId, log.tenantId, log.logId, objectKey, currentTime(env), env.DB);
+  await createExport(
+    exportId,
+    log.tenantId,
+    log.logId,
+    from,
+    to,
+    JSON.stringify({
+      phase: "events",
+      lastIndex: -1,
+      part: 0,
+      count: 0,
+      maxIndex: null,
+      createdBefore
+    }),
+    createdBefore,
+    env.DB
+  );
+  try {
+    await env.AUDIT_EXPORT.send({ exportId });
+  } catch {
+    await markExportFailed(exportId, env.DB);
+    throw new HttpFailure(503, "export_unavailable");
+  }
   return exportId;
 }
 
@@ -268,8 +299,9 @@ async function searchResult(
   const hasMore = rows.length > filters.limit;
   const page = rows.slice(0, filters.limit);
   const events: Array<Record<string, unknown>> = [];
+  const dekCache = new Map<string, Promise<Uint8Array | null>>();
   for (const row of page) {
-    const payload = await decryptEventPayload(env, row);
+    const payload = await decryptEventPayload(env, row, dekCache);
     events.push(
       payload === null
         ? {
@@ -699,6 +731,9 @@ app.get("/v1/console/logs/:logId/exports/:exportId", async (context) => {
     context.env.DB
   );
   if (exported === null) throw new HttpFailure(404, "not_found");
+  if (exported.state === "building") return context.json({ state: "building" }, 202);
+  if (exported.state === "failed") return context.json({ state: "failed" }, 410);
+  if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
   await recordConsoleAction(
@@ -725,23 +760,18 @@ app.get("/v1/logs/:logId/key", async (context) => {
 });
 
 app.post("/v1/logs/:logId/events", async (context) => {
-  const { log, keyHash } = await logForApi(
+  const { log } = await logForApi(
     context.req.raw,
     context.env,
     context.req.param("logId"),
     "append"
   );
-  await enforceRate(context.env, "key", keyHash, 600, currentTime(context.env));
   const body: unknown = await readJson(context.req.raw, 1_048_576);
   const events = parseEventBody(body, log.mode);
-  const ids: string[] = [];
-  for (const event of events) {
-    ids.push(
-      log.mode === "hosted"
-        ? await storeHostedEvent(context.env, log, event as HostedEvent, currentTime(context.env))
-        : await storeCommitEvent(context.env, log, event as never, currentTime(context.env))
-    );
-  }
+  const ids =
+    log.mode === "hosted"
+      ? await storeHostedEvents(context.env, log, events as HostedEvent[], currentTime(context.env))
+      : await storeCommitEvents(context.env, log, events as never[], currentTime(context.env));
   return context.json({ ids }, 202);
 });
 
@@ -770,39 +800,39 @@ app.get("/v1/logs/:logId/events", async (context) => {
 
 app.get("/v1/logs/:logId/sources", async (context) => {
   const { log } = await logForApi(context.req.raw, context.env, context.req.param("logId"), "read");
-  const rows = await listSourceEvents(log.tenantId, log.logId, context.env.DB);
-  const grouped = new Map<string, typeof rows>();
-  for (const row of rows) {
-    if (row.source === null) continue;
-    const values = grouped.get(row.source) ?? [];
-    values.push(row);
-    grouped.set(row.source, values);
+  const cursor = context.req.query("cursor");
+  if (cursor !== undefined && cursor.length > 256) throw new HttpFailure(400, "invalid_query");
+  const rows = await listSourceSummaries(log.tenantId, log.logId, cursor, context.env.DB);
+  const page = rows.slice(0, 100);
+  const gaps = await sourceGaps(
+    log.tenantId,
+    log.logId,
+    page.map((row) => row.source),
+    context.env.DB
+  );
+  const gapsBySource = new Map<string, typeof gaps>();
+  for (const gap of gaps) {
+    const values = gapsBySource.get(gap.source) ?? [];
+    values.push(gap);
+    gapsBySource.set(gap.source, values);
   }
   const now = currentTime(context.env);
-  const sources = [...grouped.entries()].map(([source, values]) => {
-    const sequences = [
-      ...new Set(values.flatMap((value) => (value.seq === null ? [] : [value.seq])))
-    ].sort((left, right) => left - right);
-    const gaps: Array<[number, number]> = [];
-    for (let index = 1; index < sequences.length; index += 1) {
-      const previous = sequences[index - 1] ?? 0;
-      const current = sequences[index] ?? previous + 1;
-      if (current > previous + 1) gaps.push([previous + 1, current - 1]);
-    }
-    const heartbeats = values.filter((value) => value.action === "audit.heartbeat");
-    const lastHeartbeat = heartbeats.reduce<number | null>(
-      (latest, row) => (latest === null || row.eventTs > latest ? row.eventTs : latest),
-      null
-    );
+  const sources = page.map((row) => {
+    const sourceGaps = gapsBySource.get(row.source) ?? [];
+    const lastHeartbeat = row.lastHeartbeat;
     return {
-      source,
-      lastSeq: sequences.at(-1) ?? null,
-      gaps,
+      source: row.source,
+      lastSeq: row.lastSeq,
+      gaps: sourceGaps.filter((gap) => gap.ordinal <= 100).map((gap) => [gap.from, gap.to]),
+      gapsTruncated: sourceGaps.some((gap) => gap.ordinal > 100),
       lastHeartbeat,
       silent: lastHeartbeat === null || now - lastHeartbeat > 900_000
     };
   });
-  return context.json({ sources });
+  return context.json({
+    sources,
+    nextCursor: rows.length > 100 ? (page.at(-1)?.source ?? null) : null
+  });
 });
 
 app.post("/v1/logs/:logId/exports", async (context) => {
@@ -848,6 +878,9 @@ app.get("/v1/logs/:logId/exports/:exportId", async (context) => {
     context.env.DB
   );
   if (exported === null) throw new HttpFailure(404, "not_found");
+  if (exported.state === "building") return context.json({ state: "building" }, 202);
+  if (exported.state === "failed") return context.json({ state: "failed" }, 410);
+  if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
   return new Response(object.body, {
@@ -946,6 +979,16 @@ export async function runScheduled(env: Env, now = Date.now()): Promise<void> {
     }
   }
   await deleteOldRateLimits(now, env.DB);
+  for (const exported of await oldExports(now - 7 * 86_400_000, 100, env.DB)) {
+    const listed = await env.EVENTS.list({
+      prefix: `exports/${exported.tenantId}/${exported.logId}/${exported.exportId}/`,
+      limit: 1000
+    });
+    const keys = listed.objects.map((object) => object.key);
+    if (exported.objectKey !== null) keys.push(exported.objectKey);
+    if (keys.length > 0) await env.EVENTS.delete(keys);
+    await deleteExport(exported.exportId, env.DB);
+  }
 }
 
 export default {

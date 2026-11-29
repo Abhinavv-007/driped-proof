@@ -28,6 +28,10 @@ entrypoint = "ProofCore"
 binding = "INGEST"
 queue = "audit-ingest"
 
+[[queues.producers]]
+binding = "AUDIT_EXPORT"
+queue = "audit-export"
+
 [[queues.consumers]]
 queue = "audit-ingest"
 max_batch_size = 100
@@ -36,6 +40,17 @@ dead_letter_queue = "audit-ingest-dlq"
 
 [[queues.consumers]]
 queue = "audit-ingest-dlq"
+max_batch_size = 100
+max_batch_timeout = 2
+
+[[queues.consumers]]
+queue = "audit-export"
+max_batch_size = 1
+max_batch_timeout = 2
+dead_letter_queue = "audit-export-dlq"
+
+[[queues.consumers]]
+queue = "audit-export-dlq"
 max_batch_size = 100
 max_batch_timeout = 2
 

@@ -1,174 +1,574 @@
 import {
   decodeBase64,
   encodeBase64,
+  encodeEntry,
   encodeHex,
   jcsBytes,
+  leafHash,
+  nodeHash,
   parseCheckpoint,
   rootFromLeaves,
-  verifyCheckpoint,
-  verifyConsistency,
-  verifyReceipt
+  verifyCheckpoint
 } from "@driped/proof";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { zipSync } from "fflate";
-import { HttpFailure } from "@driped/worker-kit";
+import { Zip, ZipPassThrough } from "fflate";
+import {
+  countUnintegratedExportEvents,
+  exportEntryPage,
+  exportEventsAfter,
+  getLog,
+  maxExportEventIndex,
+  markExportReady,
+  updateExportCursor
+} from "./data.js";
 import { decryptEventPayload } from "./events.js";
-import { eventsForExport } from "./data.js";
-import { auditOrigin } from "./queue.js";
-import type { Env, LogRow } from "./types.js";
+import type { AuditExportMessage, Env, ExportRow } from "./types.js";
 
 const MAX_EXPORT_EVENTS = 100_000;
-const MAX_EXPORT_BYTES = 50 * 1024 * 1024;
+const MAX_CHECKPOINT_ENTRIES = 2_000_000;
+const EVENT_BATCH = 240;
+const ENTRY_PAGE = 5_000;
+const ENTRY_PAGES_PER_INVOCATION = 6;
 const encoder = new TextEncoder();
+export { MAX_EXPORT_EVENTS };
 
-export async function buildAuditBundle(
+function auditOrigin(logId: string): string {
+  return `proof.driped.in/audit/${logId}`;
+}
+
+type ExportCursor =
+  | {
+      phase: "events";
+      lastIndex: number;
+      part: number;
+      count: number;
+      maxIndex: number | null;
+      createdBefore: number;
+      parts: PartMetadata[];
+    }
+  | {
+      phase: "entries";
+      part: number;
+      entryPart: number;
+      index: number;
+      stack: Array<string | null>;
+      parts: PartMetadata[];
+      entryParts: PartMetadata[];
+      checkpoint?: string;
+      proof?: string[];
+      verifierKey?: string;
+      size?: number;
+      root?: string;
+    }
+  | {
+      phase: "zip";
+      part: number;
+      entryPart: number;
+      parts: PartMetadata[];
+      entryParts: PartMetadata[];
+      checkpoint: string;
+      proof: string[];
+      verifierKey: string;
+      size: number;
+      root: string;
+    };
+
+interface PartMetadata {
+  size: number;
+  hash: string;
+}
+
+function cursorFor(row: ExportRow): ExportCursor {
+  if (row.cursor === null) {
+    return {
+      phase: "events",
+      lastIndex: -1,
+      part: 0,
+      count: 0,
+      maxIndex: null,
+      createdBefore: row.createdAt,
+      parts: []
+    };
+  }
+  const value: unknown = JSON.parse(row.cursor);
+  if (value === null || typeof value !== "object" || !("phase" in value)) {
+    throw new Error("Export cursor is malformed");
+  }
+  if ((value as { phase: unknown }).phase === "events") {
+    const eventCursor = value as Partial<Extract<ExportCursor, { phase: "events" }>> & {
+      phase: "events";
+    };
+    return {
+      phase: "events",
+      lastIndex: eventCursor.lastIndex ?? -1,
+      part: eventCursor.part ?? 0,
+      count: eventCursor.count ?? 0,
+      maxIndex: eventCursor.maxIndex ?? null,
+      createdBefore: eventCursor.createdBefore ?? row.createdAt,
+      parts: eventCursor.parts ?? []
+    };
+  }
+  if ((value as { phase: unknown }).phase === "entries") {
+    const entryCursor = value as Partial<Extract<ExportCursor, { phase: "entries" }>> & {
+      phase: "entries";
+    };
+    return {
+      ...entryCursor,
+      phase: "entries",
+      parts: entryCursor.parts ?? [],
+      entryParts: entryCursor.entryParts ?? []
+    } as ExportCursor;
+  }
+  if ((value as { phase: unknown }).phase === "zip") {
+    const zipCursor = value as Partial<Extract<ExportCursor, { phase: "zip" }>> & {
+      phase: "zip";
+    };
+    return {
+      ...zipCursor,
+      phase: "zip",
+      parts: zipCursor.parts ?? [],
+      entryParts: zipCursor.entryParts ?? []
+    } as ExportCursor;
+  }
+  throw new Error("Export cursor phase is invalid");
+}
+
+function partKey(row: ExportRow, part: number): string {
+  return `exports/${row.tenantId}/${row.logId}/${row.exportId}/part-${part}.jsonl`;
+}
+
+function entryPartKey(row: ExportRow, part: number): string {
+  return `exports/${row.tenantId}/${row.logId}/${row.exportId}/entry-part-${part}.jsonl`;
+}
+
+function zipKey(row: ExportRow): string {
+  return `exports/${row.tenantId}/${row.logId}/${row.exportId}.zip`;
+}
+
+async function enqueue(env: Env, message: AuditExportMessage): Promise<void> {
+  await env.AUDIT_EXPORT.send(message);
+}
+
+function appendLeaf(stack: Array<Uint8Array | undefined>, data: Uint8Array): void {
+  let level = 0;
+  let hash = leafHash(data);
+  while (stack[level] !== undefined) {
+    hash = nodeHash(stack[level] as Uint8Array, hash);
+    stack[level] = undefined;
+    level += 1;
+  }
+  stack[level] = hash;
+}
+
+function finishRoot(stack: readonly (Uint8Array | undefined)[]): Uint8Array {
+  let root: Uint8Array | undefined;
+  for (const part of stack) {
+    if (part !== undefined) root = root === undefined ? part : nodeHash(part, root);
+  }
+  return root ?? rootFromLeaves([]);
+}
+
+async function advanceEntries(
   env: Env,
-  log: LogRow,
-  from?: number,
-  to?: number
-): Promise<Uint8Array> {
-  const rows = await eventsForExport(log.tenantId, log.logId, from, to, MAX_EXPORT_EVENTS, env.DB);
-  if (rows.length > MAX_EXPORT_EVENTS) {
-    throw new HttpFailure(413, "export_too_large");
-  }
-  const origin = auditOrigin(log.logId);
-  const verifierKey = await env.PROOF.verifierKey(origin);
-  const files: Record<string, Uint8Array> = {
-    "VERIFY.md": encoder.encode(
-      `# Driped Audit export\n\nVerify with \`driped-verify audit bundle.zip --log-key ${verifierKey}\` or \`python -m driped_verify audit bundle.zip --log-key ${verifierKey}\`.\n`
-    )
-  };
-  let expandedSize = Object.values(files).reduce((total, bytes) => total + bytes.length, 0);
-  const signedCheckpoints = new Map<string, { size: bigint; root: Uint8Array }>();
-  const eventChunk: Record<string, unknown>[] = [];
-  const receiptChunk: unknown[] = [];
-  let chunkIndex = 0;
-  const flushChunk = (): void => {
-    if (eventChunk.length === 0) return;
-    const filename = String(chunkIndex).padStart(6, "0");
-    const eventBytes = jcsBytes(eventChunk);
-    const receiptBytes = jcsBytes(receiptChunk);
-    expandedSize += eventBytes.length + receiptBytes.length;
-    if (expandedSize > MAX_EXPORT_BYTES) {
-      throw new HttpFailure(413, "export_too_large");
+  row: ExportRow,
+  cursor: Extract<ExportCursor, { phase: "entries" }>,
+  message: AuditExportMessage
+): Promise<void> {
+  let current = cursor;
+  if (current.checkpoint === undefined) {
+    const origin = auditOrigin(row.logId);
+    const latest = await env.PROOF.consistency(origin, 0n);
+    const checkpoint = parseCheckpoint(latest.checkpoint);
+    const verifierKey = await env.PROOF.verifierKey(origin);
+    const verified = verifyCheckpoint(latest.checkpoint, [verifierKey]);
+    if (verified.verifiedKeys.length === 0 || checkpoint.origin !== origin) {
+      throw new Error("Export checkpoint failed verification");
     }
-    files[`events/${filename}.json`] = eventBytes;
-    files[`receipts/${filename}.json`] = receiptBytes;
-    eventChunk.length = 0;
-    receiptChunk.length = 0;
-    chunkIndex += 1;
-  };
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
-    if (row === undefined || row.logIndex === null)
-      throw new Error("Integrated event is missing its index");
-    const receipt = await env.PROOF.receipt(origin, row.logIndex);
-    const verified = verifyReceipt(receipt, [verifierKey], {
-      expectedOrigin: origin,
-      expectedCommitment: row.commitment
-    });
-    if (!verified.ok) throw new Error(`Proof receipt failed verification: ${verified.reason}`);
-    const checkpoint = parseCheckpoint(receipt.checkpoint);
-    signedCheckpoints.set(`${checkpoint.size}:${encodeBase64(checkpoint.root)}`, {
-      size: checkpoint.size,
-      root: checkpoint.root
-    });
-    const payload = log.mode === "hosted" ? await decryptEventPayload(env, row) : null;
-    if (log.mode === "hosted") {
-      eventChunk.push(
-        payload === null
-          ? {
-              id: row.eventId,
-              erased: true,
-              c: row.commitment,
-              t: row.eventTs
-            }
-          : { id: row.eventId, event: payload.event, salt: payload.salt }
-      );
-    } else {
-      eventChunk.push({
-        id: row.eventId,
-        c: row.commitment,
-        t: row.eventTs,
-        ...(row.source === null ? {} : { source: row.source }),
-        ...(row.seq === null ? {} : { seq: row.seq })
-      });
+    if (checkpoint.size > BigInt(MAX_CHECKPOINT_ENTRIES)) {
+      throw new Error("Export checkpoint exceeds the entry cap");
     }
-    receiptChunk.push(receipt);
-    if (eventChunk.length === 1000) flushChunk();
-  }
-  flushChunk();
-
-  if (rows.length === 0) {
-    const consistencyBytes = jcsBytes({
-      checkpoint: null,
-      fromSize: 0,
-      fromRoot: encodeBase64(rootFromLeaves([])),
-      paths: []
-    });
-    expandedSize += consistencyBytes.length;
-    files["consistency.json"] = consistencyBytes;
-  } else {
-    const latestResult = await env.PROOF.consistency(origin, 0n);
-    const latest = parseCheckpoint(latestResult.checkpoint);
-    const latestVerified = verifyCheckpoint(latestResult.checkpoint, [verifierKey]);
-    if (latestVerified.checkpoint.origin !== origin) {
-      throw new Error("Latest Proof Core checkpoint origin mismatch");
-    }
-    const paths: Array<{ size: number; root: string; proof: string[] }> = [];
-    for (const value of signedCheckpoints.values()) {
-      if (value.size > BigInt(Number.MAX_SAFE_INTEGER)) {
-        throw new Error("Audit checkpoint size exceeds the supported export range");
-      }
-      const result = await env.PROOF.consistency(origin, value.size);
-      const current = parseCheckpoint(result.checkpoint);
-      if (
-        current.size !== latest.size ||
-        encodeBase64(current.root) !== encodeBase64(latest.root)
-      ) {
-        throw new Error("Audit log changed while its export was being built");
-      }
-      const proof = result.proof.map(decodeBase64);
-      if (!verifyConsistency(value.size, latest.size, value.root, latest.root, proof)) {
-        throw new Error("Audit export consistency proof does not verify");
-      }
-      paths.push({
-        size: Number(value.size),
-        root: encodeBase64(value.root),
-        proof: result.proof
-      });
-    }
-    const consistencyBytes = jcsBytes({
-      checkpoint: latestResult.checkpoint,
-      fromSize: 0,
-      fromRoot: encodeBase64(rootFromLeaves([])),
-      proof: latestResult.proof,
-      paths
-    });
-    expandedSize += consistencyBytes.length;
-    files["consistency.json"] = consistencyBytes;
+    current = {
+      ...current,
+      checkpoint: latest.checkpoint,
+      proof: latest.proof,
+      verifierKey,
+      size: Number(checkpoint.size),
+      root: encodeBase64(checkpoint.root)
+    };
   }
 
-  const hashes = Object.fromEntries(
-    Object.entries(files)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([path, bytes]) => [path, encodeHex(sha256(bytes))])
+  const stack = current.stack.map((item) => (item === null ? undefined : decodeBase64(item)));
+  let index = current.index;
+  let entryPart = current.entryPart;
+  let entryParts = current.entryParts;
+  let pages = 0;
+  const lines: Uint8Array[] = [];
+  let length = 0;
+  while (index < (current.size ?? 0) && pages < ENTRY_PAGES_PER_INVOCATION) {
+    const rows = await exportEntryPage(
+      row.tenantId,
+      row.logId,
+      index,
+      current.size ?? 0,
+      ENTRY_PAGE,
+      env.DB
+    );
+    if (rows.length === 0 || rows[0]?.index !== index) {
+      throw new Error("Export entry sequence has a gap");
+    }
+    for (const entry of rows) {
+      if (entry.index !== index) throw new Error("Export entry sequence is not contiguous");
+      appendLeaf(stack, encodeEntry({ v: 1, kind: "audit.event", t: entry.t, c: entry.c }));
+      const line = jcsBytes(entry);
+      const newline = encoder.encode("\n");
+      lines.push(line, newline);
+      length += line.length + newline.length;
+      index += 1;
+    }
+    pages += 1;
+  }
+  if (pages > 0) {
+    const page = new Uint8Array(length);
+    let offset = 0;
+    for (const line of lines) {
+      page.set(line, offset);
+      offset += line.length;
+    }
+    await env.EVENTS.put(entryPartKey(row, entryPart), page);
+    entryParts = [...entryParts, { size: page.length, hash: encodeHex(sha256(page)) }];
+    entryPart += 1;
+  }
+
+  current = {
+    ...current,
+    index,
+    entryPart,
+    entryParts,
+    stack: stack.map((item) => (item === undefined ? null : encodeBase64(item)))
+  };
+  if (index < (current.size ?? 0)) {
+    await updateExportCursor(row.exportId, JSON.stringify(current), env.DB);
+    await enqueue(env, message);
+    return;
+  }
+
+  const root = finishRoot(stack);
+  if (encodeBase64(root) !== current.root) {
+    throw new Error("Export entries do not match the checkpoint root");
+  }
+  const zipCursor: ExportCursor = {
+    phase: "zip",
+    part: current.part,
+    entryPart: current.entryPart,
+    parts: current.parts,
+    entryParts: current.entryParts,
+    checkpoint: current.checkpoint as string,
+    proof: current.proof as string[],
+    verifierKey: current.verifierKey as string,
+    size: current.size as number,
+    root: current.root as string
+  };
+  await updateExportCursor(row.exportId, JSON.stringify(zipCursor), env.DB);
+  await enqueue(env, message);
+}
+
+async function appendZipFile(
+  zip: Zip,
+  writePending: () => Promise<void>,
+  name: string,
+  bytes: Uint8Array
+): Promise<void> {
+  const file = new ZipPassThrough(name);
+  zip.add(file);
+  for (let offset = 0; offset < bytes.length; offset += 256 * 1024) {
+    file.push(bytes.subarray(offset, Math.min(bytes.length, offset + 256 * 1024)));
+    await writePending();
+  }
+  file.push(new Uint8Array(), true);
+  await writePending();
+}
+
+function storedZipSize(files: Array<{ name: string; size: number }>): number {
+  let size = 22;
+  for (const file of files) {
+    const nameLength = encoder.encode(file.name).length;
+    size += 30 + nameLength + file.size + 16 + 46 + nameLength;
+  }
+  if (!Number.isSafeInteger(size) || size > 0xffff_ffff) {
+    throw new Error("Audit export exceeds the ZIP size limit");
+  }
+  return size;
+}
+
+async function zipExport(
+  env: Env,
+  row: ExportRow,
+  cursor: Extract<ExportCursor, { phase: "zip" }>
+): Promise<void> {
+  const log = await getLog(row.tenantId, row.logId, env.DB);
+  if (log === null) throw new Error("Export log is missing");
+  if (cursor.parts.length !== cursor.part || cursor.entryParts.length !== cursor.entryPart) {
+    throw new Error("Export part metadata is incomplete");
+  }
+  const hashes: Record<string, string> = {};
+  const zipFiles: Array<{ name: string; size: number }> = [];
+  for (let part = 0; part < cursor.part; part += 1) {
+    const metadata = cursor.parts[part];
+    if (metadata === undefined) throw new Error("Export part metadata is missing");
+    const name = `parts/part-${part}.jsonl`;
+    hashes[name] = metadata.hash;
+    zipFiles.push({ name, size: metadata.size });
+  }
+
+  const verifyText = encoder.encode(
+    "Verify entries.jsonl against the signed checkpoint root, then verify each event commitment.\n"
   );
-  const manifestBytes = jcsBytes({
-    v: 1,
-    logId: log.logId,
-    origin,
+  hashes["VERIFY.md"] = encodeHex(sha256(verifyText));
+  const placeholderManifest = jcsBytes({
+    format: "driped-audit-export-v2",
+    logId: row.logId,
     mode: log.mode,
-    files: hashes
+    origin: auditOrigin(row.logId),
+    checkpoint: cursor.checkpoint,
+    checkpointSize: cursor.size,
+    checkpointRoot: cursor.root,
+    verifierKey: cursor.verifierKey,
+    consistency: { fromSize: 0, proof: cursor.proof },
+    files: { ...hashes, "entries.jsonl": "0".repeat(64) }
   });
-  expandedSize += manifestBytes.length;
-  if (expandedSize > MAX_EXPORT_BYTES) {
-    throw new HttpFailure(413, "export_too_large");
+  const entriesSize = cursor.entryParts.reduce((total, item) => total + item.size, 0);
+  zipFiles.push(
+    { name: "entries.jsonl", size: entriesSize },
+    { name: "manifest.json", size: placeholderManifest.length },
+    { name: "VERIFY.md", size: verifyText.length }
+  );
+  const stream = new FixedLengthStream(storedZipSize(zipFiles));
+  const upload = env.EVENTS.put(zipKey(row), stream.readable, {
+    httpMetadata: { contentType: "application/zip" }
+  });
+  const writer = stream.writable.getWriter();
+  let writeChain = Promise.resolve();
+  let writeError: unknown;
+  const zip = new Zip((error, data) => {
+    if (error !== null) {
+      writeError = error;
+      return;
+    }
+    writeChain = writeChain.then(() => writer.write(data));
+  });
+  const flush = async (): Promise<void> => {
+    await writeChain;
+    if (writeError !== undefined) throw writeError;
+  };
+
+  try {
+    for (let part = 0; part < cursor.part; part += 1) {
+      const key = partKey(row, part);
+      const object = await env.EVENTS.get(key);
+      if (object === null) throw new Error("Export part is missing");
+      const bytes = new Uint8Array(await object.arrayBuffer());
+      const metadata = cursor.parts[part];
+      if (
+        metadata === undefined ||
+        metadata.size !== bytes.length ||
+        metadata.hash !== encodeHex(sha256(bytes))
+      ) {
+        throw new Error("Export part does not match its metadata");
+      }
+      await appendZipFile(zip, flush, `parts/part-${part}.jsonl`, bytes);
+    }
+
+    const entryFile = new ZipPassThrough("entries.jsonl");
+    zip.add(entryFile);
+    const digest = sha256.create();
+    for (let part = 0; part < cursor.entryPart; part += 1) {
+      const object = await env.EVENTS.get(entryPartKey(row, part));
+      if (object === null) throw new Error("Export entry page is missing");
+      const bytes = new Uint8Array(await object.arrayBuffer());
+      const metadata = cursor.entryParts[part];
+      if (
+        metadata === undefined ||
+        metadata.size !== bytes.length ||
+        metadata.hash !== encodeHex(sha256(bytes))
+      ) {
+        throw new Error("Export entry page does not match its metadata");
+      }
+      digest.update(bytes);
+      entryFile.push(bytes);
+      await flush();
+    }
+    entryFile.push(new Uint8Array(), true);
+    await flush();
+    hashes["entries.jsonl"] = encodeHex(digest.digest());
+
+    const manifest = {
+      format: "driped-audit-export-v2",
+      logId: row.logId,
+      mode: log.mode,
+      origin: auditOrigin(row.logId),
+      checkpoint: cursor.checkpoint,
+      checkpointSize: cursor.size,
+      checkpointRoot: cursor.root,
+      verifierKey: cursor.verifierKey,
+      consistency: { fromSize: 0, proof: cursor.proof },
+      files: hashes
+    };
+    const manifestBytes = jcsBytes(manifest);
+    if (manifestBytes.length !== placeholderManifest.length) {
+      throw new Error("Export manifest size changed");
+    }
+    await appendZipFile(zip, flush, "manifest.json", manifestBytes);
+    await appendZipFile(zip, flush, "VERIFY.md", verifyText);
+    zip.end();
+    await flush();
+    await writer.close();
+    await upload;
+  } catch (error) {
+    await writer.abort(error).catch(() => undefined);
+    await upload.catch(() => undefined);
+    throw error;
   }
-  files["manifest.json"] = manifestBytes;
-  const archive = zipSync(files, { level: 6 });
-  if (archive.length > MAX_EXPORT_BYTES) {
-    throw new HttpFailure(413, "export_too_large");
+
+  const tempKeys = [
+    ...Array.from({ length: cursor.part }, (_, part) => partKey(row, part)),
+    ...Array.from({ length: cursor.entryPart }, (_, part) => entryPartKey(row, part))
+  ];
+  await markExportReady(row.exportId, zipKey(row), env.DB);
+  if (tempKeys.length > 0) await env.EVENTS.delete(tempKeys).catch(() => undefined);
+}
+
+export async function processAuditExport(env: Env, message: AuditExportMessage): Promise<void> {
+  const row = await getExportById(message.exportId, env);
+  if (row === null || row.state !== "building") return;
+  const cursor = cursorFor(row);
+
+  if (cursor.phase === "events") {
+    const pending = await countUnintegratedExportEvents(
+      row.tenantId,
+      row.logId,
+      row.from,
+      row.to,
+      cursor.createdBefore,
+      env.DB
+    );
+    if (pending > 0) throw new Error("Export events are not integrated yet");
+    if (cursor.maxIndex === null) {
+      const maxIndex = await maxExportEventIndex(
+        row.tenantId,
+        row.logId,
+        row.from ?? undefined,
+        row.to ?? undefined,
+        cursor.createdBefore,
+        env.DB
+      );
+      const next: ExportCursor = { ...cursor, maxIndex };
+      await updateExportCursor(row.exportId, JSON.stringify(next), env.DB);
+      await enqueue(env, message);
+      return;
+    }
+    const rows = await exportEventsAfter(
+      row.tenantId,
+      row.logId,
+      row.from,
+      row.to,
+      cursor.createdBefore,
+      cursor.lastIndex,
+      cursor.maxIndex,
+      EVENT_BATCH,
+      env.DB
+    );
+    if (rows.length > EVENT_BATCH) throw new Error("Export event batch exceeded its bound");
+    if (rows.length > 0) {
+      if (cursor.count + rows.length > MAX_EXPORT_EVENTS) {
+        throw new Error("Export event count exceeds its cap");
+      }
+      const dekCache = new Map<string, Promise<Uint8Array | null>>();
+      const lines: Uint8Array[] = [];
+      for (const event of rows) {
+        if (event.logIndex === null) throw new Error("Export event is missing its index");
+        const value =
+          event.mode === "hosted" ? await decryptEventPayload(env, event, dekCache) : null;
+        if (event.mode === "hosted" && value === null)
+          throw new Error("Hosted export payload is unavailable");
+        const record =
+          event.mode === "hosted"
+            ? { index: event.logIndex, event: value?.event, salt: value?.salt }
+            : { index: event.logIndex };
+        lines.push(jcsBytes(record), encoder.encode("\n"));
+      }
+      const size = lines.reduce((sum, line) => sum + line.length, 0);
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const line of lines) {
+        bytes.set(line, offset);
+        offset += line.length;
+      }
+      await env.EVENTS.put(partKey(row, cursor.part), bytes);
+      const lastIndex = rows.at(-1)?.logIndex;
+      if (lastIndex === undefined || lastIndex === null)
+        throw new Error("Missing export cursor index");
+      const next: ExportCursor = {
+        phase: "events",
+        lastIndex,
+        part: cursor.part + 1,
+        count: cursor.count + rows.length,
+        maxIndex: cursor.maxIndex,
+        createdBefore: cursor.createdBefore,
+        parts: [...cursor.parts, { size: bytes.length, hash: encodeHex(sha256(bytes)) }]
+      };
+      await updateExportCursor(row.exportId, JSON.stringify(next), env.DB);
+      await enqueue(env, message);
+      return;
+    }
+    const next: ExportCursor = {
+      phase: "entries",
+      part: cursor.part,
+      entryPart: 0,
+      index: 0,
+      stack: [],
+      parts: cursor.parts,
+      entryParts: []
+    };
+    await updateExportCursor(row.exportId, JSON.stringify(next), env.DB);
+    await enqueue(env, message);
+    return;
   }
-  return archive;
+
+  if (cursor.phase === "entries") {
+    await advanceEntries(env, row, cursor, message);
+    return;
+  }
+
+  await zipExport(env, row, cursor);
+}
+
+async function getExportById(exportId: string, env: Env): Promise<ExportRow | null> {
+  const row = await env.DB.prepare(
+    "SELECT export_id, tenant_id, log_id, state, object_key, from_ts, to_ts, cursor, created_at FROM audit_exports WHERE export_id = ?"
+  )
+    .bind(exportId)
+    .first<{
+      export_id: string;
+      tenant_id: string;
+      log_id: string;
+      state: ExportRow["state"];
+      object_key: string | null;
+      from_ts: number | null;
+      to_ts: number | null;
+      cursor: string | null;
+      created_at: number;
+    }>();
+  return row === null
+    ? null
+    : {
+        exportId: row.export_id,
+        tenantId: row.tenant_id,
+        logId: row.log_id,
+        state: row.state,
+        objectKey: row.object_key,
+        from: row.from_ts,
+        to: row.to_ts,
+        cursor: row.cursor,
+        createdAt: row.created_at
+      };
 }

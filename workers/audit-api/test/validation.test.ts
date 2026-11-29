@@ -16,7 +16,7 @@ describe("Audit request validation", () => {
   it("enforces batch and metadata limits", () => {
     const event = { actor: "a", action: "b", resource: "c", ts: 1 };
     expect(() =>
-      parseEventBody({ events: Array.from({ length: 1001 }, () => event) }, "hosted")
+      parseEventBody({ events: Array.from({ length: 101 }, () => event) }, "hosted")
     ).toThrow();
     expect(() =>
       parseEventBody({ ...event, meta: { payload: "x".repeat(9000) } }, "hosted")
