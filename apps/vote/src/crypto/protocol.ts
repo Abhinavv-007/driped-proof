@@ -59,6 +59,7 @@ export interface RpcPayloads {
     tracker: string;
     ballot: unknown;
     receipt: unknown;
+    expectedIndex: number;
     verifierKey: string;
     origin: string;
     minCosigners: number;

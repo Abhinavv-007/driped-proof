@@ -1,6 +1,5 @@
 import {
   aggregateSecretShare,
-  ballotTracker,
   createBallotWithReveal,
   createCredentials,
   createTrusteeCommit,
@@ -42,6 +41,8 @@ import {
   verifyReceipt
 } from "@driped/proof";
 import type { RpcMethod, RpcPayloads, RpcProgress, RpcRequest, RpcResponse } from "./protocol";
+import { verifyTrackerReceipt } from "./tracker";
+import { backupContextMatches, trusteeCommitmentMatches } from "./trustee-backup";
 
 interface TrusteeSession {
   secrets: TrusteeSecrets;
@@ -323,14 +324,15 @@ async function dispatch<M extends RpcMethod>(
     }
     case "tracker.verify": {
       const input = payload as RpcPayloads["tracker.verify"];
-      if (ballotTracker(input.ballot as Ballot) !== input.tracker) {
-        return { ok: false, reason: "tracker_mismatch" };
-      }
-      const receipt = verifyReceipt(input.receipt, [input.verifierKey], {
-        expectedOrigin: input.origin,
+      return verifyTrackerReceipt({
+        tracker: input.tracker,
+        ballot: input.ballot,
+        receipt: input.receipt,
+        expectedIndex: input.expectedIndex,
+        verifierKey: input.verifierKey,
+        origin: input.origin,
         minCosigners: input.minCosigners
       });
-      return receipt.ok ? { ok: true } : receipt;
     }
     case "checkpoint.inspect": {
       const input = payload as RpcPayloads["checkpoint.inspect"];
