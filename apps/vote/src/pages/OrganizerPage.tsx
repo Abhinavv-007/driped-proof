@@ -17,6 +17,7 @@ import type { BallotManifest, BoardEntry, TokenKit } from "../model";
 import { createSafeSessionStorage } from "../safe-session";
 import {
   clearOrganizerSession,
+  creationWindowError,
   parseVoterCsv,
   parseOrganizerKit,
   readOrganizerProgress,
@@ -234,6 +235,11 @@ export function OrganizerPage() {
 
   useEffect(() => {
     if (step !== 1) return;
+    const windowError = creationWindowError(manifestDraft.opens, manifestDraft.closes);
+    if (windowError !== null) {
+      setValidationError(windowError);
+      return;
+    }
     let active = true;
     const timer = window.setTimeout(() => {
       void cryptoClient.call("manifest.validate", { manifest: manifestDraft }).then(
@@ -274,6 +280,8 @@ export function OrganizerPage() {
     setError("");
     try {
       const manifestValue = manifestDraft;
+      const windowError = creationWindowError(manifestValue.opens, manifestValue.closes);
+      if (windowError !== null) throw new Error(windowError);
       await cryptoClient.call("manifest.validate", { manifest: manifestValue });
       const created = await api.createElection(
         manifestValue,
@@ -550,6 +558,9 @@ export function OrganizerPage() {
     setKeysSaved(false);
     setStep(1);
     setId(`election-${Date.now().toString(36)}`);
+    const freshNow = Date.now();
+    setOpens(toLocalInput(new Date(freshNow)));
+    setCloses(toLocalInput(new Date(freshNow + 7 * 24 * 60 * 60_000)));
     setTurnstileToken("");
     setTurnstileResetKey((current) => current + 1);
     setError("");

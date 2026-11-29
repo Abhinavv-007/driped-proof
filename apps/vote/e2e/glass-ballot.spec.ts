@@ -526,6 +526,12 @@ test("confirms starting a new election, clears credentials, and keeps resume ava
   await page.getByRole("button", { name: "Start a new election" }).click();
   await dialogPromise;
   await expect(page.getByLabel("Election ID")).toHaveValue(/^election-/u);
+  const resetAt = Date.now();
+  const opens = Date.parse(await page.getByLabel("Opens").inputValue());
+  const closes = Date.parse(await page.getByLabel("Closes").inputValue());
+  expect(opens).toBeGreaterThanOrEqual(resetAt - 60_000);
+  expect(opens).toBeLessThan(resetAt + 60_000);
+  expect(closes).toBeGreaterThan(resetAt + 6 * 24 * 60 * 60_000);
   await expect(page.getByRole("button", { name: "Resume with access kit" })).toBeVisible();
   await page.getByRole("button", { name: /Validate & create/ }).click();
   await expect(page.getByRole("button", { name: "Download access kit" })).toBeVisible();

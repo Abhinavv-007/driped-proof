@@ -354,6 +354,32 @@ describe("ballot-api HTTP Worker", () => {
     if (miniflare !== undefined) await miniflare.dispose();
   });
 
+  it("rejects expired election windows while allowing 60 seconds of clock skew", async () => {
+    const expired = {
+      ...fixtureManifest(1),
+      id: "expired-close-election",
+      opens: 50,
+      closes: 89
+    };
+    const rejected = await request("/v1/elections", {
+      method: "POST",
+      body: { manifest: expired, "cf-turnstile-response": "pass" }
+    });
+    expectError(rejected, 400, "invalid_manifest");
+
+    const skewed = {
+      ...fixtureManifest(1),
+      id: "clock-skew-close-election",
+      opens: 50,
+      closes: 100
+    };
+    const accepted = await request("/v1/elections", {
+      method: "POST",
+      body: { manifest: skewed, "cf-turnstile-response": "pass" }
+    });
+    expect(accepted.response.status).toBe(201);
+  });
+
   it("runs the complete 25-voter HTTP flow and verifies the export in TypeScript and Python", async () => {
     const fixture = await makeFixture(25);
     const badCaptcha = await request("/v1/elections", {

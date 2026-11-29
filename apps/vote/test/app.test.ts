@@ -21,6 +21,7 @@ import { completeQuestionSelection } from "../src/utils";
 import { clearTrusteeAccess, readTrusteeAccess, saveTrusteeAccess } from "../src/trustee-session";
 import {
   clearOrganizerSession,
+  creationWindowError,
   parseOrganizerKit,
   parseVoterCsv,
   saveOrganizerProgress,
@@ -397,6 +398,14 @@ describe("organizer access kits", () => {
     clearOrganizerSession(storage, "garden-vote-2026");
     expect(storage.getItem("organizer:garden-vote-2026")).toBeNull();
     expect(storage.getItem("organizer-progress")).toBeNull();
+  });
+
+  it("rejects close times within five minutes and windows that close before opening", () => {
+    expect(creationWindowError(900, 1300, 1000)).toBe(
+      "Election must close at least five minutes from now."
+    );
+    expect(creationWindowError(1400, 1400, 1000)).toBe("Election close must be after it opens.");
+    expect(creationWindowError(900, 1301, 1000)).toBeNull();
   });
 });
 

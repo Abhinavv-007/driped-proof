@@ -17,6 +17,16 @@ export interface ParsedVoterFileEntry {
   secret: string;
 }
 
+export function creationWindowError(
+  opens: number,
+  closes: number,
+  nowSeconds = Math.floor(Date.now() / 1000)
+): string | null {
+  if (closes <= nowSeconds + 5 * 60) return "Election must close at least five minutes from now.";
+  if (closes <= opens) return "Election close must be after it opens.";
+  return null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
