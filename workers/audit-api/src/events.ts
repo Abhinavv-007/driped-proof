@@ -408,6 +408,7 @@ export async function decryptEventPayload(
   cache: DekCache = new Map(),
   now = Date.now()
 ): Promise<{ event: Record<string, unknown>; salt: string } | { erased: true }> {
+  if (row.expiresAt <= now) return { erased: true };
   const dek = await cachedExistingDek(env, row, cache);
   if (dek === null) {
     if (row.subjectHash !== null) {

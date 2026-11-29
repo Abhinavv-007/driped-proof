@@ -30,7 +30,8 @@ beforeEach(async () => {
 function testEnv(): Env {
   return Object.assign(Object.create(env), {
     AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(13)),
-    INGEST: { sendBatch: vi.fn(async () => undefined) }
+    INGEST: { sendBatch: vi.fn(async () => undefined) },
+    TEST_NOW: String(now)
   }) as Env;
 }
 
@@ -88,7 +89,7 @@ describe("Audit retention and erasure", () => {
     expect(event?.logIndex).toBe(7);
     expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).toBeNull();
     expect(event).not.toBeNull();
-    expect(await decryptEventPayload(secrets, event!)).toEqual({ erased: true });
+    expect(await decryptEventPayload(secrets, event!, new Map(), now)).toEqual({ erased: true });
   });
 
   it("returns corrupt hosted payloads as unavailable search results", async () => {
