@@ -92,12 +92,16 @@ function requestEnv(): Env {
 async function consoleRequest(
   userId: string,
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  requestEnvironment: Env = requestEnv()
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("authorization", `Bearer ${await tokenFor(userId)}`);
   if (init.body !== undefined) headers.set("content-type", "application/json");
-  return app.fetch(new Request(`https://audit.test${path}`, { ...init, headers }), requestEnv());
+  return app.fetch(
+    new Request(`https://audit.test${path}`, { ...init, headers }),
+    requestEnvironment
+  );
 }
 
 beforeAll(async () => {
@@ -171,6 +175,41 @@ async function fixture(scopes: string[]) {
 }
 
 describe("Audit API key tenancy and scopes", () => {
+  it("does not create an API key when console audit writes are frozen", async () => {
+    const { tenantId } = await fixture(["read"]);
+    const frozenEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 900_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    const response = await consoleRequest(
+      "owner-user",
+      "/v1/console/logs/audit-log-1234/keys",
+      {
+        method: "POST",
+        body: JSON.stringify({ label: "frozen-key", scopes: ["read"] })
+      },
+      frozenEnv
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "storage_quota_reached" });
+    const key = await env.DB.prepare(
+      "SELECT key_id FROM api_keys WHERE tenant_id = ? AND log_id = ? AND label = ?"
+    )
+      .bind(tenantId, "audit-log-1234", "frozen-key")
+      .first();
+    expect(key).toBeNull();
+  });
+
   it("rejects event ingestion while Proof Core writes are frozen", async () => {
     const { key } = await fixture(["append"]);
     const frozenEnv = Object.assign(Object.create(env), {

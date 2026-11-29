@@ -415,6 +415,7 @@ app.get("/healthz", (context) => context.json({ ok: true }));
 
 app.post("/v1/console/tenants", async (context) => {
   const userId = await consoleUser(context.req.raw, context.env);
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (!isRecord(body) || !hasExactKeys(body, ["name"])) {
     throw new HttpFailure(400, "invalid_request");
@@ -453,6 +454,7 @@ app.post("/v1/console/tenants/:tenantId/logs", async (context) => {
   const userId = await consoleUser(context.req.raw, context.env);
   const tenantId = context.req.param("tenantId");
   await tenantRole(tenantId, userId, ["owner", "admin"], context.env);
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (
     !isRecord(body) ||
@@ -531,6 +533,7 @@ app.post("/v1/console/logs/:logId/keys", async (context) => {
     ["owner", "admin"],
     context.env
   );
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (
     !isRecord(body) ||
@@ -586,6 +589,7 @@ app.delete("/v1/console/logs/:logId/keys/:keyId", async (context) => {
     ["owner", "admin"],
     context.env
   );
+  await requireR2Writes(context.env);
   const revoked = await revokeApiKey(
     log.tenantId,
     log.logId,
@@ -623,6 +627,7 @@ app.put("/v1/console/tenants/:tenantId/members/:memberId", async (context) => {
   const userId = await consoleUser(context.req.raw, context.env);
   const tenantId = context.req.param("tenantId");
   await tenantRole(tenantId, userId, ["owner"], context.env);
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (
     !isRecord(body) ||
@@ -649,6 +654,7 @@ app.delete("/v1/console/tenants/:tenantId/members/:memberId", async (context) =>
   const userId = await consoleUser(context.req.raw, context.env);
   const tenantId = context.req.param("tenantId");
   await tenantRole(tenantId, userId, ["owner"], context.env);
+  await requireR2Writes(context.env);
   const memberId = context.req.param("memberId");
   if (!(await deleteMember(tenantId, memberId, context.env.DB))) {
     throw new HttpFailure(409, "owner_membership_protected");
@@ -685,6 +691,7 @@ app.post("/v1/console/logs/:logId/alerts", async (context) => {
     ["owner", "admin"],
     context.env
   );
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (
     !isRecord(body) ||
@@ -732,6 +739,7 @@ app.delete("/v1/console/logs/:logId/alerts/:alertId", async (context) => {
     ["owner", "admin"],
     context.env
   );
+  await requireR2Writes(context.env);
   if (
     !(await revokeAlert(
       log.tenantId,
@@ -774,6 +782,7 @@ app.post("/v1/console/logs/:logId/exports", async (context) => {
     ["owner", "admin", "auditor"],
     context.env
   );
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (!isRecord(body) || Object.keys(body).some((key) => !["from", "to"].includes(key))) {
     throw new HttpFailure(400, "invalid_request");
