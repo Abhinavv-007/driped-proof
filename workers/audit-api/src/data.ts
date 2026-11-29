@@ -1238,14 +1238,20 @@ export async function getErasure(
   logId: string,
   subjectHash: string,
   db: D1Database
-): Promise<{ scheduledAt: number; state: "scheduled" | "destroyed" } | null> {
+): Promise<{
+  scheduledAt: number;
+  state: "scheduled" | "destroyed";
+  dekGeneration: number;
+} | null> {
   const row = await db
     .prepare(
-      "SELECT scheduled_at, state FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ?"
+      "SELECT scheduled_at, state, dek_generation FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND subject_hash = ?"
     )
     .bind(tenantId, logId, subjectHash)
-    .first<{ scheduled_at: number; state: "scheduled" | "destroyed" }>();
-  return row === null ? null : { scheduledAt: row.scheduled_at, state: row.state };
+    .first<{ scheduled_at: number; state: "scheduled" | "destroyed"; dek_generation: number }>();
+  return row === null
+    ? null
+    : { scheduledAt: row.scheduled_at, state: row.state, dekGeneration: row.dek_generation };
 }
 
 export async function dueErasures(

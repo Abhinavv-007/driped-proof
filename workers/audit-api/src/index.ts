@@ -332,16 +332,22 @@ async function searchResult(
   const events: Array<Record<string, unknown>> = [];
   const dekCache = new Map<string, Promise<Uint8Array | null>>();
   for (const row of page) {
-    const payload = await decryptEventPayload(env, row, dekCache);
+    let payload: Awaited<ReturnType<typeof decryptEventPayload>>;
+    try {
+      payload = await decryptEventPayload(env, row, dekCache, currentTime(env));
+    } catch {
+      events.push({
+        id: row.eventId,
+        index: row.logIndex,
+        ts: row.eventTs,
+        c: row.commitment,
+        unavailable: true
+      });
+      continue;
+    }
     events.push(
-      payload === null
-        ? {
-            id: row.eventId,
-            index: row.logIndex,
-            ts: row.eventTs,
-            c: row.commitment,
-            erased: true
-          }
+      "erased" in payload
+        ? { id: row.eventId, index: row.logIndex, ts: row.eventTs, c: row.commitment, erased: true }
         : {
             id: row.eventId,
             index: row.logIndex,

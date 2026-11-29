@@ -88,7 +88,56 @@ describe("Audit retention and erasure", () => {
     expect(event?.logIndex).toBe(7);
     expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).toBeNull();
     expect(event).not.toBeNull();
-    expect(await decryptEventPayload(secrets, event!)).toBeNull();
+    expect(await decryptEventPayload(secrets, event!)).toEqual({ erased: true });
+  });
+
+  it("returns corrupt hosted payloads as unavailable search results", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-unavailable-1234";
+    const eventId = crypto.randomUUID();
+    const secrets = testEnv();
+    await createTenant(
+      tenantId,
+      "unavailable-tenant",
+      "Unavailable",
+      "owner",
+      "unavailable-tenant-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Unavailable", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing unavailable log");
+    await storeHostedEvent(
+      secrets,
+      log,
+      { id: eventId, actor: "service", action: "read", resource: "/item", ts: now },
+      now
+    );
+    await updateEventStatus(tenantId, logId, eventId, "integrated", 0, env.DB);
+    await env.EVENTS.put(payloadKey(tenantId, logId, eventId), new Uint8Array([1, 2, 3]));
+    const key = generateApiKey("live");
+    await createKeyRecord(
+      {
+        keyId: crypto.randomUUID(),
+        keyHash: key.keyHash,
+        tenantId,
+        logId,
+        label: "search",
+        scopes: ["read"],
+        now
+      },
+      env.DB
+    );
+    const response = await app.request(
+      `/v1/logs/${logId}/events`,
+      { headers: { authorization: `Bearer ${key.key}` } },
+      secrets
+    );
+    expect(response.status).toBe(200);
+    const result = (await response.json()) as { events: Array<Record<string, unknown>> };
+    expect(result.events[0]).toMatchObject({ id: eventId, unavailable: true });
+    expect(result.events[0]).not.toHaveProperty("erased");
   });
 
   it("deletes expired R2 payloads and keeps only proof-facing event metadata", async () => {

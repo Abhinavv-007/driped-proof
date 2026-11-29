@@ -5,6 +5,7 @@ import {
   getCommitEventsByCommitments,
   getEventsByIds,
   getWrappedDek,
+  getErasure,
   insertEvents,
   currentDekGeneration
 } from "./data.js";
@@ -404,42 +405,50 @@ export async function storeCommitEvents(
 export async function decryptEventPayload(
   env: Env,
   row: AuditEventRow,
-  cache: DekCache = new Map()
-): Promise<{ event: Record<string, unknown>; salt: string } | null> {
-  try {
-    const dek = await cachedExistingDek(env, row, cache);
-    if (dek === null) return null;
-    const object = await env.EVENTS.get(payloadKey(row.tenantId, row.logId, row.eventId));
-    if (object === null) return null;
-    const plaintext = await decryptPayload(
-      dek,
-      row.logId,
-      row.eventId,
-      new Uint8Array(await object.arrayBuffer())
-    );
-    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
-    if (
-      parsed === null ||
-      typeof parsed !== "object" ||
-      Array.isArray(parsed) ||
-      typeof (parsed as { salt?: unknown }).salt !== "string" ||
-      !/^[0-9a-f]{64}$/u.test((parsed as { salt: string }).salt) ||
-      (parsed as { event?: unknown }).event === undefined
-    ) {
-      return null;
+  cache: DekCache = new Map(),
+  now = Date.now()
+): Promise<{ event: Record<string, unknown>; salt: string } | { erased: true }> {
+  const dek = await cachedExistingDek(env, row, cache);
+  if (dek === null) {
+    if (row.subjectHash !== null) {
+      const erasure = await getErasure(row.tenantId, row.logId, row.subjectHash, env.DB);
+      if (erasure?.state === "destroyed" && erasure.dekGeneration > row.dekGeneration) {
+        return { erased: true };
+      }
     }
-    const result = parsed as { event: Record<string, unknown>; salt: string };
-    if (
-      !verifyCommitment(
-        result.event,
-        Uint8Array.from(result.salt.match(/../gu) ?? [], (part) => parseInt(part, 16)),
-        row.commitment
-      )
-    ) {
-      return null;
-    }
-    return result;
-  } catch {
-    return null;
+    throw new Error("Hosted event DEK is unavailable");
   }
+  const object = await env.EVENTS.get(payloadKey(row.tenantId, row.logId, row.eventId));
+  if (object === null) {
+    if (row.expiresAt <= now) return { erased: true };
+    throw new Error("Hosted event payload is unavailable");
+  }
+  const plaintext = await decryptPayload(
+    dek,
+    row.logId,
+    row.eventId,
+    new Uint8Array(await object.arrayBuffer())
+  );
+  const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    typeof (parsed as { salt?: unknown }).salt !== "string" ||
+    !/^[0-9a-f]{64}$/u.test((parsed as { salt: string }).salt) ||
+    (parsed as { event?: unknown }).event === undefined
+  ) {
+    throw new Error("Hosted event payload is malformed");
+  }
+  const result = parsed as { event: Record<string, unknown>; salt: string };
+  if (
+    !verifyCommitment(
+      result.event,
+      Uint8Array.from(result.salt.match(/../gu) ?? [], (part) => parseInt(part, 16)),
+      row.commitment
+    )
+  ) {
+    throw new Error("Hosted event commitment does not verify");
+  }
+  return result;
 }

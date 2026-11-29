@@ -509,9 +509,11 @@ export async function processAuditExport(env: Env, message: AuditExportMessage):
           event.mode === "hosted" ? await decryptEventPayload(env, event, dekCache) : null;
         const record =
           event.mode === "hosted"
-            ? value === null
+            ? value !== null && "erased" in value
               ? { index: event.logIndex, erased: true }
-              : { index: event.logIndex, event: value.event, salt: value.salt }
+              : value === null
+                ? { index: event.logIndex, erased: true }
+                : { index: event.logIndex, event: value.event, salt: value.salt }
             : { index: event.logIndex };
         lines.push(jcsBytes(record), encoder.encode("\n"));
       }
