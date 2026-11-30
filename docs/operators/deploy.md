@@ -5,12 +5,18 @@ types, migration files, and runtime code. Replace committed account, service,
 database, and bucket placeholders in the Cloudflare environment before deploy.
 Never commit production seeds or credentials.
 
+## Deployment order
+
+Deploy `audit-api` before Proof Core. Proof Core's `AUDIT` service binding targets
+the named `AuditEntrypoint` RPC exported by `driped-audit-api`, so that target
+must exist before Proof Core is deployed with the binding.
+
 ## Proof Core
 
 `workers/proof-core/wrangler.toml`
 
 - Bindings: R2 `TILES`; Durable Objects `SEQUENCER` and `REGISTRY` (migration
-  `v1`); no D1 or cron trigger.
+  `v1`); service `AUDIT` to `driped-audit-api`'s `AuditEntrypoint`.
 - Service role: other workers bind `PROOF` to the `ProofCore` entrypoint.
 - Vars: `PUBLIC_BASE`, `WITNESSES` (JSON array of witness name, HTTPS URL, and
   type-`0x04` verifier key), `WITNESS_THRESHOLD` (set to `2` for 2-of-3), and
@@ -95,17 +101,48 @@ wrangler secret put CF_ANALYTICS_TOKEN
 
 `workers/audit-api/wrangler.toml`
 
-- Bindings: D1 `DB` (`driped-audit`), R2 `EVENTS`, service `PROOF`, queue
-  producers `INGEST` and `AUDIT_EXPORT`, and consumers for `audit-ingest`,
-  `audit-ingest-dlq`, `audit-export`, and `audit-export-dlq`.
+- Bindings: D1 `DB` (`driped-audit`), R2 `EVENTS`, service `PROOF`, named
+  `AuditEntrypoint` RPC, queue producers `INGEST` and `AUDIT_EXPORT`, and
+  consumers for `audit-ingest`, `audit-ingest-dlq`, `audit-export`, and
+  `audit-export-dlq`.
 - D1 migrations: `0001_init.sql`, `0002_commit_event_idempotency.sql`,
-  `0003_dek_generations.sql`, and `0004_destroyed_dek_generation.sql`.
+  `0003_dek_generations.sql`, `0004_destroyed_dek_generation.sql`,
+  `0005_audit_export_error_code.sql`, `0006_alert_fires.sql`,
+  `0007_audit_export_updated_at.sql`, and `0008_deferred_event_payload.sql`.
   Apply with
   `pnpm --filter @driped/audit-api-worker exec wrangler d1 migrations apply driped-audit --remote`.
 - Vars: `FIREBASE_PROJECT_ID` and `ALLOWED_ORIGINS`.
 - Secrets: `AUDIT_MASTER_KEY` (32-byte base64 key) and
   `WEBHOOK_SIGNING_SALT`. Firebase signing keys are fetched from Google's
   published JWKS endpoint.
-- Cron: `*/5 * * * *`. The scheduled handler retries pending ingest, expires
-  event payloads, processes erasures and expired exports, and checks source
-  heartbeat gaps.
+- No cron trigger. `AuditEntrypoint.runScheduled(scheduledTime)` is called by
+  Proof Core at five-minute boundaries, before Proof Core's R2-frozen early
+  return. Audit checks `env.PROOF.r2Budget()` itself before budget-gated work.
+
+### Bootstrap without the console
+
+Use the Firebase UID of the tenant owner as `--tenant`; `--tenant-name` names
+the tenant, `--log` names the hosted log, and `--name` labels the API key.
+`--scopes` is a comma-separated list. The bootstrap uses the same source helpers,
+IDs, defaults, hashes, and D1 row builders as the console routes. It writes the
+plaintext key only to a new mode-600 file and prints the D1 SQL to stdout:
+
+```sh
+umask 077
+pnpm --filter @driped/audit-api-worker exec jiti scripts/bootstrap.ts \
+  --tenant "$AUDIT_OWNER_UID" \
+  --tenant-name "driped-web" \
+  --log "driped-web" \
+  --name "driped-web" \
+  --scopes "append,read" \
+  --key-out "/home/ubuntu/cf-backups/driped-web-audit-api.key" \
+  > "/home/ubuntu/cf-backups/driped-web-audit-bootstrap.sql"
+pnpm --filter @driped/audit-api-worker exec wrangler d1 execute driped-audit \
+  --remote --file "/home/ubuntu/cf-backups/driped-web-audit-bootstrap.sql"
+```
+
+The SQL contains the tenant, owner membership, console log, hosted application
+log (400-day retention, live mode), and API-key hash rows. It does not contain
+the plaintext key or publish the separate encrypted console-action events
+normally emitted through the Audit event pipeline. Repeat with the app's key
+label and scopes (`clex` and `modih` use `append`; `driped-web` uses `append,read`).

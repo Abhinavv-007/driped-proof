@@ -53,6 +53,3 @@ dead_letter_queue = "audit-export-dlq"
 queue = "audit-export-dlq"
 max_batch_size = 100
 max_batch_timeout = 2
-
-[triggers]
-crons = ["*/5 * * * *"]

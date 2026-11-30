@@ -22,7 +22,10 @@ import {
 const env = workerEnv as unknown as Env;
 const rootOrigin = "proof.driped.in/root";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 class MemoryStore implements WitnessStateStore {
   private readonly records = new Map<string, WitnessRecord>();
@@ -40,7 +43,174 @@ function makeEntry(): Uint8Array {
   return encodeEntry({ v: 1, kind: "cron.test", t: 1_700_000_000, c: "a".repeat(64) });
 }
 
+function stubR2UsageFetch(): void {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        data: {
+          viewer: {
+            accounts: [
+              {
+                r2OperationsAdaptiveGroups: [],
+                r2StorageAdaptiveGroups: []
+              }
+            ]
+          }
+        }
+      })
+    )
+  );
+}
+
+function scheduledTestEnv(
+  budget: {
+    readsFrozen: boolean;
+    writesFrozen: boolean;
+    reasons: string[];
+    storageBytes: number;
+    classA: number;
+    classB: number;
+    checkedAt: number;
+  },
+  audit: Env["AUDIT"]
+): { env: Env; listOrigins: ReturnType<typeof vi.fn> } {
+  const registry = {
+    getR2Budget: vi.fn(async () => budget),
+    listOrigins: vi.fn(async () => []),
+    getOrigin: vi.fn(async () => undefined),
+    setR2Budget: vi.fn(async () => undefined)
+  };
+  const env = {
+    AUDIT: audit,
+    CF_ACCOUNT_ID: "test-account",
+    CF_ANALYTICS_TOKEN: "test-token",
+    ENVIRONMENT: "test",
+    REGISTRY: {
+      idFromName: vi.fn(() => "registry"),
+      get: vi.fn(() => registry)
+    },
+    TILES: { get: vi.fn(async () => null) },
+    WITNESSES: "[]",
+    WITNESS_THRESHOLD: "0"
+  } as unknown as Env;
+  return { env, listOrigins: registry.listOrigins };
+}
+
+function runScheduledWithoutAudit(
+  controller: ScheduledController,
+  scheduledEnv: Env
+): Promise<void> {
+  return runScheduled(controller, Object.assign({}, scheduledEnv, { AUDIT: undefined }) as Env);
+}
+
 describe("proof-core scheduled root and witness flow", () => {
+  it("calls the Audit RPC once on a five-minute boundary through waitUntil", async () => {
+    const now = 300_000;
+    const audit = { runScheduled: vi.fn(async () => undefined) };
+    const budget = {
+      readsFrozen: false,
+      writesFrozen: false,
+      reasons: [],
+      storageBytes: 0,
+      classA: 0,
+      classB: 0,
+      checkedAt: now
+    };
+    const { env, listOrigins } = scheduledTestEnv(budget, audit);
+    const pending: Promise<unknown>[] = [];
+    const waitUntil = vi.fn((promise: Promise<unknown>) => pending.push(promise));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubR2UsageFetch();
+
+    await runScheduled(
+      { scheduledTime: now } as ScheduledController,
+      env,
+      { waitUntil } as unknown as ExecutionContext
+    );
+    await Promise.all(pending);
+
+    expect(audit.runScheduled).toHaveBeenCalledExactlyOnceWith(now);
+    expect(waitUntil).toHaveBeenCalledOnce();
+    expect(listOrigins).toHaveBeenCalledOnce();
+  });
+
+  it("does not call the Audit RPC on a non-boundary minute", async () => {
+    const now = 360_000;
+    const audit = { runScheduled: vi.fn(async () => undefined) };
+    const budget = {
+      readsFrozen: false,
+      writesFrozen: false,
+      reasons: [],
+      storageBytes: 0,
+      classA: 0,
+      classB: 0,
+      checkedAt: now
+    };
+    const { env } = scheduledTestEnv(budget, audit);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubR2UsageFetch();
+
+    await runScheduled({ scheduledTime: now } as ScheduledController, env);
+
+    expect(audit.runScheduled).not.toHaveBeenCalled();
+  });
+
+  it("logs a throwing Audit RPC and continues the Proof Core run", async () => {
+    const now = 300_000;
+    const audit = {
+      runScheduled: vi.fn(async () => {
+        throw new Error("audit failure");
+      })
+    };
+    const budget = {
+      readsFrozen: false,
+      writesFrozen: false,
+      reasons: [],
+      storageBytes: 0,
+      classA: 0,
+      classB: 0,
+      checkedAt: now
+    };
+    const { env, listOrigins } = scheduledTestEnv(budget, audit);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubR2UsageFetch();
+
+    await expect(runScheduled({ scheduledTime: now } as ScheduledController, env)).resolves
+      .toBeUndefined();
+
+    expect(audit.runScheduled).toHaveBeenCalledExactlyOnceWith(now);
+    expect(error).toHaveBeenCalledWith("Audit scheduled work failed", expect.any(Error));
+    expect(listOrigins).toHaveBeenCalledOnce();
+  });
+
+  it("calls the Audit RPC before returning for a frozen R2 budget", async () => {
+    const now = 300_000;
+    const audit = { runScheduled: vi.fn(async () => undefined) };
+    const budget = {
+      readsFrozen: true,
+      writesFrozen: true,
+      reasons: ["storage_limit"],
+      storageBytes: 9_500_000_000,
+      classA: 0,
+      classB: 0,
+      checkedAt: now
+    };
+    const { env, listOrigins } = scheduledTestEnv(budget, audit);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("Analytics fetch disabled in this test");
+      })
+    );
+
+    await runScheduled({ scheduledTime: now } as ScheduledController, env);
+
+    expect(audit.runScheduled).toHaveBeenCalledExactlyOnceWith(now);
+    expect(listOrigins).not.toHaveBeenCalled();
+  });
+
   it("anchors changed logs and accepts two distinct witness cosignatures", async () => {
     const logOrigin = "proof.driped.in/ballot/cron-witness";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
@@ -106,7 +276,7 @@ describe("proof-core scheduled root and witness flow", () => {
       WITNESSES: JSON.stringify(witnessEntries),
       WITNESS_THRESHOLD: "2"
     };
-    await runScheduled({} as ScheduledController, cronEnv);
+    await runScheduledWithoutAudit({} as ScheduledController, cronEnv);
     const checkpointObject = await env.TILES.get("root/checkpoint");
     expect(checkpointObject).not.toBeNull();
     const signedRoot = await checkpointObject!.text();
@@ -197,7 +367,7 @@ describe("proof-core scheduled root and witness flow", () => {
     const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
     const previousCosignedSize =
       (await registry.getOrigin(rootOrigin))?.last_cosigned_root_size ?? 0n;
-    await runScheduled({} as ScheduledController, cronEnv);
+    await runScheduledWithoutAudit({} as ScheduledController, cronEnv);
 
     const checkpointObject = await env.TILES.get("root/checkpoint");
     expect(checkpointObject).not.toBeNull();
@@ -241,7 +411,7 @@ describe("proof-core scheduled root and witness flow", () => {
         })
       )
     );
-    await runScheduled(
+    await runScheduledWithoutAudit(
       { scheduledTime: Math.ceil(Date.now() / 3_600_000) * 3_600_000 } as ScheduledController,
       {
         ...env,
@@ -307,7 +477,7 @@ describe("proof-core scheduled root and witness flow", () => {
     const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
     const lastCosignedSize = (await registry.getOrigin(rootOrigin))?.last_cosigned_root_size ?? 0n;
 
-    await runScheduled({} as ScheduledController, cronEnv);
+    await runScheduledWithoutAudit({} as ScheduledController, cronEnv);
     const rootObject = await env.TILES.get("root/checkpoint");
     expect(rootObject).not.toBeNull();
     const unsignedRoot = await rootObject!.text();
@@ -321,7 +491,7 @@ describe("proof-core scheduled root and witness flow", () => {
     expect((await registry.getOrigin(rootOrigin))?.last_cosigned_root_size).toBe(lastCosignedSize);
 
     recovered = true;
-    await runScheduled({} as ScheduledController, cronEnv);
+    await runScheduledWithoutAudit({} as ScheduledController, cronEnv);
     const cosignedObject = await env.TILES.get("root/checkpoint");
     expect(cosignedObject).not.toBeNull();
     const verified = verifyCheckpoint(
@@ -365,7 +535,7 @@ describe("proof-core scheduled root and witness flow", () => {
         })
       )
     );
-    await runScheduled(
+    await runScheduledWithoutAudit(
       { scheduledTime: Math.ceil(Date.now() / 3_600_000) * 3_600_000 } as ScheduledController,
       {
         ...env,

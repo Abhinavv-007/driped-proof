@@ -5,6 +5,9 @@ export interface Env {
   TILES: R2Bucket;
   SEQUENCER: DurableObjectNamespace<Sequencer>;
   REGISTRY: DurableObjectNamespace<Registry>;
+  AUDIT?: {
+    runScheduled(scheduledTime: number): Promise<void>;
+  };
   LOG_MASTER_SEED: string;
   ROOT_SEED: string;
   READ_TOKEN_KEY: string;

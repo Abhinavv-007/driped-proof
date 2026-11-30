@@ -28,7 +28,8 @@ import {
   scheduleErasure,
   updateEventStatus
 } from "../src/data.js";
-import auditWorker, { app, runScheduled } from "../src/index.js";
+import auditWorker, { app } from "../src/index.js";
+import { runScheduledRpc } from "./scheduled-rpc.js";
 import type { AuditEventRow, Env } from "../src/types.js";
 
 const now = 1_700_000_000_000;
@@ -94,7 +95,7 @@ describe("Audit retention and erasure", () => {
     );
     expect(scheduledAt).toBe(now);
 
-    await runScheduled(secrets, now);
+    await runScheduledRpc(secrets, now);
 
     const event = await getEvent(tenantId, logId, eventId, env.DB);
     expect((await getErasure(tenantId, logId, digest, env.DB))?.state).toBe("destroyed");
@@ -172,7 +173,7 @@ describe("Audit retention and erasure", () => {
         env.DB
       )
     ).toBe(now);
-    await runScheduled(secrets, now);
+    await runScheduledRpc(secrets, now);
 
     const after = await env.DB.prepare(
       "SELECT deferred_payload FROM audit_events WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
@@ -330,7 +331,7 @@ describe("Audit retention and erasure", () => {
     await insertEvent(event, env.DB);
     await env.EVENTS.put(key, new Uint8Array([1, 2, 3]));
 
-    await runScheduled(testEnv(), now);
+    await runScheduledRpc(testEnv(), now);
 
     const stored = await getEvent(tenantId, logId, eventId, env.DB);
     expect(await env.EVENTS.get(key)).toBeNull();
@@ -403,7 +404,7 @@ describe("Audit retention and erasure", () => {
       env.DB
     );
 
-    await runScheduled(secrets, now);
+    await runScheduledRpc(secrets, now);
 
     expect(await getWrappedDek(tenantId, logId, digest, 0, env.DB)).toBeNull();
     expect(await getWrappedDek(tenantId, logId, digest, 1, env.DB)).not.toBeNull();
@@ -544,6 +545,7 @@ describe("Audit retention and erasure", () => {
       DB: budgetDb,
       AUDIT_EXPORT: { send: vi.fn(async () => undefined) },
       TEST_R2_BUDGET: "strict",
+      TEST_SCHEDULED_D1_QUERY_BUDGET: String(budget),
       PROOF: {
         r2Budget: async () => ({
           writesFrozen: true,
@@ -557,7 +559,7 @@ describe("Audit retention and erasure", () => {
       } as Env["PROOF"]
     });
 
-    await expect(runScheduled(scheduledEnv, now, budget)).resolves.toBeUndefined();
+    await expect(runScheduledRpc(scheduledEnv, now)).resolves.toBeUndefined();
     expect((await getErasure(tenantId, erasureLogId, digest, env.DB))?.state).toBe("destroyed");
     expect(await env.EVENTS.get(objectKey)).toBeNull();
     const remainingAlertFires = await env.DB.prepare(
@@ -616,7 +618,7 @@ describe("Audit retention and erasure", () => {
       AUDIT_EXPORT: { send }
     });
 
-    await runScheduled(scheduledEnv, now);
+    await runScheduledRpc(scheduledEnv, now);
 
     const remaining = async () =>
       (
