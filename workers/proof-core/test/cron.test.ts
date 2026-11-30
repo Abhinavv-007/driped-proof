@@ -63,6 +63,15 @@ describe("proof-core scheduled root and witness flow", () => {
       async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const request = new Request(input, init);
         const host = new URL(request.url).hostname;
+        if (host === "api.cloudflare.com") {
+          return Response.json({
+            data: {
+              viewer: {
+                accounts: [{ r2OperationsAdaptiveGroups: [], r2StorageAdaptiveGroups: [] }]
+              }
+            }
+          });
+        }
         const witness = configs.find((candidate) => candidate.host === host);
         if (witness === undefined || witness.fail === true) {
           return new Response("witness unavailable", { status: 500 });
@@ -125,7 +134,7 @@ describe("proof-core scheduled root and witness flow", () => {
     expect(retrySizes).toHaveLength(2);
     expect(BigInt(retrySizes?.[1] ?? "0")).toBeGreaterThan(BigInt(retrySizes?.[0] ?? "0"));
     expect(BigInt(retrySizes?.[1] ?? "0")).toBe(verified.checkpoint.size);
-    expect(fetchStub).toHaveBeenCalledTimes(4);
+    expect(fetchStub).toHaveBeenCalledTimes(5);
   });
 
   it("does not overwrite a newer root checkpoint after witness signing", async () => {
@@ -148,6 +157,15 @@ describe("proof-core scheduled root and witness flow", () => {
     const fetchStub = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const request = new Request(input, init);
+        if (new URL(request.url).hostname === "api.cloudflare.com") {
+          return Response.json({
+            data: {
+              viewer: {
+                accounts: [{ r2OperationsAdaptiveGroups: [], r2StorageAdaptiveGroups: [] }]
+              }
+            }
+          });
+        }
         const witness = configs.find(
           (candidate) => candidate.host === new URL(request.url).hostname
         );
@@ -211,11 +229,26 @@ describe("proof-core scheduled root and witness flow", () => {
     await env.TILES.put("ballot/newer-source-checkpoint/checkpoint", newerCheckpoint);
     const previousRootSize = (await registry.getOrigin(rootOrigin))?.size ?? 0n;
 
-    await runScheduled({} as ScheduledController, {
-      ...env,
-      WITNESSES: "[]",
-      WITNESS_THRESHOLD: "0"
-    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          data: {
+            viewer: {
+              accounts: [{ r2OperationsAdaptiveGroups: [], r2StorageAdaptiveGroups: [] }]
+            }
+          }
+        })
+      )
+    );
+    await runScheduled(
+      { scheduledTime: Math.ceil(Date.now() / 3_600_000) * 3_600_000 } as ScheduledController,
+      {
+        ...env,
+        WITNESSES: "[]",
+        WITNESS_THRESHOLD: "0"
+      }
+    );
 
     expect((await registry.getOrigin(logOrigin))?.last_root_logged_size).toBe(2n);
     expect((await registry.getOrigin(rootOrigin))?.size).toBeGreaterThan(previousRootSize);
@@ -242,6 +275,15 @@ describe("proof-core scheduled root and witness flow", () => {
       async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const request = new Request(input, init);
         const host = new URL(request.url).hostname;
+        if (host === "api.cloudflare.com") {
+          return Response.json({
+            data: {
+              viewer: {
+                accounts: [{ r2OperationsAdaptiveGroups: [], r2StorageAdaptiveGroups: [] }]
+              }
+            }
+          });
+        }
         const witness = configs.find((candidate) => candidate.host === host);
         if (witness === undefined || (!recovered && witness.name !== configs[0]?.name)) {
           return new Response("witness unavailable", { status: 500 });
@@ -311,11 +353,26 @@ describe("proof-core scheduled root and witness flow", () => {
       signingSeed(logOrigin, env)
     );
     await env.TILES.put("ballot/monitor-alert/checkpoint", forged);
-    await runScheduled({} as ScheduledController, {
-      ...env,
-      WITNESSES: "[]",
-      WITNESS_THRESHOLD: "0"
-    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          data: {
+            viewer: {
+              accounts: [{ r2OperationsAdaptiveGroups: [], r2StorageAdaptiveGroups: [] }]
+            }
+          }
+        })
+      )
+    );
+    await runScheduled(
+      { scheduledTime: Math.ceil(Date.now() / 3_600_000) * 3_600_000 } as ScheduledController,
+      {
+        ...env,
+        WITNESSES: "[]",
+        WITNESS_THRESHOLD: "0"
+      }
+    );
 
     const response = await SELF.fetch("https://proof.driped.in/alerts");
     const alerts = (await response.json()) as Array<{ origin: string; message: string }>;

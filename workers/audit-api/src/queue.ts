@@ -1,5 +1,6 @@
 import { encodeEntry, verifyReceipt, type LogEntry } from "@driped/proof";
 import {
+  clearDeferredPayload,
   expiredEvents,
   expireEventMetadata,
   expireHostedExportsForEvent,
@@ -9,12 +10,16 @@ import {
   listPendingEvents,
   recordDeadLetter,
   markExportFailed,
+  staleBuildingExports,
+  touchStaleBuildingExport,
   deleteEvents
 } from "./data.js";
 import { processAlertJob } from "./alerts.js";
 import { processAuditExport } from "./export.js";
 import { payloadKey } from "./events.js";
-import type { AuditExportMessage, Env, QueueMessage } from "./types.js";
+import type { AuditEventRow, AuditExportMessage, Env, QueueMessage } from "./types.js";
+import { HttpFailure } from "@driped/worker-kit";
+import { r2Budget, requireR2Writes } from "./r2-budget.js";
 
 const RETENTION_CHUNK_SIZE = 200;
 const RETENTION_CHUNK_QUERY_COST = 1 + RETENTION_CHUNK_SIZE * 2;
@@ -86,12 +91,37 @@ export async function processQueueMessages(
   for (const group of groups.values()) {
     const first = group[0];
     if (first === undefined) continue;
-    const rows = await pendingEvents(
+    const pendingRows = await pendingEvents(
       first.tenantId,
       first.logId,
       group.map((message) => message.eventId),
       env.DB
     );
+    if (pendingRows.length === 0) continue;
+    const rows: AuditEventRow[] = [];
+    for (const row of pendingRows) {
+      const deferredPayload = row.deferredPayload;
+      if (deferredPayload === null || deferredPayload === undefined) {
+        rows.push(row);
+        continue;
+      }
+      await requireR2Writes(env);
+      const key = payloadKey(row.tenantId, row.logId, row.eventId);
+      await env.EVENTS.put(key, deferredPayload);
+      const cleared = await clearDeferredPayload(
+        row.tenantId,
+        row.logId,
+        row.eventId,
+        deferredPayload,
+        now,
+        env.DB
+      );
+      if (!cleared) {
+        await env.EVENTS.delete(key);
+        continue;
+      }
+      rows.push({ ...row, deferredPayload: null });
+    }
     if (rows.length === 0) continue;
     const origin = auditOrigin(first.logId);
     const entries = rows.map((row) => auditEntry(row.commitment, row.eventTs));
@@ -179,8 +209,8 @@ export async function consumeQueue(
   }
   if (batch.queue === "audit-export") {
     for (const message of batch.messages) {
+      const body = message.body as unknown as AuditExportMessage;
       try {
-        const body = message.body as unknown as AuditExportMessage;
         if ("type" in body && body.type === "retention") {
           await drainExpiredEvents(env);
         } else if ("type" in body && body.type === "alerts") {
@@ -191,8 +221,20 @@ export async function consumeQueue(
           throw new Error("Unknown audit export job");
         }
         message.ack();
-      } catch {
-        message.retry();
+      } catch (error) {
+        const quotaFailure =
+          error instanceof HttpFailure &&
+          (error.code === "storage_quota_reached" || error.code === "read_quota_reached");
+        const remoteQuotaFailure =
+          error instanceof Error &&
+          (error.message === "storage_quota_reached" || error.message === "read_quota_reached");
+        if ((quotaFailure || remoteQuotaFailure) && "exportId" in body) {
+          message.ack();
+        } else if (quotaFailure || remoteQuotaFailure) {
+          message.retry({ delaySeconds: 3600 });
+        } else {
+          message.retry();
+        }
       }
     }
     return;
@@ -203,6 +245,10 @@ export async function consumeQueue(
       await recordDeadLetter(body.tenantId, body.logId, body.eventId, Date.now(), env.DB);
       message.ack();
     }
+    return;
+  }
+  if (batch.queue === "audit-ingest" && (await r2Budget(env)).writesFrozen) {
+    for (const message of batch.messages) message.retry({ delaySeconds: 3600 });
     return;
   }
   const groups = new Map<string, Message<QueueMessage | AuditExportMessage>[]>();
@@ -218,8 +264,17 @@ export async function consumeQueue(
     try {
       await processQueueMessages(env, bodies);
       for (const message of group) message.ack();
-    } catch {
-      for (const message of group) message.retry();
+    } catch (error) {
+      const quotaFailure =
+        error instanceof HttpFailure &&
+        (error.code === "storage_quota_reached" || error.code === "read_quota_reached");
+      const remoteQuotaFailure =
+        error instanceof Error &&
+        (error.message === "storage_quota_reached" || error.message === "read_quota_reached");
+      for (const message of group) {
+        if (quotaFailure || remoteQuotaFailure) message.retry({ delaySeconds: 3600 });
+        else message.retry();
+      }
     }
   }
 }
@@ -233,4 +288,16 @@ export async function requeuePendingEvents(env: Env, now = Date.now()): Promise<
     await env.INGEST.sendBatch(messages);
   }
   return rows.length;
+}
+
+export async function requeueStaleExports(env: Env, now = Date.now()): Promise<number> {
+  const cutoff = now - 3_600_000;
+  const stale = await staleBuildingExports(cutoff, 100, env.DB);
+  let requeued = 0;
+  for (const exported of stale) {
+    if (!(await touchStaleBuildingExport(exported.exportId, cutoff, now, env.DB))) continue;
+    await env.AUDIT_EXPORT.send({ exportId: exported.exportId });
+    requeued += 1;
+  }
+  return requeued;
 }

@@ -19,11 +19,11 @@ import {
   createApiKey as insertApiKey,
   createExport,
   countExportEvents,
+  deleteCleanedExpiredExports,
   createLog,
   createTenant,
   exportEntryPage,
   maxExportEntryTimestamp,
-  deleteExport,
   deleteOldRateLimits,
   deleteMember,
   dueErasures,
@@ -54,6 +54,7 @@ import {
   claimHeartbeatGap,
   clearHeartbeatGap,
   markExportFailed,
+  markExportExpired,
   oldExports,
   pendingExpiredExports,
   pruneAlertFires,
@@ -70,7 +71,12 @@ import {
   subjectHash,
   webhookUrl
 } from "./crypto.js";
-import { decryptEventPayload, storeCommitEvents, storeHostedEvents } from "./events.js";
+import {
+  decryptEventPayload,
+  storeCommitEvents,
+  storeHostedEvents,
+  storePendingConsoleAction
+} from "./events.js";
 import { MAX_EXPORT_EVENTS } from "./export.js";
 import {
   auditOrigin,
@@ -78,10 +84,12 @@ import {
   drainExpiredEvents,
   EXPIRED_EXPORT_CLEANUP_LIMIT,
   requeuePendingEvents,
+  requeueStaleExports,
   SCHEDULED_D1_QUERY_BUDGET
 } from "./queue.js";
 import type { AlertRow, ApiKeyRow, Env, LogMode, LogRow, MemberRole } from "./types.js";
 import { parseEventBody, parseLimit, parseTimestamp, type HostedEvent } from "./validation.js";
+import { canListR2ForDeletion, r2Budget, requireR2Reads, requireR2Writes } from "./r2-budget.js";
 
 const app = new Hono<{ Bindings: Env }>();
 app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
@@ -122,10 +130,14 @@ function appendErrorDetails(context: AuditContext, error: unknown) {
     return context.json({ error: error.code, guidance: EXPORT_TOO_LARGE_MESSAGE }, 413);
   }
   if (error instanceof HttpFailure) {
+    const includeRetryAfter =
+      error.retryAfter !== undefined &&
+      error.code !== "storage_quota_reached" &&
+      error.code !== "read_quota_reached";
     return context.json(
       {
         error: error.code,
-        ...(error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter })
+        ...(includeRetryAfter ? { retryAfter: error.retryAfter } : {})
       },
       error.status as ContentfulStatusCode
     );
@@ -223,7 +235,8 @@ async function recordConsoleAction(
   userId: string,
   action: string,
   resource: string,
-  metadata: Record<string, unknown> = {}
+  metadata: Record<string, unknown> = {},
+  deferOnQuota = false
 ): Promise<void> {
   const tenant = await getTenant(tenantId, env.DB);
   if (tenant === null) throw new HttpFailure(404, "not_found");
@@ -236,7 +249,18 @@ async function recordConsoleAction(
     ts: currentTime(env),
     meta: metadata
   };
-  await storeHostedEvents(env, log, [event], currentTime(env));
+  try {
+    await storeHostedEvents(env, log, [event], currentTime(env));
+  } catch (error) {
+    if (
+      !deferOnQuota ||
+      !(error instanceof HttpFailure) ||
+      !["storage_quota_reached", "ingest_unavailable"].includes(error.code)
+    ) {
+      throw error;
+    }
+    await storePendingConsoleAction(env, log, event, currentTime(env));
+  }
 }
 
 async function logForApi(request: Request, env: Env, logId: string, scope: string) {
@@ -251,6 +275,8 @@ async function createExportForLog(
   from?: number,
   to?: number
 ): Promise<string> {
+  await requireR2Writes(env);
+  await requireR2Reads(env);
   const checkpoint = await env.PROOF.consistency(auditOrigin(log.logId), 0n);
   const createdBefore = currentTime(env);
   const parsedCheckpoint = parseCheckpoint(checkpoint.checkpoint);
@@ -310,6 +336,7 @@ async function cleanupExpiredExport(
   env: Env,
   exported: NonNullable<Awaited<ReturnType<typeof getExport>>>
 ): Promise<void> {
+  if (!(await canListR2ForDeletion(env))) return;
   const keys = new Set<string>();
   const prefix = `exports/${exported.tenantId}/${exported.logId}/${exported.exportId}/`;
   let cursor: string | undefined;
@@ -407,6 +434,7 @@ app.get("/healthz", (context) => context.json({ ok: true }));
 
 app.post("/v1/console/tenants", async (context) => {
   const userId = await consoleUser(context.req.raw, context.env);
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (!isRecord(body) || !hasExactKeys(body, ["name"])) {
     throw new HttpFailure(400, "invalid_request");
@@ -445,6 +473,7 @@ app.post("/v1/console/tenants/:tenantId/logs", async (context) => {
   const userId = await consoleUser(context.req.raw, context.env);
   const tenantId = context.req.param("tenantId");
   await tenantRole(tenantId, userId, ["owner", "admin"], context.env);
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (
     !isRecord(body) ||
@@ -523,6 +552,7 @@ app.post("/v1/console/logs/:logId/keys", async (context) => {
     ["owner", "admin"],
     context.env
   );
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (
     !isRecord(body) ||
@@ -591,7 +621,9 @@ app.delete("/v1/console/logs/:logId/keys/:keyId", async (context) => {
     log.tenantId,
     userId,
     "key.revoke",
-    `key/${context.req.param("keyId")}`
+    `key/${context.req.param("keyId")}`,
+    {},
+    true
   );
   return context.body(null, 204);
 });
@@ -615,6 +647,7 @@ app.put("/v1/console/tenants/:tenantId/members/:memberId", async (context) => {
   const userId = await consoleUser(context.req.raw, context.env);
   const tenantId = context.req.param("tenantId");
   await tenantRole(tenantId, userId, ["owner"], context.env);
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (
     !isRecord(body) ||
@@ -645,7 +678,15 @@ app.delete("/v1/console/tenants/:tenantId/members/:memberId", async (context) =>
   if (!(await deleteMember(tenantId, memberId, context.env.DB))) {
     throw new HttpFailure(409, "owner_membership_protected");
   }
-  await recordConsoleAction(context.env, tenantId, userId, "member.delete", `member/${memberId}`);
+  await recordConsoleAction(
+    context.env,
+    tenantId,
+    userId,
+    "member.delete",
+    `member/${memberId}`,
+    {},
+    true
+  );
   return context.body(null, 204);
 });
 
@@ -677,6 +718,7 @@ app.post("/v1/console/logs/:logId/alerts", async (context) => {
     ["owner", "admin"],
     context.env
   );
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (
     !isRecord(body) ||
@@ -740,7 +782,9 @@ app.delete("/v1/console/logs/:logId/alerts/:alertId", async (context) => {
     log.tenantId,
     userId,
     "alert.revoke",
-    `alert/${context.req.param("alertId")}`
+    `alert/${context.req.param("alertId")}`,
+    {},
+    true
   );
   return context.body(null, 204);
 });
@@ -766,6 +810,7 @@ app.post("/v1/console/logs/:logId/exports", async (context) => {
     ["owner", "admin", "auditor"],
     context.env
   );
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw);
   if (!isRecord(body) || Object.keys(body).some((key) => !["from", "to"].includes(key))) {
     throw new HttpFailure(400, "invalid_request");
@@ -814,6 +859,7 @@ app.get("/v1/console/logs/:logId/exports/:exportId", async (context) => {
   if (exported.state === "failed") return context.json(failedExportBody(exported.errorCode), 410);
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
+  await requireR2Reads(context.env);
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
   await recordConsoleAction(
@@ -847,6 +893,7 @@ app.post("/v1/logs/:logId/events", async (context) => {
     "append"
   );
   if (await isConsoleLog(log, context.env)) throw new HttpFailure(403, "forbidden");
+  await requireR2Writes(context.env);
   const body: unknown = await readJson(context.req.raw, 1_048_576);
   const events = parseEventBody(body, log.mode);
   const ids =
@@ -963,6 +1010,7 @@ app.get("/v1/logs/:logId/exports/:exportId", async (context) => {
   if (exported.state === "failed") return context.json(failedExportBody(exported.errorCode), 410);
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
+  await requireR2Reads(context.env);
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
   return new Response(object.body, {
@@ -1027,6 +1075,9 @@ export async function runScheduled(
   now = Date.now(),
   d1QueryBudget = SCHEDULED_D1_QUERY_BUDGET
 ): Promise<void> {
+  for (const exported of await oldExports(now - 7 * 86_400_000, 100, env.DB)) {
+    await markExportExpired(exported.exportId, env.DB);
+  }
   const erasures = await dueErasures(now, 100, env.DB);
   for (const erasure of erasures) {
     await destroySubjectDek(erasure, now, env.DB);
@@ -1038,8 +1089,15 @@ export async function runScheduled(
   for (const exported of await pendingExpiredExports(EXPIRED_EXPORT_CLEANUP_LIMIT, env.DB)) {
     await cleanupExpiredExport(env, exported);
   }
+  await deleteCleanedExpiredExports(now - 7 * 86_400_000, 100, env.DB);
   await pruneAlertFires(now, env.DB);
-  for (const candidate of await heartbeatCandidates(env.DB)) {
+  const budget = await r2Budget(env);
+  if (!budget.readsFrozen && !budget.writesFrozen) {
+    await requeueStaleExports(env, now);
+  }
+  const candidates =
+    budget.readsFrozen || budget.writesFrozen ? [] : await heartbeatCandidates(env.DB);
+  for (const candidate of candidates) {
     const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;
     if (now - baseline <= 900_000) {
       await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, env.DB);
@@ -1071,16 +1129,6 @@ export async function runScheduled(
     }
   }
   await deleteOldRateLimits(now, env.DB);
-  for (const exported of await oldExports(now - 7 * 86_400_000, 100, env.DB)) {
-    const listed = await env.EVENTS.list({
-      prefix: `exports/${exported.tenantId}/${exported.logId}/${exported.exportId}/`,
-      limit: 1000
-    });
-    const keys = listed.objects.map((object) => object.key);
-    if (exported.objectKey !== null) keys.push(exported.objectKey);
-    if (keys.length > 0) await env.EVENTS.delete(keys);
-    await deleteExport(exported.exportId, env.DB);
-  }
 }
 
 export default {

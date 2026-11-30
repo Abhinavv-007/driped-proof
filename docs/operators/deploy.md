@@ -15,6 +15,7 @@ Never commit production seeds or credentials.
 - Vars: `PUBLIC_BASE`, `WITNESSES` (JSON array of witness name, HTTPS URL, and
   type-`0x04` verifier key), `WITNESS_THRESHOLD` (set to `2` for 2-of-3), and
   `ENVIRONMENT`.
+- Set `CF_ACCOUNT_ID` and provision `CF_ANALYTICS_TOKEN` as a secret.
 - Secrets: `LOG_MASTER_SEED`, `ROOT_SEED`, and `READ_TOKEN_KEY`, each 32 bytes
   encoded as 64 hex characters. Provision with the existing commands:
 
@@ -28,6 +29,23 @@ Never commit production seeds or credentials.
   HKDF implementation in `workers/proof-core/src/keys.ts`. Generate secret
   material in the deployment secret manager; this repository has no
   production key-generation command.
+
+### Free-tier R2 guard
+
+Proof Core refreshes Cloudflare account-wide R2 usage on its scheduled run and
+fails closed when usage is unavailable or older than 15 minutes. Writes freeze
+at 9,500,000,000 storage bytes or 900,000 Class A operations in the UTC calendar
+month; reads freeze at 9,000,000 Class B operations. Cloudflare's free-tier
+allowances are 10 GB-month, 1,000,000 Class A operations, and 10,000,000 Class B
+operations. Deletes remain available. Optional `R2_MAX_STORAGE_BYTES`,
+`R2_MAX_CLASS_A`, and `R2_MAX_CLASS_B` vars can lower, but never raise, these
+limits.
+
+Install the analytics token with:
+
+```sh
+wrangler secret put CF_ANALYTICS_TOKEN
+```
 
 ## Witness
 

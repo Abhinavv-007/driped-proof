@@ -2,10 +2,21 @@ import type { Receipt } from "@driped/proof";
 
 export interface ProofCoreClient {
   append(origin: string, entries: Uint8Array[]): Promise<Receipt[]>;
+  r2Budget(): Promise<R2BudgetState>;
   receipt(origin: string, index: number): Promise<Receipt>;
   verifierKey(origin: string): Promise<string>;
   consistency(origin: string, oldSize: bigint): Promise<{ checkpoint: string; proof: string[] }>;
   signReadUrl(origin: string, ttlSeconds: number): Promise<string>;
+}
+
+export interface R2BudgetState {
+  writesFrozen: boolean;
+  readsFrozen: boolean;
+  reasons: string[];
+  storageBytes: number;
+  classA: number;
+  classB: number;
+  checkedAt: number;
 }
 
 export interface QueueMessage {
@@ -46,6 +57,7 @@ export interface Env {
   WEBHOOK_SIGNING_SALT: string;
   ALLOWED_ORIGINS?: string;
   ENVIRONMENT?: string;
+  TEST_R2_BUDGET?: string;
   TEST_JWKS_URL?: string;
   TEST_NOW?: string;
 }
@@ -98,6 +110,7 @@ export interface AuditEventRow {
   logIndex: number | null;
   createdAt: number;
   expiresAt: number;
+  deferredPayload?: Uint8Array | null;
 }
 
 export interface AlertRow {

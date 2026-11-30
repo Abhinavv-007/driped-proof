@@ -1,4 +1,9 @@
-import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import {
+  createExecutionContext,
+  createMessageBatch,
+  env as workerEnv,
+  getQueueResult
+} from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   encodeBase64,
@@ -11,6 +16,7 @@ import {
   createExport,
   createLog,
   createTenant,
+  expireEventMetadata,
   getEvent,
   getExport,
   getLog,
@@ -18,10 +24,32 @@ import {
   insertEvents,
   logStats
 } from "../src/data.js";
-import auditWorker from "../src/index.js";
+import auditWorker, { runScheduled } from "../src/index.js";
 import { auditEntry, processQueueMessages } from "../src/queue.js";
-import { storeCommitEvent } from "../src/events.js";
+import { payloadKey, storeCommitEvent, storeHostedEvents } from "../src/events.js";
+import { r2Budget } from "../src/r2-budget.js";
 import type { AuditEventRow, Env, ProofCoreClient, QueueMessage } from "../src/types.js";
+
+const safeR2Budget = async () => ({
+  writesFrozen: false,
+  readsFrozen: false,
+  reasons: [],
+  storageBytes: 0,
+  classA: 0,
+  classB: 0,
+  checkedAt: Date.now()
+});
+const env = Object.create(workerEnv) as Env;
+Object.defineProperties(env, {
+  ENVIRONMENT: { configurable: true, enumerable: true, value: "test", writable: true },
+  TEST_R2_BUDGET: { configurable: true, enumerable: true, value: "unfrozen", writable: true },
+  PROOF: {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: Object.assign(Object.create(workerEnv.PROOF), { r2Budget: safeR2Budget })
+  }
+});
 
 const seed = new Uint8Array(32).fill(9);
 
@@ -32,6 +60,194 @@ beforeEach(async () => {
 });
 
 describe("Audit queue ingestion", () => {
+  it("delays frozen ingest work instead of acknowledging it", async () => {
+    const retry = vi.fn();
+    const ack = vi.fn();
+    const message = {
+      id: "frozen-ingest",
+      timestamp: new Date(),
+      attempts: 1,
+      body: { tenantId: "tenant", logId: "audit-log", eventId: "event" },
+      retry,
+      ack
+    };
+    const batch = { queue: "audit-ingest", messages: [message] } as unknown as MessageBatch;
+    const testEnv = Object.assign(Object.create(env), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 900_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    await auditWorker.queue(batch, testEnv, createExecutionContext());
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 3600 });
+    expect(ack).not.toHaveBeenCalled();
+  });
+
+  it("does not restore an expired deferred payload after cleanup races with its upload", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-deferred-expiry-race";
+    const eventId = crypto.randomUUID();
+    const now = Date.now();
+    await createTenant(
+      tenantId,
+      "deferred-expiry-race",
+      "Deferred expiry race",
+      "owner",
+      "deferred-expiry-race-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Deferred expiry race", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing deferred expiry race log");
+    const testEnv = Object.assign(Object.create(env), {
+      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(5)),
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
+    }) as Env;
+    await storeHostedEvents(
+      testEnv,
+      log,
+      [
+        {
+          id: eventId,
+          actor: "application",
+          action: "record.read",
+          resource: "/records/1",
+          ts: now
+        }
+      ],
+      now,
+      { deferPayload: true }
+    );
+
+    const bucket = testEnv.EVENTS;
+    const racedBucket = Object.create(bucket) as Env["EVENTS"];
+    Object.defineProperties(racedBucket, {
+      put: {
+        value: vi.fn(async (key: string, body: Uint8Array) => {
+          await bucket.delete(key);
+          await env.DB.prepare(
+            "UPDATE audit_events SET expires_at = ? WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
+          )
+            .bind(now - 1, tenantId, logId, eventId)
+            .run();
+          await expireEventMetadata(tenantId, logId, eventId, env.DB);
+          await bucket.put(key, body);
+        })
+      },
+      delete: {
+        value: vi.fn(async (key: string) => bucket.delete(key))
+      }
+    });
+    const append = vi.fn(async () => []);
+    const proof: ProofCoreClient = {
+      append,
+      r2Budget: safeR2Budget,
+      receipt: async () => {
+        throw new Error("unexpected receipt lookup");
+      },
+      verifierKey: async () => {
+        throw new Error("unexpected verifier key lookup");
+      },
+      consistency: async () => ({ checkpoint: "", proof: [] }),
+      signReadUrl: async () => ""
+    };
+    const queueEnv = Object.assign(Object.create(testEnv), {
+      EVENTS: racedBucket,
+      PROOF: proof
+    }) as Env;
+    await processQueueMessages(queueEnv, [{ tenantId, logId, eventId }], now);
+
+    expect(append).not.toHaveBeenCalled();
+    expect(await bucket.get(payloadKey(tenantId, logId, eventId))).toBeNull();
+    const expired = await getEvent(tenantId, logId, eventId, env.DB);
+    expect(expired).toMatchObject({
+      status: "pending",
+      expiresAt: now - 1,
+      deferredPayload: null,
+      actor: null,
+      action: null,
+      resource: null
+    });
+  });
+
+  it("acknowledges frozen export work and cron requeues its cursor when usage clears", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-export-resume";
+    const createdAt = Date.now() - 2 * 3_600_000;
+    await createTenant(
+      tenantId,
+      "export-resume",
+      "Export Resume",
+      "owner",
+      "export-resume-console",
+      createdAt,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Export Resume", "hosted", 400, createdAt, env.DB);
+    const exportId = crypto.randomUUID();
+    const cursor = JSON.stringify({ phase: "events" });
+    await createExport(exportId, tenantId, logId, undefined, undefined, cursor, createdAt, env.DB);
+
+    const ack = vi.fn();
+    const retry = vi.fn();
+    const message = {
+      id: "frozen-export",
+      timestamp: new Date(),
+      attempts: 1,
+      body: { exportId },
+      ack,
+      retry
+    };
+    const batch = { queue: "audit-export", messages: [message] } as unknown as MessageBatch;
+    const frozenEnv = Object.assign(Object.create(env), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: true,
+          reasons: ["usage_unknown"],
+          storageBytes: 0,
+          classA: 0,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    await auditWorker.queue(batch, frozenEnv, createExecutionContext());
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(await getExport(tenantId, logId, exportId, env.DB)).toMatchObject({
+      state: "building",
+      cursor
+    });
+
+    const send = vi.fn(async () => undefined);
+    const cronEnv = Object.assign(Object.create(env), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: { r2Budget: safeR2Budget },
+      AUDIT_EXPORT: { send },
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
+    }) as Env;
+    const cronNow = Date.now();
+    await runScheduled(cronEnv, cronNow);
+    await runScheduled(cronEnv, cronNow);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ exportId });
+    expect(await getExport(tenantId, logId, exportId, env.DB)).toMatchObject({
+      state: "building",
+      cursor
+    });
+  });
+
   it("returns the existing id for a duplicate commit-only commitment and second", async () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-commit-dupe";
@@ -50,6 +266,11 @@ describe("Audit queue ingestion", () => {
     const testEnv = Object.assign(Object.create(env), {
       INGEST: { sendBatch: vi.fn(async () => undefined) }
     }) as Env;
+    expect(testEnv.TEST_R2_BUDGET).toBe("unfrozen");
+    await expect(r2Budget(testEnv)).resolves.toMatchObject({
+      writesFrozen: false,
+      readsFrozen: false
+    });
     const event = { c: "d".repeat(64), t: 1_000 };
     const first = await storeCommitEvent(testEnv, log, event, 2);
     const duplicate = await storeCommitEvent(testEnv, log, event, 3);
@@ -80,6 +301,11 @@ describe("Audit queue ingestion", () => {
     const testEnv = Object.assign(Object.create(env), {
       INGEST: { sendBatch: vi.fn(async () => undefined) }
     }) as Env;
+    expect(testEnv.TEST_R2_BUDGET).toBe("unfrozen");
+    await expect(r2Budget(testEnv)).resolves.toMatchObject({
+      writesFrozen: false,
+      readsFrozen: false
+    });
     await storeCommitEvent(
       testEnv,
       log,
@@ -139,6 +365,15 @@ describe("Audit queue ingestion", () => {
     const keyForLog = verifierKeyForSeed(origin, seed);
     const proof: ProofCoreClient = {
       append: vi.fn(async (_origin, entries) => entries.map(() => receipt)),
+      r2Budget: async () => ({
+        writesFrozen: false,
+        readsFrozen: false,
+        reasons: [],
+        storageBytes: 0,
+        classA: 0,
+        classB: 0,
+        checkedAt: Date.now()
+      }),
       receipt: async () => receipt,
       verifierKey: async () => keyForLog,
       consistency: async () => ({ checkpoint: "", proof: [] }),
@@ -210,6 +445,15 @@ describe("Audit queue ingestion", () => {
     } | null = null;
     const keyForLog = verifierKeyForSeed(`proof.driped.in/audit/${logId}`, seed);
     const proof: ProofCoreClient = {
+      r2Budget: async () => ({
+        writesFrozen: false,
+        readsFrozen: false,
+        reasons: [],
+        storageBytes: 0,
+        classA: 0,
+        classB: 0,
+        checkedAt: Date.now()
+      }),
       append: async (origin, entries) => {
         const entry = entries[0];
         if (entry === undefined) throw new Error("missing test entry");

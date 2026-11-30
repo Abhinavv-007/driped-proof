@@ -19,6 +19,7 @@ import {
 } from "./crypto.js";
 import type { CommitEvent, HostedEvent } from "./validation.js";
 import type { AuditEventRow, Env, LogRow, QueueMessage } from "./types.js";
+import { requireR2Reads, requireR2Writes } from "./r2-budget.js";
 
 export function payloadKey(tenantId: string, logId: string, eventId: string): string {
   return `t/${tenantId}/${logId}/${eventId}`;
@@ -64,14 +65,14 @@ async function existingHostedEvent(
 ): Promise<boolean> {
   const dek = await cachedExistingDek(env, row, dekCache);
   if (dek === null) return row.subjectHash !== null;
-  const object = await env.EVENTS.get(payloadKey(row.tenantId, row.logId, row.eventId));
-  if (object === null) return false;
-  const plaintext = await decryptPayload(
-    dek,
-    row.logId,
-    row.eventId,
-    new Uint8Array(await object.arrayBuffer())
-  );
+  let encrypted = row.deferredPayload ?? null;
+  if (encrypted === null) {
+    await requireR2Reads(env);
+    const object = await env.EVENTS.get(payloadKey(row.tenantId, row.logId, row.eventId));
+    if (object === null) return false;
+    encrypted = new Uint8Array(await object.arrayBuffer());
+  }
+  const plaintext = await decryptPayload(dek, row.logId, row.eventId, encrypted);
   const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)) as {
     event?: unknown;
     salt?: unknown;
@@ -112,8 +113,11 @@ export async function storeHostedEvents(
   env: Env,
   log: LogRow,
   events: readonly HostedEvent[],
-  now: number
+  now: number,
+  options: { deferPayload?: boolean } = {}
 ): Promise<string[]> {
+  const deferPayload = options.deferPayload ?? false;
+  if (!deferPayload) await requireR2Writes(env);
   const requested = events.map((event) => ({ eventId: event.id ?? randomId(), event }));
   const unique = new Map<string, HostedEvent>();
   for (const item of requested) {
@@ -177,6 +181,9 @@ export async function storeHostedEvents(
       eventId,
       jcsBytes({ event, salt: encodeHex(salt) })
     );
+    if (deferPayload && encrypted.byteLength > 16 * 1024) {
+      throw new HttpFailure(413, "payload_too_large");
+    }
     newRows.push({
       tenantId: log.tenantId,
       logId: log.logId,
@@ -194,7 +201,8 @@ export async function storeHostedEvents(
       status: "pending",
       logIndex: null,
       createdAt: now,
-      expiresAt: now + log.retentionDays * 86_400_000
+      expiresAt: now + log.retentionDays * 86_400_000,
+      deferredPayload: deferPayload ? encrypted : null
     });
     encryptedById.set(eventId, encrypted);
   }
@@ -224,17 +232,35 @@ export async function storeHostedEvents(
     }
 
     const writes = await Promise.allSettled(
-      insertedRows.map(async (row) => {
-        const encrypted = encryptedById.get(row.eventId);
-        if (encrypted === undefined) throw new Error("Missing encrypted event payload");
-        await env.EVENTS.put(payloadKey(row.tenantId, row.logId, row.eventId), encrypted);
-      })
+      insertedRows
+        .filter((row) => row.deferredPayload === null)
+        .map(async (row) => {
+          const encrypted = encryptedById.get(row.eventId);
+          if (encrypted === undefined) throw new Error("Missing encrypted event payload");
+          await requireR2Writes(env);
+          await env.EVENTS.put(payloadKey(row.tenantId, row.logId, row.eventId), encrypted);
+        })
     );
     const failedWrite = writes.find((result) => result.status === "rejected");
     if (failedWrite?.status === "rejected") throw failedWrite.reason;
     for (const row of insertedRows) pending.set(row.eventId, queueMessage(row));
     if (pending.size > 0) {
-      await env.INGEST.sendBatch([...pending.values()].map((body) => ({ body })));
+      const messages = [...pending.values()].map((body) => ({ body }));
+      if (!deferPayload) {
+        await env.INGEST.sendBatch(messages);
+      } else {
+        try {
+          await env.INGEST.sendBatch(messages);
+        } catch (error) {
+          console.error({
+            event: "console_action_enqueue_failed",
+            tenantId: log.tenantId,
+            logId: log.logId,
+            eventIds: [...pending.keys()],
+            error
+          });
+        }
+      }
     }
   } catch (error) {
     await Promise.all(
@@ -255,6 +281,17 @@ export async function storeHostedEvents(
   return requested.map((item) => item.eventId);
 }
 
+export async function storePendingConsoleAction(
+  env: Env,
+  log: LogRow,
+  event: HostedEvent,
+  now: number
+): Promise<string> {
+  const [eventId] = await storeHostedEvents(env, log, [event], now, { deferPayload: true });
+  if (eventId === undefined) throw new Error("Missing deferred console action ID");
+  return eventId;
+}
+
 export async function storeCommitEvent(
   env: Env,
   log: LogRow,
@@ -272,6 +309,7 @@ export async function storeCommitEvents(
   events: readonly CommitEvent[],
   now: number
 ): Promise<string[]> {
+  await requireR2Writes(env);
   const requested = events.map((event) => ({ eventId: event.id ?? randomId(), event }));
   const unique = new Map<string, CommitEvent>();
   for (const item of requested) {
@@ -419,17 +457,17 @@ export async function decryptEventPayload(
     }
     throw new Error("Hosted event DEK is unavailable");
   }
-  const object = await env.EVENTS.get(payloadKey(row.tenantId, row.logId, row.eventId));
-  if (object === null) {
-    if (row.expiresAt <= now) return { erased: true };
-    throw new Error("Hosted event payload is unavailable");
+  let encrypted = row.deferredPayload ?? null;
+  if (encrypted === null) {
+    await requireR2Reads(env);
+    const object = await env.EVENTS.get(payloadKey(row.tenantId, row.logId, row.eventId));
+    if (object === null) {
+      if (row.expiresAt <= now) return { erased: true };
+      throw new Error("Hosted event payload is unavailable");
+    }
+    encrypted = new Uint8Array(await object.arrayBuffer());
   }
-  const plaintext = await decryptPayload(
-    dek,
-    row.logId,
-    row.eventId,
-    new Uint8Array(await object.arrayBuffer())
-  );
+  const plaintext = await decryptPayload(dek, row.logId, row.eventId, encrypted);
   const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
   if (
     parsed === null ||

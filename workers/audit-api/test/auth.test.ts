@@ -1,7 +1,14 @@
-import { env } from "cloudflare:test";
+import { env as workerEnv } from "cloudflare:test";
 import { clearJwksCacheForTest } from "@driped/worker-kit";
-import { formatCheckpoint, rootFromLeaves, signNote, verifierKeyForSeed } from "@driped/proof";
+import {
+  encodeBase64,
+  formatCheckpoint,
+  rootFromLeaves,
+  signNote,
+  verifierKeyForSeed
+} from "@driped/proof";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { verifyAuditBundleBytes } from "../../../packages/verify-cli/src/audit-bundle.js";
 import { createApiKey as generateApiKey, parseApiKey } from "../src/crypto.js";
 import {
   createApiKey as createKeyRecord,
@@ -9,16 +16,43 @@ import {
   createTenant,
   createExport,
   findApiKey,
+  getExport,
+  getLog,
   insertEvent,
   insertEvents,
+  markExportExpired,
   markExportFailed,
   markExportReady,
   scheduleErasure,
   setMember
 } from "../src/data.js";
 import { app, runScheduled } from "../src/index.js";
-import { payloadKey } from "../src/events.js";
+import { payloadKey, storePendingConsoleAction } from "../src/events.js";
+import { processAuditExport } from "../src/export.js";
+import { auditEntry, processQueueMessages } from "../src/queue.js";
+import { r2Budget } from "../src/r2-budget.js";
 import type { Env, ProofCoreClient } from "../src/types.js";
+
+const safeR2Budget = async () => ({
+  writesFrozen: false,
+  readsFrozen: false,
+  reasons: [],
+  storageBytes: 0,
+  classA: 0,
+  classB: 0,
+  checkedAt: Date.now()
+});
+const env = Object.create(workerEnv) as Env;
+Object.defineProperties(env, {
+  ENVIRONMENT: { configurable: true, enumerable: true, value: "test", writable: true },
+  TEST_R2_BUDGET: { configurable: true, enumerable: true, value: "unfrozen", writable: true },
+  PROOF: {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: Object.assign(Object.create(workerEnv.PROOF), { r2Budget: safeR2Budget })
+  }
+});
 
 const now = 1_700_000_000_000;
 const encoder = new TextEncoder();
@@ -70,12 +104,16 @@ function requestEnv(): Env {
 async function consoleRequest(
   userId: string,
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  requestEnvironment: Env = requestEnv()
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("authorization", `Bearer ${await tokenFor(userId)}`);
   if (init.body !== undefined) headers.set("content-type", "application/json");
-  return app.fetch(new Request(`https://audit.test${path}`, { ...init, headers }), requestEnv());
+  return app.fetch(
+    new Request(`https://audit.test${path}`, { ...init, headers }),
+    requestEnvironment
+  );
 }
 
 beforeAll(async () => {
@@ -130,9 +168,10 @@ async function fixture(scopes: string[]) {
   );
   await createLog(tenantId, "audit-log-1234", "Events", "hosted", 400, now, env.DB);
   const generated = generateApiKey("live");
+  const keyId = crypto.randomUUID();
   await createKeyRecord(
     {
-      keyId: crypto.randomUUID(),
+      keyId,
       keyHash: generated.keyHash,
       tenantId,
       logId: "audit-log-1234",
@@ -145,10 +184,279 @@ async function fixture(scopes: string[]) {
   const parsed = parseApiKey(generated.key);
   expect(parsed?.hash).toBe(generated.keyHash);
   expect(await findApiKey(generated.keyHash, env.DB)).not.toBeNull();
-  return { tenantId, key: generated.key };
+  return { tenantId, key: generated.key, keyId };
 }
 
 describe("Audit API key tenancy and scopes", () => {
+  it("does not create an API key when console audit writes are frozen", async () => {
+    const { tenantId } = await fixture(["read"]);
+    const frozenEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 900_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    const response = await consoleRequest(
+      "owner-user",
+      "/v1/console/logs/audit-log-1234/keys",
+      {
+        method: "POST",
+        body: JSON.stringify({ label: "frozen-key", scopes: ["read"] })
+      },
+      frozenEnv
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "storage_quota_reached" });
+    const key = await env.DB.prepare(
+      "SELECT key_id FROM api_keys WHERE tenant_id = ? AND log_id = ? AND label = ?"
+    )
+      .bind(tenantId, "audit-log-1234", "frozen-key")
+      .first();
+    expect(key).toBeNull();
+  });
+
+  it("revokes keys during a write freeze and integrates the pending audit event after thaw", async () => {
+    const { key, keyId, tenantId } = await fixture(["read"]);
+    const frozenEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 900_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    const response = await consoleRequest(
+      "owner-user",
+      `/v1/console/logs/audit-log-1234/keys/${keyId}`,
+      { method: "DELETE" },
+      frozenEnv
+    );
+    expect(response.status).toBe(204);
+
+    const rejected = await app.request(
+      "/v1/logs/audit-log-1234/events",
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(rejected.status).toBe(401);
+
+    const pending = await env.DB.prepare(
+      "SELECT event_id, mode, status, actor, action, resource, commitment, event_ts, created_at, deferred_payload FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = 'console.key.revoke'"
+    )
+      .bind(tenantId, "audit-tenant-console")
+      .first<{
+        event_id: string;
+        mode: string;
+        status: string;
+        actor: string;
+        action: string;
+        resource: string;
+        commitment: string;
+        event_ts: number;
+        created_at: number;
+        deferred_payload: ArrayBuffer | null;
+      }>();
+    expect(pending).toMatchObject({
+      mode: "hosted",
+      status: "pending",
+      actor: "owner-user",
+      action: "console.key.revoke",
+      resource: `key/${keyId}`
+    });
+    expect(pending?.deferred_payload).not.toBeNull();
+    if (pending === null) throw new Error("Missing pending key-revocation audit event");
+    expect(
+      await env.EVENTS.get(payloadKey(tenantId, "audit-tenant-console", pending.event_id))
+    ).toBeNull();
+
+    const sendBatch = vi.fn(async () => undefined);
+    const thawedEnv = Object.assign(Object.create(requestEnv()), {
+      INGEST: { sendBatch }
+    }) as Env;
+    await runScheduled(thawedEnv, now);
+    expect(sendBatch).toHaveBeenCalledWith([
+      { body: { tenantId, logId: "audit-tenant-console", eventId: pending.event_id } }
+    ]);
+    const origin = "proof.driped.in/audit/audit-tenant-console";
+    const proofEntry = auditEntry(pending.commitment, pending.event_ts);
+    const seed = new Uint8Array(32).fill(7);
+    const proofRoot = rootFromLeaves([proofEntry]);
+    const receipt = {
+      v: 1 as const,
+      origin,
+      index: 0,
+      entry: encodeBase64(proofEntry),
+      checkpoint: signNote(
+        formatCheckpoint({ origin, size: 1n, root: proofRoot, extensions: [] }),
+        origin,
+        seed
+      ),
+      proof: []
+    };
+    const keyForLog = verifierKeyForSeed(origin, seed);
+    const proof: ProofCoreClient = {
+      append: vi.fn(async () => [receipt]),
+      r2Budget: safeR2Budget,
+      receipt: async () => receipt,
+      verifierKey: async () => keyForLog,
+      consistency: async () => ({ checkpoint: receipt.checkpoint, proof: [] }),
+      signReadUrl: async () => ""
+    };
+    const ingestEnv = Object.assign(Object.create(thawedEnv), { PROOF: proof }) as Env;
+    await processQueueMessages(
+      ingestEnv,
+      [{ tenantId, logId: "audit-tenant-console", eventId: pending.event_id }],
+      now
+    );
+    const integrated = await env.DB.prepare(
+      "SELECT mode, status, deferred_payload FROM audit_events WHERE tenant_id = ? AND log_id = ? AND event_id = ?"
+    )
+      .bind(tenantId, "audit-tenant-console", pending.event_id)
+      .first<{ mode: string; status: string; deferred_payload: ArrayBuffer | null }>();
+    expect(integrated).toEqual({
+      mode: "hosted",
+      status: "integrated",
+      deferred_payload: null
+    });
+    expect(
+      await env.EVENTS.get(payloadKey(tenantId, "audit-tenant-console", pending.event_id))
+    ).not.toBeNull();
+
+    const exportId = crypto.randomUUID();
+    const cursor = JSON.stringify({
+      phase: "events",
+      lastIndex: -1,
+      part: 0,
+      count: 0,
+      maxIndex: 0,
+      createdBefore: pending.created_at,
+      checkpoint: receipt.checkpoint,
+      proof: [],
+      verifierKey: keyForLog,
+      size: 1,
+      root: encodeBase64(proofRoot),
+      manifestTo: pending.event_ts
+    });
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-tenant-console",
+      undefined,
+      undefined,
+      cursor,
+      pending.created_at,
+      env.DB
+    );
+    const exportEnv = Object.assign(Object.create(ingestEnv), {
+      AUDIT_EXPORT: { send: vi.fn(async () => undefined) }
+    }) as Env;
+    let exported = await getExport(tenantId, "audit-tenant-console", exportId, env.DB);
+    for (let attempt = 0; attempt < 10 && exported?.state === "building"; attempt += 1) {
+      await processAuditExport(exportEnv, { exportId });
+      exported = await getExport(tenantId, "audit-tenant-console", exportId, env.DB);
+    }
+    expect(exported?.state).toBe("ready");
+    if (exported === null || exported.objectKey === null) throw new Error("Missing export ZIP");
+    const bundle = await env.EVENTS.get(exported.objectKey);
+    if (bundle === null) throw new Error("Missing export ZIP object");
+    expect(
+      verifyAuditBundleBytes(new Uint8Array(await bundle.arrayBuffer()), keyForLog)
+    ).toMatchObject({ eventCount: 1, checkpointSize: 1 });
+
+    const searchResponse = await consoleRequest(
+      "owner-user",
+      "/v1/console/logs/audit-tenant-console/events",
+      {},
+      requestEnv()
+    );
+    expect(searchResponse.status).toBe(200);
+    const search = (await searchResponse.json()) as {
+      events: Array<{ id: string; event?: Record<string, unknown> }>;
+    };
+    expect(search.events).toContainEqual(
+      expect.objectContaining({
+        id: pending.event_id,
+        event: expect.objectContaining({
+          action: "console.key.revoke",
+          resource: `key/${keyId}`
+        })
+      })
+    );
+  });
+
+  it("rejects oversized deferred console action payloads", async () => {
+    const { tenantId } = await fixture(["read"]);
+    const log = await getLog(tenantId, "audit-tenant-console", env.DB);
+    if (log === null) throw new Error("Missing console log");
+    await expect(
+      storePendingConsoleAction(
+        requestEnv(),
+        log,
+        {
+          actor: "owner-user",
+          action: "console.key.revoke",
+          resource: "x".repeat(17_000),
+          ts: now
+        },
+        now
+      )
+    ).rejects.toMatchObject({ status: 413 });
+    const row = await env.DB.prepare(
+      "SELECT event_id FROM audit_events WHERE tenant_id = ? AND log_id = ? AND action = 'console.key.revoke'"
+    )
+      .bind(tenantId, "audit-tenant-console")
+      .first();
+    expect(row).toBeNull();
+  });
+
+  it("rejects event ingestion while Proof Core writes are frozen", async () => {
+    const { key } = await fixture(["append"]);
+    const frozenEnv = Object.assign(Object.create(env), {
+      ENVIRONMENT: "test",
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 900_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+    const response = await app.request(
+      "/v1/logs/audit-log-1234/events",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ events: [] })
+      },
+      frozenEnv
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "storage_quota_reached" });
+    expect(response.headers.get("retry-after")).toBe("3600");
+  });
+
   it("allows every routed HTTP method in CORS preflight", async () => {
     const response = await app.request(
       "/v1/logs/audit-log-1234/events",
@@ -296,6 +604,9 @@ describe("Audit API key tenancy and scopes", () => {
   });
 
   it("rejects append batches over 100 events", async () => {
+    expect(env.TEST_R2_BUDGET).toBe("unfrozen");
+    expect(env.ENVIRONMENT).toBe("test");
+    await expect(r2Budget(env)).resolves.toMatchObject({ writesFrozen: false });
     const { key } = await fixture(["append"]);
     const events = Array.from({ length: 101 }, () => ({
       actor: "service",
@@ -424,6 +735,122 @@ describe("Audit API key tenancy and scopes", () => {
     expect(await env.EVENTS.get(partKey)).toBeNull();
   });
 
+  it("expires old exports even when Class A usage prevents object cleanup", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const exportId = crypto.randomUUID();
+    const objectKey = `exports/${tenantId}/audit-log-1234/${exportId}.zip`;
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now - 8 * 86_400_000,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([1, 2, 3]));
+    const frozenEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 990_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+
+    await runScheduled(frozenEnv, now);
+
+    const response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({ state: "expired" });
+    expect(await env.EVENTS.get(objectKey)).not.toBeNull();
+  });
+
+  it("cleans expired exports after unfreezing and retains the row until day seven", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const exportId = crypto.randomUUID();
+    const createdAt = now - 86_400_000;
+    const objectKey = `exports/${tenantId}/audit-log-1234/${exportId}.zip`;
+    const partKey = `exports/${tenantId}/audit-log-1234/${exportId}/part-0`;
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      createdAt,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await markExportExpired(exportId, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([1, 2, 3]));
+    await env.EVENTS.put(partKey, new Uint8Array([4, 5, 6]));
+    const frozenEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_R2_BUDGET: "strict",
+      PROOF: {
+        r2Budget: async () => ({
+          writesFrozen: true,
+          readsFrozen: false,
+          reasons: ["class_a_limit"],
+          storageBytes: 0,
+          classA: 990_000,
+          classB: 0,
+          checkedAt: Date.now()
+        })
+      }
+    }) as Env;
+
+    await runScheduled(frozenEnv, now);
+    expect(await env.EVENTS.get(objectKey)).not.toBeNull();
+    expect(await getExport(tenantId, "audit-log-1234", exportId, env.DB)).toMatchObject({
+      state: "expired",
+      cursor: "cleanup"
+    });
+    let response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(410);
+
+    const unfrozenEnv = requestEnv();
+    await runScheduled(unfrozenEnv, now);
+    expect(await env.EVENTS.get(objectKey)).toBeNull();
+    expect(await env.EVENTS.get(partKey)).toBeNull();
+    expect(await getExport(tenantId, "audit-log-1234", exportId, env.DB)).toMatchObject({
+      state: "expired",
+      cursor: null
+    });
+    response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(410);
+
+    await runScheduled(unfrozenEnv, createdAt + 7 * 86_400_000 + 1);
+    expect(await getExport(tenantId, "audit-log-1234", exportId, env.DB)).toBeNull();
+    response = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      requestEnv()
+    );
+    expect(response.status).toBe(404);
+  });
+
   it("expires ready hosted exports whose second-rounded range includes a retention-expired event", async () => {
     const { key, tenantId } = await fixture(["export"]);
     const eventId = crypto.randomUUID();
@@ -507,6 +934,7 @@ describe("Audit API key tenancy and scopes", () => {
     const verifierKey = verifierKeyForSeed(origin, seed);
     const send = vi.fn(async () => undefined);
     const proof = {
+      r2Budget: safeR2Budget,
       consistency: async () => ({
         checkpoint: signNote(
           formatCheckpoint({
@@ -550,6 +978,7 @@ describe("Audit API key tenancy and scopes", () => {
     const origin = "proof.driped.in/audit/audit-log-1234";
     const send = vi.fn(async () => undefined);
     const proof = {
+      r2Budget: safeR2Budget,
       consistency: async () => ({
         checkpoint: formatCheckpoint({
           origin,
