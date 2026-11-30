@@ -1271,8 +1271,13 @@ export class ElectionRoom extends DurableObject<Env> {
         if (pending.complete_phase !== null) this.setMeta("phase", pending.complete_phase);
       });
       return { index: receipt.index, receipt };
-    } catch {
-      fail(503, "log_unavailable");
+    } catch (error) {
+      fail(
+        503,
+        error instanceof Error && error.message === "storage_quota_reached"
+          ? "storage_quota_reached"
+          : "log_unavailable"
+      );
     }
   }
 
