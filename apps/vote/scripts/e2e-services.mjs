@@ -41,6 +41,8 @@ const miniflare = new Miniflare(
           ROOT_SEED: "11".repeat(32),
           READ_TOKEN_KEY: "22".repeat(32),
           ENVIRONMENT: "test",
+          CF_ACCOUNT_ID: "test-account",
+          CF_ANALYTICS_TOKEN: "test-token",
           WITNESSES: "[]",
           WITNESS_THRESHOLD: "0"
         },
@@ -55,6 +57,17 @@ const miniflare = new Miniflare(
 );
 
 const api = await miniflare.getWorker("ballot-api");
+const registry = await miniflare.getDurableObjectNamespace("REGISTRY", "proof-core");
+const registryStub = registry.get(registry.idFromName("registry"));
+await registryStub.setR2Budget({
+  writesFrozen: false,
+  readsFrozen: false,
+  reasons: [],
+  storageBytes: 0,
+  classA: 0,
+  classB: 0,
+  checkedAt: Date.now()
+});
 const server = createServer((incoming, outgoing) => {
   void (async () => {
     try {
