@@ -1099,7 +1099,10 @@ function validText(value: unknown, maximum: number): value is string {
 
 export const SCHEDULED_DUE_ERASURE_QUERY_COST = 1;
 export const SCHEDULED_ERASURE_QUERY_COST = 4;
-export const SCHEDULED_MAINTENANCE_QUERY_RESERVE = 11;
+const SCHEDULED_NON_HEARTBEAT_MAINTENANCE_QUERY_RESERVE = 11;
+export const SCHEDULED_HEARTBEAT_SCAN_QUERY_COST = 12;
+export const SCHEDULED_MAINTENANCE_QUERY_RESERVE =
+  SCHEDULED_NON_HEARTBEAT_MAINTENANCE_QUERY_RESERVE + SCHEDULED_HEARTBEAT_SCAN_QUERY_COST;
 
 async function runScheduled(
   env: Env,
@@ -1188,17 +1191,13 @@ async function runScheduled(
   await deleteCleanedExpiredExports(now - 7 * 86_400_000, 1, scheduledEnv.DB);
   await pruneAlertFires(now, scheduledEnv.DB);
   await deleteOldRateLimits(now, scheduledEnv.DB);
-  await drainExpiredEvents(
-    scheduledEnv,
-    now,
-    d1QueryBudget - queryCount
-  );
 
   const budget = await r2Budget(scheduledEnv);
-  if (!budget.readsFrozen && !budget.writesFrozen && queryCount + 2 <= d1QueryBudget) {
-    await requeueStaleExports(scheduledEnv, now, 1);
-  }
-  if (!budget.readsFrozen && !budget.writesFrozen && queryCount + 12 <= d1QueryBudget) {
+  if (
+    !budget.readsFrozen &&
+    !budget.writesFrozen &&
+    queryCount + SCHEDULED_HEARTBEAT_SCAN_QUERY_COST <= d1QueryBudget
+  ) {
     const candidates = await heartbeatCandidates(
       scheduledEnv.DB,
       1,
@@ -1236,6 +1235,14 @@ async function runScheduled(
       }
     }
   }
+  if (!budget.readsFrozen && !budget.writesFrozen && queryCount + 2 <= d1QueryBudget) {
+    await requeueStaleExports(scheduledEnv, now, 1);
+  }
+  await drainExpiredEvents(
+    scheduledEnv,
+    now,
+    d1QueryBudget - queryCount
+  );
 }
 
 export class AuditEntrypoint extends WorkerEntrypoint<Env> {

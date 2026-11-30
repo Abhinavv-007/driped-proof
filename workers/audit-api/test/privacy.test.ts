@@ -125,20 +125,20 @@ describe("Audit retention and erasure", () => {
     }
   });
 
-  it("processes five due erasures in one scheduled tick", async () => {
+  it("processes four due erasures in one scheduled tick", async () => {
     const tenantId = crypto.randomUUID();
-    const logId = "audit-five-due-erasures";
+    const logId = "audit-four-due-erasures";
     await createTenant(
       tenantId,
-      "five-due-erasures",
-      "Five due erasures",
+      "four-due-erasures",
+      "Four due erasures",
       "owner",
-      "five-due-erasures-console",
+      "four-due-erasures-console",
       now,
       env.DB
     );
-    await createLog(tenantId, logId, "Five due erasures", "hosted", 400, now, env.DB);
-    const hashes = Array.from({ length: 5 }, (_, index) =>
+    await createLog(tenantId, logId, "Four due erasures", "hosted", 400, now, env.DB);
+    const hashes = Array.from({ length: 4 }, (_, index) =>
       (index + 1).toString(16).padStart(64, "0")
     );
     for (const hash of hashes) {
