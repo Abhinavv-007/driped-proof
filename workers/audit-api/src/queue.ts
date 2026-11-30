@@ -1,6 +1,7 @@
 import { encodeEntry, verifyReceipt, type LogEntry } from "@driped/proof";
 import {
   clearDeferredPayload,
+  deferredPayloadIsActive,
   expiredEvents,
   expireEventMetadata,
   expireHostedExportsForEvent,
@@ -117,7 +118,14 @@ export async function processQueueMessages(
         env.DB
       );
       if (!cleared) {
-        await env.EVENTS.delete(key);
+        const active = await deferredPayloadIsActive(
+          row.tenantId,
+          row.logId,
+          row.eventId,
+          now,
+          env.DB
+        );
+        if (!active) await env.EVENTS.delete(key);
         continue;
       }
       rows.push({ ...row, deferredPayload: null });
