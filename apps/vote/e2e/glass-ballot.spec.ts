@@ -7,6 +7,8 @@ import type { BallotManifest } from "../src/model";
 
 const id = "garden-vote-2026";
 const origin = `proof.abhnv.in/ballot/${id}`;
+const appBasePath = (process.env.VITE_BASE_PATH ?? "/").replace(/\/+$/u, "");
+const organizerPath = `${appBasePath}/organize`;
 const previewOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PREVIEW_PORT ?? "4173"}`;
 const apiOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_API_PORT ?? "8787"}`;
 const secret = "A".repeat(43);
@@ -417,7 +419,7 @@ test("renders the Turnstile widget only when configured", async ({ page }) => {
 
 test("resumes organizer controls from a validated access kit", async ({ page }) => {
   await installMocks(page, { value: "open" });
-  await page.goto("/organize");
+  await page.goto(organizerPath);
   const accessKit = JSON.stringify({
     election: id,
     organizerToken: token,
@@ -432,6 +434,7 @@ test("resumes organizer controls from a validated access kit", async ({ page }) 
   await expect(page.getByRole("heading", { name: /All rules are public/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Force close election" })).toBeVisible();
   const publicLink = page.getByRole("link", { name: /View public election page/ });
+  await expect(publicLink).toHaveAttribute("href", `${appBasePath}/e/${id}`);
   await expect(publicLink).toHaveAttribute("target", "_blank");
   await expect(publicLink).toHaveAttribute("rel", "noopener noreferrer");
 

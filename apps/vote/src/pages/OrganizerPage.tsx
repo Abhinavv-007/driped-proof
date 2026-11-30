@@ -1151,7 +1151,7 @@ export function OrganizerPage() {
               </Button>
             )}
             <a
-              href={`/e/${manifest.id}`}
+              href={`${import.meta.env.BASE_URL.replace(/\/+$/u, "")}/e/${manifest.id}`}
               target="_blank"
               rel="noopener noreferrer"
               className="text-link"
