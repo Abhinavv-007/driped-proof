@@ -16,7 +16,7 @@ import {
 } from "@driped/proof";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/types.js";
-import { originPath } from "../src/origins.js";
+import { originPath, originVisibility } from "../src/origins.js";
 
 interface ProofCoreClient {
   append(origin: string, entries: Uint8Array[]): Promise<Receipt[]>;
@@ -79,13 +79,22 @@ describe("proof-core RPC and durable storage", () => {
     for (const invalidOrigin of [
       "proofXdriped.in/audit/a",
       "proof.driped.inX/audit/a",
-      "proof.driped.in/other/a"
+      "proof.driped.in/other/a",
+      "proof.driped.in/app/Invalid",
+      "proof.driped.in/app/invalid_id",
+      "clex.in/chain"
     ]) {
       expect(() => originPath(invalidOrigin)).toThrow("Unsupported log origin");
       expect(await proofCore.testAppendError(invalidOrigin, [makeEntry(75)])).toBe(
         "Unsupported log origin"
       );
     }
+  });
+
+  it("accepts public app log origins with valid IDs", () => {
+    const appOrigin = "proof.driped.in/app/clex-chain";
+    expect(originPath(appOrigin)).toBe("app/clex-chain");
+    expect(originVisibility(appOrigin)).toBe("public");
   });
 
   it("appends entries, returns verifiable receipts, and deduplicates", async () => {
@@ -104,6 +113,34 @@ describe("proof-core RPC and durable storage", () => {
     const verified = verifyReceipt(first, [await proofCore.verifierKey(logOrigin)]);
     expect(verified.ok).toBe(true);
     if (verified.ok) expect(verified.entry.kind).toBe("test.append");
+  });
+
+  it("stores and serves public app log tiles under the app origin", async () => {
+    const logOrigin = "proof.driped.in/app/clex-chain";
+    const entry = makeEntry(17);
+    const [receipt] = await proofCore.append(logOrigin, [entry]);
+    expect(receipt?.origin).toBe(logOrigin);
+
+    const prefix = "app/clex-chain";
+    const expectedTile = buildTileBytes([leafHash(entry)]);
+    const expectedBundle = encodeEntryBundle([entry]);
+    const tile = await env.TILES.get(`${prefix}/${tilePath(0, 0, 1)}`);
+    const bundle = await env.TILES.get(`${prefix}/${entryBundlePath(0, 1)}`);
+    expect(tile).not.toBeNull();
+    expect(bundle).not.toBeNull();
+    expect(new Uint8Array(await tile!.arrayBuffer())).toEqual(expectedTile);
+    expect(new Uint8Array(await bundle!.arrayBuffer())).toEqual(expectedBundle);
+
+    const servedTile = await SELF.fetch(
+      `https://proof.driped.in/app/clex-chain/${tilePath(0, 0, 1)}`
+    );
+    const servedBundle = await SELF.fetch(
+      `https://proof.driped.in/app/clex-chain/${entryBundlePath(0, 1)}`
+    );
+    expect(servedTile.status).toBe(200);
+    expect(servedBundle.status).toBe(200);
+    expect(new Uint8Array(await servedTile.arrayBuffer())).toEqual(expectedTile);
+    expect(new Uint8Array(await servedBundle.arrayBuffer())).toEqual(expectedBundle);
   });
 
   it("returns deterministic pending identifiers through appendAsync", async () => {

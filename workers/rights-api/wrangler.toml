@@ -2,17 +2,20 @@ name = "driped-rights-api"
 main = "src/index.ts"
 compatibility_date = "2026-08-22"
 workers_dev = true
-account_id = "00000000000000000000000000000000"
+account_id = "caaede3eeaf98e784d6573d4d03abfca"
+routes = [{ pattern = "rights-api.driped.in", custom_domain = true }]
 
 [vars]
-FIREBASE_PROJECT_ID = "replace-with-firebase-project-id"
+FIREBASE_PROJECT_ID = "driped-login"
 ALLOWED_ORIGINS = "https://driped.in,https://www.driped.in"
 ENVIRONMENT = "production"
+VAPID_PUBLIC_KEY = "BMV1KItNub4XySKU87zi3zxvMd_JcnC2xX8zIPjEEnpWUkSozmq7mtGOdhAh5z_khk9UEuL1sXNHp5EO24OiSZg"
+VAPID_SUBJECT = "mailto:abhnv@abhnv.in"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "driped-rights"
-database_id = "00000000-0000-0000-0000-000000000001"
+database_id = "98200ce3-f53d-48cb-a128-062cfeecf7c8"
 migrations_dir = "migrations"
 
 [[services]]

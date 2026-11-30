@@ -1,23 +1,24 @@
 name = "driped-proof-core"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
-account_id = "00000000000000000000000000000000"
+account_id = "caaede3eeaf98e784d6573d4d03abfca"
+routes = [{ pattern = "proof.driped.in", custom_domain = true }]
 
 [triggers]
 crons = ["* * * * *"]
 
 [vars]
-CF_ACCOUNT_ID = ""
+CF_ACCOUNT_ID = "caaede3eeaf98e784d6573d4d03abfca"
 PUBLIC_BASE = "https://proof.driped.in"
-WITNESSES = "[]"
+WITNESSES = '[{"name":"witness-1.driped.in","url":"https://witness-1.driped.in","vkey":"witness-1.driped.in+eacd9a5f+BO2cqQUAk7PQLn7fCrdkujw6wD5yRG2nxRxWTqNUIbvk"},{"name":"witness-2.driped.in","url":"https://witness-2.driped.in","vkey":"witness-2.driped.in+a9103a64+BFSgYdsVtDrElEXzf+RmGbl7ClVBgh7aEt8TeT+P5Tp2"},{"name":"witness-3.driped.in","url":"https://witness-3.driped.in","vkey":"witness-3.driped.in+94b78947+BJLwxtjPpzU+huckJpYW5qy+5+WhWpbVB/FRBg7/zRk0"}]'
 WITNESS_THRESHOLD = "2"
-ENVIRONMENT = "development"
+ENVIRONMENT = "production"
 
 [[r2_buckets]]
 binding = "TILES"
-bucket_name = "driped-proof-tiles-replace-me"
-preview_bucket_name = "driped-proof-tiles-preview-replace-me"
+bucket_name = "driped-proof-tiles"
 
 [[durable_objects.bindings]]
 name = "SEQUENCER"

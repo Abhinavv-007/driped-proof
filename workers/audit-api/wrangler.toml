@@ -2,10 +2,11 @@ name = "driped-audit-api"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = true
-account_id = "00000000000000000000000000000000"
+account_id = "caaede3eeaf98e784d6573d4d03abfca"
+routes = [{ pattern = "audit-api.driped.in", custom_domain = true }]
 
 [vars]
-FIREBASE_PROJECT_ID = "replace-with-firebase-project-id"
+FIREBASE_PROJECT_ID = "driped-login"
 ALLOWED_ORIGINS = "https://driped.in,https://www.driped.in"
 
 [[d1_databases]]
@@ -16,8 +17,7 @@ migrations_dir = "migrations"
 
 [[r2_buckets]]
 binding = "EVENTS"
-bucket_name = "driped-audit-events-replace-me"
-preview_bucket_name = "driped-audit-events-preview-replace-me"
+bucket_name = "driped-audit-events"
 
 [[services]]
 binding = "PROOF"
