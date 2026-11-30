@@ -26,6 +26,7 @@ import {
 import { decryptEventPayload } from "./events.js";
 import type { Env, ExportMessage, ExportRow } from "./types.js";
 import { requireR2Reads, requireR2Writes } from "./r2-budget.js";
+import { auditOrigin } from "./origins.js";
 
 const MAX_EXPORT_EVENTS = 100_000;
 const MAX_CHECKPOINT_ENTRIES = 2_000_000;
@@ -36,10 +37,6 @@ const encoder = new TextEncoder();
 export { MAX_EXPORT_EVENTS };
 
 class ExportTooLargeError extends Error {}
-
-function auditOrigin(logId: string): string {
-  return `proof.driped.in/audit/${logId}`;
-}
 
 type ExportCursor =
   | {

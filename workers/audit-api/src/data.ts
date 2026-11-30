@@ -899,7 +899,24 @@ export interface HeartbeatCandidate {
   lastEvent: number;
 }
 
-export async function heartbeatCandidates(db: D1Database): Promise<HeartbeatCandidate[]> {
+export async function heartbeatCandidates(
+  db: D1Database,
+  limit = 100,
+  offset = 0
+): Promise<HeartbeatCandidate[]> {
+  const total = await db
+    .prepare(
+      `SELECT COUNT(*) AS total FROM (
+        SELECT tenant_id, log_id, source
+        FROM audit_events
+        WHERE status = 'integrated' AND source IS NOT NULL
+        GROUP BY tenant_id, log_id, source
+      )`
+    )
+    .first<{ total: number }>();
+  const totalCount = total?.total ?? 0;
+  if (totalCount === 0) return [];
+  const rowOffset = ((offset % totalCount) + totalCount) % totalCount;
   const rows = await db
     .prepare(
       `SELECT tenant_id, log_id, source,
@@ -907,8 +924,11 @@ export async function heartbeatCandidates(db: D1Database): Promise<HeartbeatCand
         MAX(event_ts) AS last_event
       FROM audit_events
       WHERE status = 'integrated' AND source IS NOT NULL
-      GROUP BY tenant_id, log_id, source`
+      GROUP BY tenant_id, log_id, source
+      ORDER BY tenant_id, log_id, source
+      LIMIT ? OFFSET ?`
     )
+    .bind(limit, rowOffset)
     .all<{
       tenant_id: string;
       log_id: string;

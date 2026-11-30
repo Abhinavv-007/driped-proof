@@ -18,7 +18,7 @@ import {
 
 const output = resolve(process.cwd(), "spec/vectors");
 const logId = "vector-audit";
-const origin = `proof.driped.in/audit/${logId}`;
+const origin = `proof.abhnv.in/audit/${logId}`;
 const encoder = new TextEncoder();
 const seed = Uint8Array.from({ length: 32 }, (_, index) => index + 1);
 const logKey = verifierKeyForSeed(origin, seed);

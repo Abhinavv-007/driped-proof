@@ -292,7 +292,7 @@ describe("Audit API key tenancy and scopes", () => {
     expect(sendBatch).toHaveBeenCalledWith([
       { body: { tenantId, logId: "audit-tenant-console", eventId: pending.event_id } }
     ]);
-    const origin = "proof.driped.in/audit/audit-tenant-console";
+    const origin = "proof.abhnv.in/audit/audit-tenant-console";
     const proofEntry = auditEntry(pending.commitment, pending.event_ts);
     const seed = new Uint8Array(32).fill(7);
     const proofRoot = rootFromLeaves([proofEntry]);
@@ -917,6 +917,7 @@ describe("Audit API key tenancy and scopes", () => {
     );
     expect(expired.status).toBe(410);
     expect(await expired.json()).toEqual({ state: "expired" });
+    await runScheduledRpc(requestEnv(), now + 5 * 60_000);
     expect(await env.EVENTS.get(objectKey)).toBeNull();
 
     const unrelated = await app.request(
@@ -930,7 +931,7 @@ describe("Audit API key tenancy and scopes", () => {
 
   it("creates a bounded background export and enqueues its worker job", async () => {
     const { key, tenantId } = await fixture(["export"]);
-    const origin = "proof.driped.in/audit/audit-log-1234";
+    const origin = "proof.abhnv.in/audit/audit-log-1234";
     const seed = new Uint8Array(32).fill(11);
     const verifierKey = verifierKeyForSeed(origin, seed);
     const send = vi.fn(async () => undefined);
@@ -976,7 +977,7 @@ describe("Audit API key tenancy and scopes", () => {
 
   it("rejects exports whose checkpoint exceeds two million entries", async () => {
     const { key } = await fixture(["export"]);
-    const origin = "proof.driped.in/audit/audit-log-1234";
+    const origin = "proof.abhnv.in/audit/audit-log-1234";
     const send = vi.fn(async () => undefined);
     const proof = {
       r2Budget: safeR2Budget,

@@ -21,14 +21,16 @@ import { payloadKey } from "./events.js";
 import type { AuditEventRow, AuditExportMessage, Env, QueueMessage } from "./types.js";
 import { HttpFailure } from "@driped/worker-kit";
 import { r2Budget, requireR2Writes } from "./r2-budget.js";
+import { auditOrigin } from "./origins.js";
 
-const RETENTION_CHUNK_SIZE = 200;
+export { auditOrigin } from "./origins.js";
+
+const RETENTION_CHUNK_SIZE = 7;
 const RETENTION_CHUNK_QUERY_COST = 1 + RETENTION_CHUNK_SIZE * 2;
-export const SCHEDULED_D1_QUERY_BUDGET = 1_000;
-export const EXPIRED_EXPORT_CLEANUP_LIMIT = 100;
+export const SCHEDULED_D1_QUERY_BUDGET = 40;
+export const EXPIRED_EXPORT_CLEANUP_LIMIT = 1;
 export const ALERT_FIRE_PRUNE_QUERY_COST = 1;
-export const SCHEDULED_CLEANUP_QUERY_RESERVE =
-  1 + EXPIRED_EXPORT_CLEANUP_LIMIT + ALERT_FIRE_PRUNE_QUERY_COST;
+export const SCHEDULED_CLEANUP_QUERY_RESERVE = 0;
 
 export async function drainExpiredEvents(
   env: Env,
@@ -61,10 +63,6 @@ export async function drainExpiredEvents(
   }
   if (backlogRemains) await env.AUDIT_EXPORT.send({ type: "retention" });
   return backlogRemains;
-}
-
-export function auditOrigin(logId: string): string {
-  return `proof.driped.in/audit/${logId}`;
 }
 
 export function auditEntry(commitment: string, timestamp: number): Uint8Array {
@@ -298,9 +296,13 @@ export async function requeuePendingEvents(env: Env, now = Date.now()): Promise<
   return rows.length;
 }
 
-export async function requeueStaleExports(env: Env, now = Date.now()): Promise<number> {
+export async function requeueStaleExports(
+  env: Env,
+  now = Date.now(),
+  limit = 2
+): Promise<number> {
   const cutoff = now - 3_600_000;
-  const stale = await staleBuildingExports(cutoff, 100, env.DB);
+  const stale = await staleBuildingExports(cutoff, limit, env.DB);
   let requeued = 0;
   for (const exported of stale) {
     if (!(await touchStaleBuildingExport(exported.exportId, cutoff, now, env.DB))) continue;

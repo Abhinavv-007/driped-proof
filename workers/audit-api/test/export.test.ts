@@ -31,7 +31,7 @@ describe("Audit background exports", () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-export-1234";
     const exportId = crypto.randomUUID();
-    const origin = `proof.driped.in/audit/${logId}`;
+    const origin = `proof.abhnv.in/audit/${logId}`;
     const verifierKey = verifierKeyForSeed(origin, seed);
     await createTenant(
       tenantId,

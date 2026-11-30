@@ -1081,32 +1081,86 @@ async function runScheduled(
   now = Date.now(),
   d1QueryBudget = SCHEDULED_D1_QUERY_BUDGET
 ): Promise<void> {
-  for (const exported of await oldExports(now - 7 * 86_400_000, 100, env.DB)) {
-    await markExportExpired(exported.exportId, env.DB);
+  let queryCount = 0;
+  const consumeQueries = (count = 1) => {
+    if (queryCount + count > d1QueryBudget) {
+      throw new Error(`Scheduled D1 query budget exceeded: ${queryCount + count}`);
+    }
+    queryCount += count;
+  };
+  const preparedStatements = new WeakMap<object, D1PreparedStatement>();
+  const baseDb = env.DB;
+  const countedStatement = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const wrapped = new Proxy(statement, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target) as unknown;
+        if (property === "bind" && typeof value === "function") {
+          return (...args: unknown[]) =>
+            countedStatement((value as (...values: unknown[]) => D1PreparedStatement).apply(target, args));
+        }
+        if (
+          ["run", "all", "first", "raw"].includes(String(property)) &&
+          typeof value === "function"
+        ) {
+          return (...args: unknown[]) => {
+            consumeQueries();
+            return (value as (...values: unknown[]) => unknown).apply(target, args);
+          };
+        }
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+    });
+    preparedStatements.set(wrapped, statement);
+    return wrapped;
+  };
+  const countedDb = {
+    prepare: (query: string) => countedStatement(baseDb.prepare(query)),
+    batch: (statements: D1PreparedStatement[]) => {
+      consumeQueries(statements.length);
+      return baseDb.batch(
+        statements.map((statement) => preparedStatements.get(statement) ?? statement)
+      );
+    },
+    exec: (query: string) => {
+      consumeQueries(query.split(";").filter((statement) => statement.trim() !== "").length);
+      return baseDb.exec(query);
+    }
+  } as unknown as D1Database;
+  const scheduledEnv = new Proxy(env, {
+    get(target, property) {
+      return property === "DB" ? countedDb : Reflect.get(target, property, target);
+    }
+  });
+
+  for (const exported of await oldExports(now - 7 * 86_400_000, 1, scheduledEnv.DB)) {
+    await markExportExpired(exported.exportId, scheduledEnv.DB);
   }
-  const erasures = await dueErasures(now, 100, env.DB);
+  const erasures = await dueErasures(now, 1, scheduledEnv.DB);
   for (const erasure of erasures) {
-    await destroySubjectDek(erasure, now, env.DB);
+    await destroySubjectDek(erasure, now, scheduledEnv.DB);
   }
-  await requeuePendingEvents(env, now);
-  const erasureQueryCost = 1 + erasures.length * 4;
-  const pendingRequeueQueryCost = 1;
-  await drainExpiredEvents(env, now, d1QueryBudget - erasureQueryCost - pendingRequeueQueryCost);
-  for (const exported of await pendingExpiredExports(EXPIRED_EXPORT_CLEANUP_LIMIT, env.DB)) {
-    await cleanupExpiredExport(env, exported);
+  await requeuePendingEvents(scheduledEnv, now);
+  for (const exported of await pendingExpiredExports(EXPIRED_EXPORT_CLEANUP_LIMIT, scheduledEnv.DB)) {
+    await cleanupExpiredExport(scheduledEnv, exported);
   }
-  await deleteCleanedExpiredExports(now - 7 * 86_400_000, 100, env.DB);
-  await pruneAlertFires(now, env.DB);
-  const budget = await r2Budget(env);
+  await deleteCleanedExpiredExports(now - 7 * 86_400_000, 1, scheduledEnv.DB);
+  await pruneAlertFires(now, scheduledEnv.DB);
+  const budget = await r2Budget(scheduledEnv);
   if (!budget.readsFrozen && !budget.writesFrozen) {
-    await requeueStaleExports(env, now);
+    await requeueStaleExports(scheduledEnv, now, 1);
   }
   const candidates =
-    budget.readsFrozen || budget.writesFrozen ? [] : await heartbeatCandidates(env.DB);
+    budget.readsFrozen || budget.writesFrozen
+      ? []
+      : await heartbeatCandidates(
+          scheduledEnv.DB,
+          1,
+          Math.floor(now / 300_000)
+        );
   for (const candidate of candidates) {
     const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;
     if (now - baseline <= 900_000) {
-      await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, env.DB);
+      await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, scheduledEnv.DB);
       continue;
     }
     if (
@@ -1116,12 +1170,12 @@ async function runScheduled(
         candidate.source,
         baseline,
         now,
-        env.DB
+        scheduledEnv.DB
       )
     ) {
       try {
         await recordConsoleAction(
-          env,
+          scheduledEnv,
           candidate.tenantId,
           "audit-system",
           "source.heartbeat_gap",
@@ -1129,12 +1183,17 @@ async function runScheduled(
           { lastHeartbeat: candidate.lastHeartbeat, baseline }
         );
       } catch (error) {
-        await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, env.DB);
+        await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, scheduledEnv.DB);
         throw error;
       }
     }
   }
-  await deleteOldRateLimits(now, env.DB);
+  await deleteOldRateLimits(now, scheduledEnv.DB);
+  await drainExpiredEvents(
+    scheduledEnv,
+    now,
+    d1QueryBudget - queryCount
+  );
 }
 
 export class AuditEntrypoint extends WorkerEntrypoint<Env> {
