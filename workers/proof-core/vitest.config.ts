@@ -8,6 +8,9 @@ export default defineConfig({
       wrangler: { configPath: "./wrangler.toml" },
       miniflare: {
         compatibilityDate: "2026-08-22",
+        serviceBindings: {
+          AUDIT: async () => Response.json({ error: "test stub" }, { status: 501 })
+        },
         bindings: {
           LOG_MASTER_SEED: "0000000000000000000000000000000000000000000000000000000000000000",
           ROOT_SEED: "1111111111111111111111111111111111111111111111111111111111111111",

@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [
     cloudflareTest({
+      additionalExports: { AuditEntrypoint: "WorkerEntrypoint" },
       wrangler: { configPath: "./wrangler.toml" },
       miniflare: {
         compatibilityDate: "2026-08-22",

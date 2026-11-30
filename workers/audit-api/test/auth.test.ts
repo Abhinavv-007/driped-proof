@@ -26,7 +26,8 @@ import {
   scheduleErasure,
   setMember
 } from "../src/data.js";
-import { app, runScheduled } from "../src/index.js";
+import { app } from "../src/index.js";
+import { runScheduledRpc } from "./scheduled-rpc.js";
 import { payloadKey, storePendingConsoleAction } from "../src/events.js";
 import { processAuditExport } from "../src/export.js";
 import { auditEntry, processQueueMessages } from "../src/queue.js";
@@ -287,7 +288,7 @@ describe("Audit API key tenancy and scopes", () => {
     const thawedEnv = Object.assign(Object.create(requestEnv()), {
       INGEST: { sendBatch }
     }) as Env;
-    await runScheduled(thawedEnv, now);
+    await runScheduledRpc(thawedEnv, now);
     expect(sendBatch).toHaveBeenCalledWith([
       { body: { tenantId, logId: "audit-tenant-console", eventId: pending.event_id } }
     ]);
@@ -722,7 +723,7 @@ describe("Audit API key tenancy and scopes", () => {
     await env.EVENTS.put(partKey, new Uint8Array([4, 5, 6]));
     await scheduleErasure(tenantId, "audit-log-1234", "a".repeat(64), now, 0, "erase", env.DB);
 
-    await runScheduled(requestEnv(), now);
+    await runScheduledRpc(requestEnv(), now);
 
     const response = await app.request(
       `/v1/logs/audit-log-1234/exports/${exportId}`,
@@ -766,7 +767,7 @@ describe("Audit API key tenancy and scopes", () => {
       }
     }) as Env;
 
-    await runScheduled(frozenEnv, now);
+    await runScheduledRpc(frozenEnv, now);
 
     const response = await app.request(
       `/v1/logs/audit-log-1234/exports/${exportId}`,
@@ -813,7 +814,7 @@ describe("Audit API key tenancy and scopes", () => {
       }
     }) as Env;
 
-    await runScheduled(frozenEnv, now);
+    await runScheduledRpc(frozenEnv, now);
     expect(await env.EVENTS.get(objectKey)).not.toBeNull();
     expect(await getExport(tenantId, "audit-log-1234", exportId, env.DB)).toMatchObject({
       state: "expired",
@@ -827,7 +828,7 @@ describe("Audit API key tenancy and scopes", () => {
     expect(response.status).toBe(410);
 
     const unfrozenEnv = requestEnv();
-    await runScheduled(unfrozenEnv, now);
+    await runScheduledRpc(unfrozenEnv, now);
     expect(await env.EVENTS.get(objectKey)).toBeNull();
     expect(await env.EVENTS.get(partKey)).toBeNull();
     expect(await getExport(tenantId, "audit-log-1234", exportId, env.DB)).toMatchObject({
@@ -841,7 +842,7 @@ describe("Audit API key tenancy and scopes", () => {
     );
     expect(response.status).toBe(410);
 
-    await runScheduled(unfrozenEnv, createdAt + 7 * 86_400_000 + 1);
+    await runScheduledRpc(unfrozenEnv, createdAt + 7 * 86_400_000 + 1);
     expect(await getExport(tenantId, "audit-log-1234", exportId, env.DB)).toBeNull();
     response = await app.request(
       `/v1/logs/audit-log-1234/exports/${exportId}`,
@@ -907,7 +908,7 @@ describe("Audit API key tenancy and scopes", () => {
     await env.EVENTS.put(objectKey, new Uint8Array([2]));
     await env.EVENTS.put(unrelatedObjectKey, new Uint8Array([3]));
 
-    await runScheduled(requestEnv(), now);
+    await runScheduledRpc(requestEnv(), now);
 
     const expired = await app.request(
       `/v1/logs/audit-log-1234/exports/${exportId}`,

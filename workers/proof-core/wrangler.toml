@@ -28,6 +28,11 @@ class_name = "Sequencer"
 name = "REGISTRY"
 class_name = "Registry"
 
+[[services]]
+binding = "AUDIT"
+service = "driped-audit-api"
+entrypoint = "AuditEntrypoint"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Sequencer", "Registry"]

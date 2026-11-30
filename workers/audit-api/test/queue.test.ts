@@ -26,7 +26,8 @@ import {
   insertEvents,
   logStats
 } from "../src/data.js";
-import auditWorker, { runScheduled } from "../src/index.js";
+import auditWorker from "../src/index.js";
+import { runScheduledRpc } from "./scheduled-rpc.js";
 import { auditEntry, processQueueMessages } from "../src/queue.js";
 import { processAuditExport } from "../src/export.js";
 import { payloadKey, storeCommitEvent, storeHostedEvents } from "../src/events.js";
@@ -432,8 +433,8 @@ describe("Audit queue ingestion", () => {
       INGEST: { sendBatch: vi.fn(async () => undefined) }
     }) as Env;
     const cronNow = Date.now();
-    await runScheduled(cronEnv, cronNow);
-    await runScheduled(cronEnv, cronNow);
+    await runScheduledRpc(cronEnv, cronNow);
+    await runScheduledRpc(cronEnv, cronNow);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({ exportId });
     expect(await getExport(tenantId, logId, exportId, env.DB)).toMatchObject({

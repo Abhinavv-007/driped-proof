@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { encodeBase64, parseCheckpoint, verifyCheckpoint, verifyReceipt } from "@driped/proof";
 import {
   bearerToken,
@@ -61,9 +62,6 @@ import {
   markExportCleanupComplete
 } from "./data.js";
 import {
-  auditLogId,
-  auditSlug,
-  createApiKey,
   createWebhookSecret,
   encryptAlertSecret,
   parseApiKey,
@@ -71,6 +69,12 @@ import {
   subjectHash,
   webhookUrl
 } from "./crypto.js";
+import {
+  buildConsoleApiKey,
+  buildConsoleLog,
+  buildConsoleTenant,
+  isValidApiKeyScopes
+} from "./provisioning.js";
 import {
   decryptEventPayload,
   storeCommitEvents,
@@ -93,7 +97,6 @@ import { canListR2ForDeletion, r2Budget, requireR2Reads, requireR2Writes } from 
 
 const app = new Hono<{ Bindings: Env }>();
 app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
-const validScopes = new Set(["append", "read", "export", "admin"]);
 type AuditContext = Context<{ Bindings: Env }>;
 
 function currentTime(env: Env): number {
@@ -440,15 +443,30 @@ app.post("/v1/console/tenants", async (context) => {
     throw new HttpFailure(400, "invalid_request");
   }
   const name = objectString(body, "name", 200);
-  const tenantId = randomId();
-  const slug = `${auditSlug(name).slice(0, 40)}-${tenantId.replaceAll("-", "").slice(0, 8)}`;
-  const logId = `${slug}-console`;
-  const now = currentTime(context.env);
-  await createTenant(tenantId, slug, name, userId, logId, now, context.env.DB);
-  await recordConsoleAction(context.env, tenantId, userId, "tenant.create", `tenant/${tenantId}`, {
-    slug
-  });
-  return context.json({ tenantId, slug, consoleLogId: logId }, 201);
+  const tenant = buildConsoleTenant(name, userId, currentTime(context.env));
+  await createTenant(
+    tenant.tenantId,
+    tenant.slug,
+    tenant.name,
+    tenant.ownerUserId,
+    tenant.consoleLogId,
+    tenant.createdAt,
+    context.env.DB
+  );
+  await recordConsoleAction(
+    context.env,
+    tenant.tenantId,
+    userId,
+    "tenant.create",
+    `tenant/${tenant.tenantId}`,
+    {
+      slug: tenant.slug
+    }
+  );
+  return context.json(
+    { tenantId: tenant.tenantId, slug: tenant.slug, consoleLogId: tenant.consoleLogId },
+    201
+  );
 });
 
 app.get("/v1/console/tenants", async (context) => {
@@ -491,27 +509,25 @@ app.post("/v1/console/tenants/:tenantId/logs", async (context) => {
   const name = objectString(body, "name", 200);
   const tenant = await getTenant(tenantId, context.env.DB);
   if (tenant === null) throw new HttpFailure(404, "not_found");
-  const logId = auditLogId(tenant.slug);
-  const log: LogRow = {
-    tenantId,
-    logId,
+  const log = buildConsoleLog(
+    tenant,
     name,
-    mode: body.mode as LogMode,
-    retentionDays: (body.retentionDays as number | undefined) ?? 400,
-    testMode: body.testMode === true,
-    createdAt: currentTime(context.env)
-  };
+    body.mode as LogMode,
+    currentTime(context.env),
+    (body.retentionDays as number | undefined) ?? 400,
+    body.testMode === true
+  );
   await createLog(
-    tenantId,
-    logId,
-    name,
+    log.tenantId,
+    log.logId,
+    log.name,
     log.mode,
     log.retentionDays,
     log.createdAt,
     context.env.DB,
     log.testMode
   );
-  await recordConsoleAction(context.env, tenantId, userId, "log.create", `log/${logId}`, {
+  await recordConsoleAction(context.env, tenantId, userId, "log.create", `log/${log.logId}`, {
     mode: log.mode,
     retentionDays: log.retentionDays
   });
@@ -558,9 +574,7 @@ app.post("/v1/console/logs/:logId/keys", async (context) => {
     !isRecord(body) ||
     !hasExactKeys(body, ["label", "scopes"]) ||
     !Array.isArray(body.scopes) ||
-    body.scopes.length < 1 ||
-    body.scopes.some((scope) => typeof scope !== "string" || !validScopes.has(scope)) ||
-    new Set(body.scopes).size !== body.scopes.length
+    !isValidApiKeyScopes(body.scopes)
   ) {
     throw new HttpFailure(400, "invalid_request");
   }
@@ -571,21 +585,13 @@ app.post("/v1/console/logs/:logId/keys", async (context) => {
   ) {
     throw new HttpFailure(400, "invalid_request");
   }
-  const mode = log.testMode ? "test" : "live";
-  const generated = createApiKey(mode);
-  const keyId = randomId();
-  await insertApiKey(
-    {
-      keyId,
-      keyHash: generated.keyHash,
-      tenantId: log.tenantId,
-      logId: log.logId,
-      label,
-      scopes: body.scopes as string[],
-      now: currentTime(context.env)
-    },
-    context.env.DB
+  const generated = buildConsoleApiKey(
+    log,
+    label,
+    body.scopes,
+    currentTime(context.env)
   );
+  await insertApiKey(generated, context.env.DB);
   await recordConsoleAction(
     context.env,
     log.tenantId,
@@ -593,11 +599,11 @@ app.post("/v1/console/logs/:logId/keys", async (context) => {
     "key.create",
     `log/${log.logId}/keys`,
     {
-      keyId,
+      keyId: generated.keyId,
       scopes: body.scopes
     }
   );
-  return context.json({ keyId, key: generated.key, scopes: body.scopes }, 201);
+  return context.json({ keyId: generated.keyId, key: generated.key, scopes: body.scopes }, 201);
 });
 
 app.delete("/v1/console/logs/:logId/keys/:keyId", async (context) => {
@@ -1070,7 +1076,7 @@ function validText(value: unknown, maximum: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= maximum;
 }
 
-export async function runScheduled(
+async function runScheduled(
   env: Env,
   now = Date.now(),
   d1QueryBudget = SCHEDULED_D1_QUERY_BUDGET
@@ -1131,13 +1137,23 @@ export async function runScheduled(
   await deleteOldRateLimits(now, env.DB);
 }
 
+export class AuditEntrypoint extends WorkerEntrypoint<Env> {
+  runScheduled(scheduledTime: number): Promise<void> {
+    const testBudget =
+      this.env.ENVIRONMENT === "test" && this.env.TEST_SCHEDULED_D1_QUERY_BUDGET !== undefined
+        ? Number(this.env.TEST_SCHEDULED_D1_QUERY_BUDGET)
+        : SCHEDULED_D1_QUERY_BUDGET;
+    const d1QueryBudget =
+      Number.isSafeInteger(testBudget) && testBudget >= 0
+        ? testBudget
+        : SCHEDULED_D1_QUERY_BUDGET;
+    return runScheduled(this.env, scheduledTime, d1QueryBudget);
+  }
+}
+
 export default {
   fetch: app.fetch,
-  queue: consumeQueue,
-  scheduled: (controller: ScheduledController, env: Env, ctx: ExecutionContext) => {
-    ctx.waitUntil(runScheduled(env));
-    void controller;
-  }
+  queue: consumeQueue
 };
 
 export { app };

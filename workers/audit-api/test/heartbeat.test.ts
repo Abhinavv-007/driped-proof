@@ -3,7 +3,7 @@ import { encodeBase64 } from "@driped/proof";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createLog, createTenant, getLog, logStats, updateEventStatus } from "../src/data.js";
 import { storeHostedEvent } from "../src/events.js";
-import { runScheduled } from "../src/index.js";
+import { runScheduledRpc } from "./scheduled-rpc.js";
 import type { Env } from "../src/types.js";
 
 const now = 1_700_000_000_000;
@@ -44,12 +44,12 @@ describe("scheduled heartbeat-gap checks", () => {
     );
     await updateEventStatus(tenantId, logId, eventId, "integrated", 0, env.DB);
 
-    await runScheduled(testEnv, now);
+    await runScheduledRpc(testEnv, now);
     const consoleLog = await getLog(tenantId, `${slug}-console`, env.DB);
     if (consoleLog === null) throw new Error("missing console log");
     expect((await logStats(tenantId, consoleLog.logId, env.DB)).pending).toBe(1);
 
-    await runScheduled(testEnv, now + 5 * 60_000);
+    await runScheduledRpc(testEnv, now + 5 * 60_000);
     expect((await logStats(tenantId, consoleLog.logId, env.DB)).pending).toBe(1);
 
     const resumedId = crypto.randomUUID();
@@ -68,7 +68,7 @@ describe("scheduled heartbeat-gap checks", () => {
       now + 6 * 60_000
     );
     await updateEventStatus(tenantId, logId, resumedId, "integrated", 1, env.DB);
-    await runScheduled(testEnv, now + 6 * 60_000);
+    await runScheduledRpc(testEnv, now + 6 * 60_000);
     expect((await logStats(tenantId, consoleLog.logId, env.DB)).pending).toBe(1);
   });
 });

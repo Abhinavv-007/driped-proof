@@ -24,7 +24,7 @@ import { subjectHash } from "../src/crypto.js";
 import { verifyAuditBundleBytes } from "../../../packages/verify-cli/src/audit-bundle.js";
 import { processAuditExport } from "../src/export.js";
 import { payloadKey, storeHostedEvent } from "../src/events.js";
-import { runScheduled } from "../src/index.js";
+import { runScheduledRpc } from "./scheduled-rpc.js";
 import { auditEntry } from "../src/queue.js";
 import type { Env, ProofCoreClient } from "../src/types.js";
 
@@ -189,7 +189,7 @@ describe("Audit payload failures", () => {
     );
     await updateEventStatus(tenantId, logId, beforeId, "integrated", 0, env.DB);
     await scheduleErasure(tenantId, logId, digest, testNow, 0, "first erasure", env.DB);
-    await runScheduled(testEnv, testNow);
+    await runScheduledRpc(testEnv, testNow);
     expect((await getErasure(tenantId, logId, digest, env.DB))?.destroyedGeneration).toBe(1);
 
     const afterId = crypto.randomUUID();

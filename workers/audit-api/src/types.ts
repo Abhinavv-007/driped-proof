@@ -60,6 +60,7 @@ export interface Env {
   TEST_R2_BUDGET?: string;
   TEST_JWKS_URL?: string;
   TEST_NOW?: string;
+  TEST_SCHEDULED_D1_QUERY_BUDGET?: string;
 }
 
 export type MemberRole = "owner" | "admin" | "auditor";

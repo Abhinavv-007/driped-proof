@@ -184,11 +184,26 @@ async function cosignRootCheckpoint(
   return written !== null;
 }
 
-export async function runScheduled(controller: ScheduledController, env: Env): Promise<void> {
+export async function runScheduled(
+  controller: ScheduledController,
+  env: Env,
+  ctx?: ExecutionContext
+): Promise<void> {
   const store = registry(env);
   const now = Number.isSafeInteger(controller.scheduledTime)
     ? controller.scheduledTime
     : Date.now();
+  if (env.AUDIT !== undefined && Math.floor(now / 60_000) % 5 === 0) {
+    try {
+      const auditRun = env.AUDIT.runScheduled(now).catch((error: unknown) => {
+        console.error("Audit scheduled work failed", error);
+      });
+      if (ctx === undefined) await auditRun;
+      else ctx.waitUntil(auditRun);
+    } catch (error) {
+      console.error("Audit scheduled work failed", error);
+    }
+  }
   let budget = usageUnknownBudget();
   let usage: Awaited<ReturnType<typeof fetchR2Usage>> | undefined;
   try {

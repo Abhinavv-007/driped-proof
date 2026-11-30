@@ -154,6 +154,73 @@ function toExport(row: ExportDbRow): ExportRow {
 const EVENT_COLUMNS =
   "tenant_id, log_id, event_id, mode, commitment, event_ts, actor, action, resource, source, seq, subject_hash, dek_generation, status, log_index, created_at, expires_at, deferred_payload";
 
+export interface SqlInsert {
+  sql: string;
+  values: Array<string | number>;
+}
+
+export function tenantInsertStatements(
+  tenantId: string,
+  slug: string,
+  name: string,
+  ownerUserId: string,
+  consoleLogId: string,
+  now: number
+): SqlInsert[] {
+  return [
+    {
+      sql: "INSERT INTO tenants (tenant_id, slug, name, created_at) VALUES (?, ?, ?, ?)",
+      values: [tenantId, slug, name, now]
+    },
+    {
+      sql: "INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)",
+      values: [tenantId, ownerUserId, now]
+    },
+    {
+      sql: "INSERT INTO logs (log_id, tenant_id, name, mode, retention_days, test_mode, created_at) VALUES (?, ?, 'Console audit', 'hosted', 400, 0, ?)",
+      values: [consoleLogId, tenantId, now]
+    }
+  ];
+}
+
+export function logInsertStatement(
+  tenantId: string,
+  logId: string,
+  name: string,
+  mode: LogMode,
+  retentionDays: number,
+  now: number,
+  testMode = false
+): SqlInsert {
+  return {
+    sql: "INSERT INTO logs (log_id, tenant_id, name, mode, retention_days, test_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    values: [logId, tenantId, name, mode, retentionDays, testMode ? 1 : 0, now]
+  };
+}
+
+export function apiKeyInsertStatement(input: {
+  keyId: string;
+  keyHash: string;
+  tenantId: string;
+  logId: string;
+  label: string;
+  scopes: readonly string[];
+  now: number;
+}): SqlInsert {
+  return {
+    sql: "INSERT INTO api_keys (key_id, key_hash, tenant_id, log_id, label, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    values: [
+      input.keyId,
+      input.keyHash,
+      input.tenantId,
+      input.logId,
+      input.label,
+      JSON.stringify(input.scopes),
+      input.now
+    ]
+  };
+}
+
 export async function createTenant(
   tenantId: string,
   slug: string,
@@ -163,21 +230,11 @@ export async function createTenant(
   now: number,
   db: D1Database
 ): Promise<void> {
-  await db.batch([
-    db
-      .prepare("INSERT INTO tenants (tenant_id, slug, name, created_at) VALUES (?, ?, ?, ?)")
-      .bind(tenantId, slug, name, now),
-    db
-      .prepare(
-        "INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)"
-      )
-      .bind(tenantId, ownerUserId, now),
-    db
-      .prepare(
-        "INSERT INTO logs (log_id, tenant_id, name, mode, retention_days, test_mode, created_at) VALUES (?, ?, 'Console audit', 'hosted', 400, 0, ?)"
-      )
-      .bind(consoleLogId, tenantId, now)
-  ]);
+  await db.batch(
+    tenantInsertStatements(tenantId, slug, name, ownerUserId, consoleLogId, now).map((statement) =>
+      db.prepare(statement.sql).bind(...statement.values)
+    )
+  );
 }
 
 export async function getTenant(tenantId: string, db: D1Database): Promise<TenantRow | null> {
@@ -267,12 +324,8 @@ export async function createLog(
   db: D1Database,
   testMode = false
 ): Promise<void> {
-  await db
-    .prepare(
-      "INSERT INTO logs (log_id, tenant_id, name, mode, retention_days, test_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-    )
-    .bind(logId, tenantId, name, mode, retentionDays, testMode ? 1 : 0, now)
-    .run();
+  const statement = logInsertStatement(tenantId, logId, name, mode, retentionDays, now, testMode);
+  await db.prepare(statement.sql).bind(...statement.values).run();
 }
 
 export async function getLog(
@@ -325,20 +378,8 @@ export async function createApiKey(
   },
   db: D1Database
 ): Promise<void> {
-  await db
-    .prepare(
-      "INSERT INTO api_keys (key_id, key_hash, tenant_id, log_id, label, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-    )
-    .bind(
-      input.keyId,
-      input.keyHash,
-      input.tenantId,
-      input.logId,
-      input.label,
-      JSON.stringify(input.scopes),
-      input.now
-    )
-    .run();
+  const statement = apiKeyInsertStatement(input);
+  await db.prepare(statement.sql).bind(...statement.values).run();
 }
 
 export async function findApiKey(keyHash: string, db: D1Database): Promise<ApiKeyRow | null> {
