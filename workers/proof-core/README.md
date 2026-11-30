@@ -64,7 +64,7 @@ All three secrets are 32-byte values encoded as 64 hexadecimal characters;
 generate them in the deployment secret manager, not in this repository. Set
 `WITNESSES` to JSON containing each witness's distinct `name`, HTTPS `url`,
 and type-`0x04` `vkey`; set `WITNESS_THRESHOLD=2` for the launch 2-of-3 policy.
-Configure the custom domain `proof.driped.in` after deploying.
+Configure the custom domain `proof.abhnv.in` after deploying.
 
 `PUBLIC_BASE`, `WITNESSES`, and `WITNESS_THRESHOLD` are non-secret vars. Use
 `wrangler secret put` for seeds and the read-token key; never place production

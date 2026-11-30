@@ -29,7 +29,7 @@ with the strict `@driped/proof` entry encoder:
 
 `t` is a Unix timestamp in seconds. The only entry kinds are
 `rights.sent`, `rights.reply`, `rights.grievance`, `rights.form`, and
-`rights.closed`. Receipts use origin `proof.driped.in/rights`. A verifier checks
+`rights.closed`. Receipts use origin `proof.abhnv.in/rights`. A verifier checks
 the message commitment, exact entry, signed checkpoint, origin, and inclusion
 proof against a trusted Proof Core verifier key.
 

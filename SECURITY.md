@@ -4,7 +4,7 @@
 
 This policy covers the `driped-proof` and `DRIPED-Web` repositories and the
 Driped-operated Proof Core, Witness, Glass Ballot, Rights, and Audit services,
-including `proof.driped.in`, `vote.driped.in`, and the Driped web application.
+including `proof.abhnv.in`, `abhnv.in/glass-ballot`, and the Driped web application.
 Please test only accounts, logs, and data that you own or have explicit
 permission to use.
 

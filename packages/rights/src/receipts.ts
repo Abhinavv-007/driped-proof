@@ -8,7 +8,8 @@ import {
 import { sha256 } from "@noble/hashes/sha2.js";
 import { RightsError } from "./errors.js";
 
-export const RIGHTS_ORIGIN = "proof.driped.in/rights";
+export const PROOF_HOST = "proof.abhnv.in";
+export const RIGHTS_ORIGIN = `${PROOF_HOST}/rights`;
 export const RIGHTS_ENTRY_KINDS = [
   "rights.sent",
   "rights.reply",

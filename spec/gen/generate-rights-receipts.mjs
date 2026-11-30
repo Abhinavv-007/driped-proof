@@ -15,11 +15,11 @@ import {
 
 const path = new URL("../vectors/rights.json", import.meta.url);
 const vectors = JSON.parse(await readFile(path, "utf8"));
-const origin = "proof.driped.in/rights";
+const origin = "proof.abhnv.in/rights";
 const logName = origin;
 const logSeed = new Uint8Array(32).fill(23);
 const witnessSeeds = [31, 32, 33].map((value) => new Uint8Array(32).fill(value));
-const witnessNames = ["witness-one.driped.in", "witness-two.driped.in", "witness-three.driped.in"];
+const witnessNames = ["witness-1.abhnv.in", "witness-2.abhnv.in", "witness-3.abhnv.in"];
 const witnessKeys = witnessSeeds.map((seed, index) =>
   verifierKeyForCosignerSeed(witnessNames[index], seed)
 );
@@ -105,10 +105,10 @@ vectors.receiptVectors = {
     expected: expectedFor(badSignature, { signature: false })
   },
   wrongOrigin: {
-    receipt: { ...oneWitness, origin: "proof.driped.in/ballot" },
+    receipt: { ...oneWitness, origin: "proof.abhnv.in/ballot" },
     logKey,
     witnessKeys,
-    expected: expectedFor({ ...oneWitness, origin: "proof.driped.in/ballot" }, { origin: false })
+    expected: expectedFor({ ...oneWitness, origin: "proof.abhnv.in/ballot" }, { origin: false })
   },
   badInclusionPath: {
     receipt: { ...oneWitness, proof: [encodeBase64(new Uint8Array(32))] },

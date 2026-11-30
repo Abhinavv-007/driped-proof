@@ -125,7 +125,7 @@ describe("shared ballot vectors", () => {
 
     for (const id of ["a".repeat(7), "a".repeat(64)]) {
       const bundle = structuredClone(vectors.valid);
-      bundle.origin = `proof.driped.in/ballot/${id}`;
+      bundle.origin = `proof.abhnv.in/ballot/${id}`;
       expect(verifyElectionBundle(bundle, opts).errors).toEqual(["BUNDLE_INVALID"]);
     }
   });

@@ -4,7 +4,7 @@ compatibility_date = "2026-11-01"
 account_id = "caaede3eeaf98e784d6573d4d03abfca"
 
 [vars]
-LOGS = "[]"
+LOGS = '[{"origin":"proof.abhnv.in/root","vkey":"proof.abhnv.in/root+85b8e1f2+Ac4AFI6NEIQIlEsS5iSxYV5j5EJUVCg4R88POAU8fOSY"}]'
 WITNESS_NAME = "witness.example.invalid"
 
 [[durable_objects.bindings]]
@@ -20,11 +20,11 @@ name = "driped-proof-witness-1"
 workers_dev = false
 
 [env.w1.vars]
-WITNESS_NAME = "witness-1.driped.in"
-LOGS = '[{"origin":"proof.driped.in/root","vkey":"proof.driped.in/root+e3f43915+AYMNhi4qs8lX4fsTrKF7sFR9m2SkJfiRlEm3F5tJHYCq"}]'
+WITNESS_NAME = "witness-1.abhnv.in"
+LOGS = '[{"origin":"proof.abhnv.in/root","vkey":"proof.abhnv.in/root+85b8e1f2+Ac4AFI6NEIQIlEsS5iSxYV5j5EJUVCg4R88POAU8fOSY"}]'
 
 [[env.w1.routes]]
-pattern = "witness-1.driped.in"
+pattern = "witness-1.abhnv.in"
 custom_domain = true
 
 [[env.w1.durable_objects.bindings]]
@@ -40,11 +40,11 @@ name = "driped-proof-witness-2"
 workers_dev = false
 
 [env.w2.vars]
-WITNESS_NAME = "witness-2.driped.in"
-LOGS = '[{"origin":"proof.driped.in/root","vkey":"proof.driped.in/root+e3f43915+AYMNhi4qs8lX4fsTrKF7sFR9m2SkJfiRlEm3F5tJHYCq"}]'
+WITNESS_NAME = "witness-2.abhnv.in"
+LOGS = '[{"origin":"proof.abhnv.in/root","vkey":"proof.abhnv.in/root+85b8e1f2+Ac4AFI6NEIQIlEsS5iSxYV5j5EJUVCg4R88POAU8fOSY"}]'
 
 [[env.w2.routes]]
-pattern = "witness-2.driped.in"
+pattern = "witness-2.abhnv.in"
 custom_domain = true
 
 [[env.w2.durable_objects.bindings]]
@@ -60,11 +60,11 @@ name = "driped-proof-witness-3"
 workers_dev = false
 
 [env.w3.vars]
-WITNESS_NAME = "witness-3.driped.in"
-LOGS = '[{"origin":"proof.driped.in/root","vkey":"proof.driped.in/root+e3f43915+AYMNhi4qs8lX4fsTrKF7sFR9m2SkJfiRlEm3F5tJHYCq"}]'
+WITNESS_NAME = "witness-3.abhnv.in"
+LOGS = '[{"origin":"proof.abhnv.in/root","vkey":"proof.abhnv.in/root+85b8e1f2+Ac4AFI6NEIQIlEsS5iSxYV5j5EJUVCg4R88POAU8fOSY"}]'
 
 [[env.w3.routes]]
-pattern = "witness-3.driped.in"
+pattern = "witness-3.abhnv.in"
 custom_domain = true
 
 [[env.w3.durable_objects.bindings]]

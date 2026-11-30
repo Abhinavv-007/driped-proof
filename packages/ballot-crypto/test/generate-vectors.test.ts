@@ -149,7 +149,7 @@ generate("writes deterministic Glass Ballot cross-implementation vectors", async
   const badBody = structuredClone(fixture.bundle);
   (badBody.entries[0]!.body as Record<string, unknown>).title = "mutated";
   const wrongOrigin = structuredClone(fixture.bundle);
-  wrongOrigin.origin = "proof.driped.in/ballot/other-election";
+  wrongOrigin.origin = "proof.abhnv.in/ballot/other-election";
   const trailingNewlineOrigin = structuredClone(fixture.bundle);
   trailingNewlineOrigin.origin = `${trailingNewlineOrigin.origin}\n`;
   const wrongSize = structuredClone(fixture.bundle);

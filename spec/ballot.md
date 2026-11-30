@@ -172,7 +172,7 @@ with total count equal to `manifest.voters`, split into the chunks described in
 §2.
 
 The private invite link is
-`https://vote.driped.in/e/<id>#c=<base64url seed>`. The fragment is never sent
+`https://abhnv.in/glass-ballot/e/<id>#c=<base64url seed>`. The fragment is never sent
 to the server. The credential authority exports a CSV `email,link`; Driped
 never receives it.
 
@@ -299,7 +299,7 @@ the same file at `GET /v1/elections/<id>/export`.
 ```json
 {
   "v": 1,
-  "origin": "proof.driped.in/ballot/<id>",
+  "origin": "proof.abhnv.in/ballot/<id>",
   "checkpoint": "<signed checkpoint note text>",
   "entries": [{ "index": 0, "entry": "<base64 of exact entry bytes>", "body": {} }]
 }

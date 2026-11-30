@@ -117,7 +117,7 @@ describe("DripedAudit client", () => {
   });
 
   it("waits for and locally verifies the final receipt", async () => {
-    const origin = "proof.driped.in/audit/test-log-1234";
+    const origin = "proof.abhnv.in/audit/test-log-1234";
     const key = verifierKeyForSeed(origin, seed);
     const entry = encodeEntry({
       v: 1,

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { buildBoardPack, messageCommitment, rightsEntry, verifyBoardPack } from "../src/index.js";
 
 const seed = new Uint8Array(32).fill(42);
-const verifierKey = verifierKeyForSeed("proof.driped.in/rights", seed);
+const verifierKey = verifierKeyForSeed("proof.abhnv.in/rights", seed);
 
 function fixture() {
   const raw = new TextEncoder().encode("From: user@example.test\r\n\r\nRights request.\r\n");
@@ -20,12 +20,12 @@ function fixture() {
   const entry = rightsEntry("rights.sent", 1_800_000_000, messageCommitment(raw, salt));
   const checkpoint = signNote(
     formatCheckpoint({
-      origin: "proof.driped.in/rights",
+      origin: "proof.abhnv.in/rights",
       size: 1n,
       root: leafHash(entry),
       extensions: []
     }),
-    "proof.driped.in/rights",
+    "proof.abhnv.in/rights",
     seed
   );
   return {
@@ -33,7 +33,7 @@ function fixture() {
     salt,
     receipt: {
       v: 1 as const,
-      origin: "proof.driped.in/rights",
+      origin: "proof.abhnv.in/rights",
       index: 0,
       entry: encodeBase64(entry),
       checkpoint,

@@ -4,7 +4,7 @@ import { encodeEntry, formatCheckpoint, rootFromLeaves, signNote } from "@driped
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/index.js";
 
-const origin = "proof.driped.in/rights";
+const origin = "proof.abhnv.in/rights";
 const logSeed = new Uint8Array(32).fill(7);
 const env = workerEnv as unknown as Env;
 
@@ -32,6 +32,6 @@ describe("witness Worker Durable Object serialization", () => {
       )
     );
     expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
-    expect(env.WITNESS_NAME).toBe("witness-worker.driped.in");
+    expect(env.WITNESS_NAME).toBe("witness-worker.abhnv.in");
   });
 });

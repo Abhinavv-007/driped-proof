@@ -131,7 +131,7 @@ Core log key:
 
 The verifier checks the archive manifest, each message commitment, the exact
 rights entry, its inclusion proof, and the signed checkpoint for
-proof.driped.in/rights. Obtain the log key from an independently trusted
+proof.abhnv.in/rights. Obtain the log key from an independently trusted
 source before relying on the result.
 `;
 

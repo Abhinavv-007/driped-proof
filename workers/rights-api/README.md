@@ -36,7 +36,7 @@ part of the transparency log.
 - `POST /v1/requests`, `GET /v1/requests`, and
   `GET /v1/requests/:id` manage per-user requests.
 - `POST /v1/requests/:id/events` publishes commitment-only events to
-  `proof.driped.in/rights`; there is no bulk endpoint.
+  `proof.abhnv.in/rights`; there is no bulk endpoint.
 - `DELETE /v1/requests/:id` and `DELETE /v1/me` erase private records.
 - `POST` and `DELETE /v1/push/subscriptions` manage HTTPS push endpoints on the
   configured provider allowlist. `GET /v1/log/key` returns the pinned log key.

@@ -17,14 +17,14 @@ import {
 } from "../src/protocol.js";
 import { withWitnessLock } from "../src/mutex.js";
 
-const origin = "proof.driped.in/rights";
+const origin = "proof.abhnv.in/rights";
 const logSeed = new Uint8Array(32).fill(7);
 const witnessSeed = new Uint8Array(32).fill(9);
 const verifierKey = verifierKeyForSeed(origin, logSeed);
 const env: WitnessEnv = {
   LOGS: JSON.stringify([{ origin, vkey: verifierKey }]),
   WITNESS_SEED: "09".repeat(32),
-  WITNESS_NAME: "witness-1.driped.in"
+  WITNESS_NAME: "witness-1.abhnv.in"
 };
 
 class MemoryStore implements WitnessStateStore {
@@ -76,7 +76,7 @@ describe("tlog witness protocol", () => {
       1000
     );
     expect(response.status).toBe(200);
-    expect(await response.text()).toMatch(/^— witness-1\.driped\.in /u);
+    expect(await response.text()).toMatch(/^— witness-1\.abhnv\.in /u);
   });
 
   it("returns 409 and the stored size when old size is stale", async () => {
@@ -111,7 +111,7 @@ describe("tlog witness protocol", () => {
   });
 
   it("returns 404 for an unknown log origin", async () => {
-    const badOrigin = "proof.driped.in/rights-other";
+    const badOrigin = "proof.abhnv.in/rights-other";
     const response = await handleAddCheckpoint(
       request(signedCheckpoint(badOrigin)),
       env,
@@ -201,7 +201,7 @@ describe("tlog witness protocol", () => {
   it("exposes the verifier key using the configured witness name", async () => {
     const { witnessVerifierKey } = await import("../src/protocol.js");
     expect(witnessVerifierKey(env.WITNESS_SEED, env.WITNESS_NAME)).toContain(
-      "witness-1.driped.in+"
+      "witness-1.abhnv.in+"
     );
     expect(decodeHex(env.WITNESS_SEED)).toHaveLength(32);
   });

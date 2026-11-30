@@ -505,7 +505,7 @@ def test_commit_mode_round_trips_metadata_in_jcs():
 
 def test_final_polls_and_verifies_the_receipt(monkeypatch):
     calls: list[str] = []
-    origin = "proof.driped.in/audit/test-log-1234"
+    origin = "proof.abhnv.in/audit/test-log-1234"
     receipt = {
         "v": 1,
         "origin": origin,

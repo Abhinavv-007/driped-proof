@@ -7,13 +7,14 @@ import zipfile
 from typing import Any
 
 from .ballot import _b64decode, _decode_entry, _verify_checkpoint, jcs, strict_json_loads
+from .origins import PROOF_HOST
 
 MAX_AUDIT_ARCHIVE_SIZE = 250 * 1024 * 1024
 MAX_AUDIT_FILES = 200_000
 MAX_AUDIT_EVENTS = 100_000
 MAX_CHECKPOINT_ENTRIES = 2_000_000
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
-AUDIT_PREFIX = "proof.driped.in/audit/"
+AUDIT_PREFIX = f"{PROOF_HOST}/audit/"
 
 
 def _object(value: Any, required: set[str], label: str) -> dict[str, Any]:

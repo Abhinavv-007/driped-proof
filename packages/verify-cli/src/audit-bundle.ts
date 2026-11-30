@@ -16,6 +16,7 @@ import {
 } from "@driped/proof";
 import { unzipSync } from "fflate";
 
+const PROOF_HOST = "proof.abhnv.in";
 export const MAX_AUDIT_BUNDLE_BYTES = MAX_AUDIT_EXPORT_BYTES;
 const MAX_AUDIT_FILES = 200_000;
 const MAX_CHECKPOINT_ENTRIES = 2_000_000;
@@ -144,7 +145,7 @@ export function verifyAuditBundleBytes(
     manifest.format !== "driped-audit-export-v2" ||
     typeof manifest.logId !== "string" ||
     !/^[a-z0-9][a-z0-9-]{7,62}$/u.test(manifest.logId) ||
-    manifest.origin !== `proof.driped.in/audit/${manifest.logId}` ||
+    manifest.origin !== `${PROOF_HOST}/audit/${manifest.logId}` ||
     !["hosted", "commit"].includes(String(manifest.mode)) ||
     typeof manifest.checkpoint !== "string" ||
     manifest.verifierKey !== logKey ||

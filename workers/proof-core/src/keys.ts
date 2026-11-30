@@ -2,9 +2,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { decodeHex, verifierKeyForSeed } from "@driped/proof";
 import type { Env } from "./types.js";
-import { originPath } from "./origins.js";
-
-const ROOT_ORIGIN = "proof.driped.in/root";
+import { originPath, ROOT_ORIGIN } from "./origins.js";
 
 export function signingSeed(
   origin: string,

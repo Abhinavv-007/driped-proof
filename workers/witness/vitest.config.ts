@@ -2,7 +2,7 @@ import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
 import { verifierKeyForSeed } from "@driped/proof";
 import { defineConfig } from "vitest/config";
 
-const origin = "proof.driped.in/rights";
+const origin = "proof.abhnv.in/rights";
 const logSeed = new Uint8Array(32).fill(7);
 
 export default defineConfig({
@@ -15,7 +15,7 @@ export default defineConfig({
         bindings: {
           LOGS: JSON.stringify([{ origin, vkey: verifierKeyForSeed(origin, logSeed) }]),
           WITNESS_SEED: "09".repeat(32),
-          WITNESS_NAME: "witness-worker.driped.in"
+          WITNESS_NAME: "witness-worker.abhnv.in"
         }
       }
     })

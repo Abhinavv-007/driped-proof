@@ -614,7 +614,7 @@ describe("rights API", () => {
 
   it("builds a TypeScript-verifiable Board pack from an API receipt", async () => {
     const seed = new Uint8Array(32).fill(42);
-    const verifierKey = verifierKeyForSeed("proof.driped.in/rights", seed);
+    const verifierKey = verifierKeyForSeed("proof.abhnv.in/rights", seed);
     const raw = new TextEncoder().encode("From: principal@example.test\r\n\r\nAccess request.\r\n");
     const salt = new Uint8Array(32).fill(17);
     const at = 1_800_000_000;

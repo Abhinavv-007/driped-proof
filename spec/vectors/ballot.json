@@ -2,8 +2,8 @@
   "logKey": "log.example+378f43bd+Af0XJDhaoMdbZPt4zWAvodmR/ev3axPFjtcC6sg16fYY",
   "valid": {
     "v": 1,
-    "origin": "proof.driped.in/ballot/election-2026",
-    "checkpoint": "proof.driped.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvew/CKNVtERb90BDghkkraonwQoJLuXuhrVb5r8N3q0I3f9ErHF45Z1agVb2KPfMIMVfzq8ZkIHUWcC9XMi+wgo=\n",
+    "origin": "proof.abhnv.in/ballot/election-2026",
+    "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvd3JbdQ8gTaYRm3oH4i4cFya51pfQUut8SxRhZUWlYs0/9Q0t31x+Yy6U3OJRUZB2E2gBc9wLvDxVYaEUxjsCAw=\n",
     "entries": [
       {
         "index": 0,
@@ -1442,8 +1442,8 @@
   },
   "validRevote": {
     "v": 1,
-    "origin": "proof.driped.in/ballot/election-2026",
-    "checkpoint": "proof.driped.in/ballot/election-2026\n19\n3kfZOCGvvYtwfinIEuF+kBaOETp+cONj7pCzewtLb1I=\n\n— log.example N49DvfJ2V27xnH2sklunMqf9qPQvZq8uWV1COypn36CBnsee0C0oX5Zo2IC4ZeKVNrLaat1tzmYVxgl97VJLjVzCeg0=\n",
+    "origin": "proof.abhnv.in/ballot/election-2026",
+    "checkpoint": "proof.abhnv.in/ballot/election-2026\n19\n3kfZOCGvvYtwfinIEuF+kBaOETp+cONj7pCzewtLb1I=\n\n— log.example N49DvfSaBmDZ+h8JRlWY7VwhTtpm357+IGjAEYd2PcZRXGkGOMSiaiqXbrhd/HOW6hKDimf1mnl4/HkOn7g/irC5Tww=\n",
     "entries": [
       {
         "index": 0,
@@ -3098,8 +3098,8 @@
   },
   "prototypeSafeIds": {
     "v": 1,
-    "origin": "proof.driped.in/ballot/election-2026",
-    "checkpoint": "proof.driped.in/ballot/election-2026\n16\nJItBBXcmq7bRxUTbQMvZtj4ykI2wDikmeLeiaV/ct5o=\n\n— log.example N49DvRPzuGXuDtgPUFp5V15Yt7ewGqtfrZsx+EDd5PQ9A0JrFJPwlJteGBmy1Vz+e+KbDPniEe9iZo3oOiETHDodMgw=\n",
+    "origin": "proof.abhnv.in/ballot/election-2026",
+    "checkpoint": "proof.abhnv.in/ballot/election-2026\n16\nJItBBXcmq7bRxUTbQMvZtj4ykI2wDikmeLeiaV/ct5o=\n\n— log.example N49DvSmcTMZohl3NHzEV9vL6JQ/vUjV5GC2V1XAn3l8EGwNxKHx+NqMGBmfftaf0sDs5x5Di33KrsoTze5TCo/We5A0=\n",
     "entries": [
       {
         "index": 0,
@@ -9259,8 +9259,8 @@
       "name": "wrong-index",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvew/CKNVtERb90BDghkkraonwQoJLuXuhrVb5r8N3q0I3f9ErHF45Z1agVb2KPfMIMVfzq8ZkIHUWcC9XMi+wgo=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvd3JbdQ8gTaYRm3oH4i4cFya51pfQUut8SxRhZUWlYs0/9Q0t31x+Yy6U3OJRUZB2E2gBc9wLvDxVYaEUxjsCAw=\n",
         "entries": [
           {
             "index": 0,
@@ -10703,8 +10703,8 @@
       "name": "invalid-entry",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvew/CKNVtERb90BDghkkraonwQoJLuXuhrVb5r8N3q0I3f9ErHF45Z1agVb2KPfMIMVfzq8ZkIHUWcC9XMi+wgo=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvd3JbdQ8gTaYRm3oH4i4cFya51pfQUut8SxRhZUWlYs0/9Q0t31x+Yy6U3OJRUZB2E2gBc9wLvDxVYaEUxjsCAw=\n",
         "entries": [
           {
             "index": 0,
@@ -12147,8 +12147,8 @@
       "name": "body-commitment",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvew/CKNVtERb90BDghkkraonwQoJLuXuhrVb5r8N3q0I3f9ErHF45Z1agVb2KPfMIMVfzq8ZkIHUWcC9XMi+wgo=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvd3JbdQ8gTaYRm3oH4i4cFya51pfQUut8SxRhZUWlYs0/9Q0t31x+Yy6U3OJRUZB2E2gBc9wLvDxVYaEUxjsCAw=\n",
         "entries": [
           {
             "index": 0,
@@ -13591,8 +13591,8 @@
       "name": "checkpoint-origin",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/other-election",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvew/CKNVtERb90BDghkkraonwQoJLuXuhrVb5r8N3q0I3f9ErHF45Z1agVb2KPfMIMVfzq8ZkIHUWcC9XMi+wgo=\n",
+        "origin": "proof.abhnv.in/ballot/other-election",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvd3JbdQ8gTaYRm3oH4i4cFya51pfQUut8SxRhZUWlYs0/9Q0t31x+Yy6U3OJRUZB2E2gBc9wLvDxVYaEUxjsCAw=\n",
         "entries": [
           {
             "index": 0,
@@ -15035,8 +15035,8 @@
       "name": "origin-trailing-newline",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026\n",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvew/CKNVtERb90BDghkkraonwQoJLuXuhrVb5r8N3q0I3f9ErHF45Z1agVb2KPfMIMVfzq8ZkIHUWcC9XMi+wgo=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026\n",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvd3JbdQ8gTaYRm3oH4i4cFya51pfQUut8SxRhZUWlYs0/9Q0t31x+Yy6U3OJRUZB2E2gBc9wLvDxVYaEUxjsCAw=\n",
         "entries": [
           {
             "index": 0,
@@ -16479,8 +16479,8 @@
       "name": "entry-count",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvew/CKNVtERb90BDghkkraonwQoJLuXuhrVb5r8N3q0I3f9ErHF45Z1agVb2KPfMIMVfzq8ZkIHUWcC9XMi+wgo=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\ntoURjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49Dvd3JbdQ8gTaYRm3oH4i4cFya51pfQUut8SxRhZUWlYs0/9Q0t31x+Yy6U3OJRUZB2E2gBc9wLvDxVYaEUxjsCAw=\n",
         "entries": [
           {
             "index": 0,
@@ -17897,8 +17897,8 @@
       "name": "root-mismatch",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nt4URjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49DvVFc8ogoLQ/ElSWBwPZn/TmWLmMr2RWf7ZKX68PjeaYIbncXWW3Lx47WITCCqnNyIup6c/ZcH9aRU9IfhL/crQk=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nt4URjn7wtO3cll6jZ8RedSfAmgkp7zA7zk5bwirAVoQ=\n\n— log.example N49DvWtB99Zg0+wU1L7lP27ItoQ7QPjBxOOXdjPka9tH3TukZliPfuUTY+6r8RKE0+SZ3rDNoBKdAqxy4WzHUpqLyAA=\n",
         "entries": [
           {
             "index": 0,
@@ -19341,8 +19341,8 @@
       "name": "event-order",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\n5L1RTm9cOiSJa0sZ3p6KXZ8jvnBMCiCP2oLFdPM+/1A=\n\n— log.example N49DvUkkBuWJDzHfJl0CY/RjBzzia7BM5w83sD3vRKNpbFn6L5KFVCECWt+WplzD6HS9pnKwH5aPnVyEXkD/JDFcow0=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\n5L1RTm9cOiSJa0sZ3p6KXZ8jvnBMCiCP2oLFdPM+/1A=\n\n— log.example N49DvcEMjKcP5Os/ZQyNfiDlQHvqT7GB4RgUA55dG88rIYYqW6aQ4Mu7eu+GpOMeYxyN/BGJWDd7nKgKSWO5VJnpDAo=\n",
         "entries": [
           {
             "index": 0,
@@ -20785,8 +20785,8 @@
       "name": "degenerate-joint-key",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nPpuEdjmZsBYDvL+ewsBIehCyHcrCw5rlbWH1YEb/iRM=\n\n— log.example N49DvYnN5/NHCRzSWT/GdjsoXH4g8yZXwL3rP3297dmHsZUKLo4b+pHszzYHEXWPvTLTiGFBkV7yi6WifrKQTsX8+w4=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nPpuEdjmZsBYDvL+ewsBIehCyHcrCw5rlbWH1YEb/iRM=\n\n— log.example N49DvdyYAJ0gkUBLy73kSnsYvPS8ZVljE5v4ulXMu09laEGB3EY/dEj1aljpoG6/m9oct3B5gDUWXx5z39U8RWecOww=\n",
         "entries": [
           {
             "index": 0,
@@ -22229,8 +22229,8 @@
       "name": "manifest-invalid-bounds",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\n4XAKKnV7jZ7UP0mU0MXorN1tKzsImApk76kPBHaXzpA=\n\n— log.example N49DvaqJ11RtkjNyWI6LLd6r6Rn4tpig0ZXDCXmYyHwPqkxiamcmkInSmDE+6LK2xkVhNH/oLh2Do7F8eJ1fSOKMag4=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\n4XAKKnV7jZ7UP0mU0MXorN1tKzsImApk76kPBHaXzpA=\n\n— log.example N49DvfOFpQgqDU3wU7tt89NelncePYTHzISjAfY/HFpfzDKpAOLixmQComgsrAlzxOwnN2eU1ISY72gXfRSkIsXz1Qk=\n",
         "entries": [
           {
             "index": 0,
@@ -23673,8 +23673,8 @@
       "name": "manifest-body-limit",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nYXf28eukfy3R+buRuKGMySLzfN4j1WUdbAadt7FZORI=\n\n— log.example N49Dvd1rSSV2TKYw0qx4ST+4EdLjy4a0k7xviW2HKmf1hcC6Ta00Z5glRpLrtad4zdEJiRKjMXshdsUob51smbzlBgQ=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nYXf28eukfy3R+buRuKGMySLzfN4j1WUdbAadt7FZORI=\n\n— log.example N49DvYmyengumwUUL79Ktra0BFTgGwFcaCmil6tLtfebVERYoheIy+rBUdCbZklZ1ojl0dc/qOaTXImNMY1aPWv5rAc=\n",
         "entries": [
           {
             "index": 0,
@@ -25605,8 +25605,8 @@
       "name": "cast-extra-key",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nYFbMtfSTmwB1udfRFe/LOxIiiaMgu6lvL83KEL42KuQ=\n\n— log.example N49DvX386prz+O/Qimq1w+VZEvJ1byyeHJuyhTiIKXYvViaN6o95OeRE9pTq8/jWGSVVFkSwWyDmJwGvqhTv0uW4Ng0=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nYFbMtfSTmwB1udfRFe/LOxIiiaMgu6lvL83KEL42KuQ=\n\n— log.example N49Dva2VpgHyyZKjsSaHVmRt+qm+Xni9WJfxIhRQLQGWjW7oV0bthRSX8GEGISzpaHbCaAQ28Xm7izYAvyZNfkilgQ8=\n",
         "entries": [
           {
             "index": 0,
@@ -27050,8 +27050,8 @@
       "name": "trustee-commit-flipped-k-pok-c",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nsKdxli83xMQnqamSXBdO/Abttb0bN7UrVN+wZFZXw1g=\n\n— log.example N49DvRyyWDuzT7tqv22NOdJJbATJdFfA4Ywe+wSz0XKHNuhtQ/x5pSnEDPQzywzJZJnHTOZYmLXRlCLjmlSvip11hA4=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nsKdxli83xMQnqamSXBdO/Abttb0bN7UrVN+wZFZXw1g=\n\n— log.example N49DvYkomSZO6dxvnY118rOmnOl3QbzUvospyHkxSymda7rLccflss1Ib9gpkZQcv3iD6WZgl5y7Pu3E0JjzlGcMAw8=\n",
         "entries": [
           {
             "index": 0,
@@ -28494,8 +28494,8 @@
       "name": "trustee-commit-flipped-e-pok-u",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nd23u3nay8vQh/AL2iJVDrEckpjB1k9HOqit3sXtwFq8=\n\n— log.example N49DvXCN9i2CP/hU0j09YZAA8iqha9p/lMP4AlEpQrXEUi89zUrXRP1+jTLwIh0jh/Q8mKGrTLdXH0AmWRy00NM5jAY=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nd23u3nay8vQh/AL2iJVDrEckpjB1k9HOqit3sXtwFq8=\n\n— log.example N49DvRCqEYQISE0BFDoVy5Pq8eocM6vKPpqM/EsRWyhOWYQJlXcNNT/E5KOun9mxAAiQlld5nX5fhN0dDNW8coSHkQU=\n",
         "entries": [
           {
             "index": 0,
@@ -29938,8 +29938,8 @@
       "name": "duplicate-trustee-commit-index",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nGNsuzV5iJRfqXbT2qT1f9NQ7sjJ6tfmIioOF/SJkZm8=\n\n— log.example N49DvUjzejTp928w2uD/NAuVgmwWcj/juZ2MLLO37avx++DOtjrYvltgFU5ntx/3H/8Wc3iy+LZr5ZGz3MsOXJpQWw0=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nGNsuzV5iJRfqXbT2qT1f9NQ7sjJ6tfmIioOF/SJkZm8=\n\n— log.example N49DvZNbps4lV81AJxWgrUmHpQFDPYjF4GbPaDqEW9JqG6aD7iRftdWPUTG6grBaaNa8MH9I1pJwq81HXaLnVJWgeQk=\n",
         "entries": [
           {
             "index": 0,
@@ -31382,8 +31382,8 @@
       "name": "shares-before-all-commits",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nJXXhvB+2x2Jkh3KiOxitSXLT9bK6AuZcTqYxqCIFF/Q=\n\n— log.example N49DvZ702/KJ6NQCUZYMP13AAqOkzS7o8tGi7DnfOiIhX6bj+7ThG43dviyuT2glIbb3DNZn6rhiLb9hn1GSmWr9WwE=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nJXXhvB+2x2Jkh3KiOxitSXLT9bK6AuZcTqYxqCIFF/Q=\n\n— log.example N49DvXOdkjU0zYYKTjdp+cQ2704p8PUtHeVhtpAWOAQWuL5S7G6oTy4otfpVcfHauq35aYKGMmLI8vmY1+WZgeJ18gM=\n",
         "entries": [
           {
             "index": 0,
@@ -32826,8 +32826,8 @@
       "name": "trustee-shares-n-minus-two",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nSfjFLrBVFwV0gn1yx6lqWlOcKZ34xKPh9mWf/YPNpjI=\n\n— log.example N49DvbEsK+RhkkloBSC8Fd4UtYC9E9CTazBdqAblDuaakyqITFcs9ro2RpWqM85HXqyPun3kfMTbFDyqwxCn5NIVSgI=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nSfjFLrBVFwV0gn1yx6lqWlOcKZ34xKPh9mWf/YPNpjI=\n\n— log.example N49DvXfpgHo0+HYveKv+cxaORddtTsp6Sr69suGu5BEJMkkVPADsbK4LESZ8I3Ha6QNpjn8rD/NowcENjs3PMN+J9AE=\n",
         "entries": [
           {
             "index": 0,
@@ -34265,8 +34265,8 @@
       "name": "trustee-shares-unsorted-targets",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\n+RPs9VHEAxWtBKDBpNf/ecDH4HzpoCi1AQT4kM7krZk=\n\n— log.example N49DvRyfaRMT5yTjD2NhvuCf6R4yUNb7iu55jZql4rFxIkgZwzCOEpfO/wsxspgscQEZ13AjerBvs0kkaQOSPdj/GwM=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\n+RPs9VHEAxWtBKDBpNf/ecDH4HzpoCi1AQT4kM7krZk=\n\n— log.example N49DvU4qW7DA2QOF8NxgVCec2r44k98JAhtbQLFLx3wHeOAbzlPj33U7bzJsNqVKxZjYr7atjZNQQqSz1rGHcTZqbwc=\n",
         "entries": [
           {
             "index": 0,
@@ -35709,8 +35709,8 @@
       "name": "credentials-not-ascending",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nF3yVdHcUrQm6/woGUeDo8ryOcgilaCAGuYpaHfcUk6o=\n\n— log.example N49DvezjL4QRzDfTdMS5EzzmGo76c2r+TTFHZQNj0c4/9Nfpp1DD+3vgZTOzq/IMKXa4IYLH9f4RaNTQvQulDk7VLQk=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nF3yVdHcUrQm6/woGUeDo8ryOcgilaCAGuYpaHfcUk6o=\n\n— log.example N49Dvffk/e7Gr+YvzWb+3qJh48z2uZMG/igmhWK+4AUQ7m316lNBWQS+qUFpdUj4jYqBUrRc0QIsfm974hnXYgv4Sgg=\n",
         "entries": [
           {
             "index": 0,
@@ -37153,8 +37153,8 @@
       "name": "credential-total-not-voters",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nrA5Hly7OIiWnT6CLi2sGVc4EN8CvADyp5Lt98D0bC3A=\n\n— log.example N49DvU5Svn6+U0SIkSb4cSh+euBTJVBfbAMuXy/3EP9OKd0EvY8eq55dGZZXAyAAQiyOFZ7n7ovlW3PLx/zYgn7rcgE=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nrA5Hly7OIiWnT6CLi2sGVc4EN8CvADyp5Lt98D0bC3A=\n\n— log.example N49DvRyIJj09ZsEKUxdWydDkFHFjh9PQ1hbf6cEXKJuVCCMahsQeHj/mPbXif0exrE/GogXOe0SHImp0ZgBxV1UPUQ8=\n",
         "entries": [
           {
             "index": 0,
@@ -38594,8 +38594,8 @@
       "name": "cast-before-open",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nXbUjAM8wVOXkJF0vND2YmbmlGvXfEbzFN1ZOApFJBFg=\n\n— log.example N49DvQIr3pEkAuGto27s3QgeUqwPuekMezvJxmKbxnILGoKGr5oOl7WScYATscLucO51aJ5SjlKGudB+qSd7DlO8ZAM=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nXbUjAM8wVOXkJF0vND2YmbmlGvXfEbzFN1ZOApFJBFg=\n\n— log.example N49DvdkxxA1iVJG5e0+eeYfhQ0dJrHotc4xHwcjd0BU2zvO6C3RSvYeMujKvLjoXGRyZ3j9vm+Ap4OhLWuyxSnQ0bgY=\n",
         "entries": [
           {
             "index": 0,
@@ -40038,8 +40038,8 @@
       "name": "cast-after-close",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n19\nX/PguQilrs3AzWRM+Lhy4/hdXnfvsq4EFRLXExLlZm4=\n\n— log.example N49DvbRsg86/jl1MChr/oQdwjPqOnBke5D+kxz6UGSGKTdkNPGZ+iocewZ0re9zeT2jvezIdN6lQWKw7zGliyBePBQk=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n19\nX/PguQilrs3AzWRM+Lhy4/hdXnfvsq4EFRLXExLlZm4=\n\n— log.example N49DvXENxuhZmmb/YsAR3FnsDvoAErX+P0oUeqVahsEyZQdh5SdVMFxTj9tATWf73/V6/aRxB5r2odT12SrwzCVYwgk=\n",
         "entries": [
           {
             "index": 0,
@@ -41698,8 +41698,8 @@
       "name": "cast-unknown-credential",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nZUHCkAHgMIhMWEb5r6dhj0PCFDVrNerlk3jv9jAhZ5I=\n\n— log.example N49DvQ19uyagNQj3Myq3X9reEWT5P8RdvQYiBozAyzRXvNYXTnsU0GO0mBZZALwy84rzjFstQBpnYA268hAIAzOdKAo=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nZUHCkAHgMIhMWEb5r6dhj0PCFDVrNerlk3jv9jAhZ5I=\n\n— log.example N49DvcgWQBuLSByyHnagFmtS/U57GO9bQXI1BFIc2Bwp/p/EIfhfJx4HVRCf5CbDV41BfPEXcNAUw6H2OJkV8zC7ewE=\n",
         "entries": [
           {
             "index": 0,
@@ -43142,8 +43142,8 @@
       "name": "cast-bad-signature",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nIHNVa9WnYbiJ/lopbCJXrDVCFxz3hl0fNI8RQ8gQGws=\n\n— log.example N49DvbtPsez+ncNbZqNRkjEjrTjq9LkVnGc16bhdq0RHK409MMA7nLAEImPx0BhLdHh8nmlDQ0kxNJW1+xWmXbuf4AU=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nIHNVa9WnYbiJ/lopbCJXrDVCFxz3hl0fNI8RQ8gQGws=\n\n— log.example N49DvbU/vsdoNvYoKbWzR4lMZetUVkFEt2uV1NzQqPK5w0uCeE2EaBylQC1+TbcomL487z/+NQwf669ISPKsGXbIYAw=\n",
         "entries": [
           {
             "index": 0,
@@ -44586,8 +44586,8 @@
       "name": "cast-duplicate",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n19\njXTctU4zEU2KW3BC4nV1UhI2ompj0Os7HA90JbfpEII=\n\n— log.example N49DvS2iSO1/lts7OWueIa2p8hiCGG5q9Tr/mCcwKGAci+nx1NMW6i5Pf5yCmJRVsg0t5oac2EEwC7P/a2XvpZoJvw4=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n19\njXTctU4zEU2KW3BC4nV1UhI2ompj0Os7HA90JbfpEII=\n\n— log.example N49DvYWsGvtGUn7N8SbApXf81x3xPxwTCXoVCOi33ylYitBMIl53OKOkJibrd8KRQCI6mCA6K3zx3leSKy7Vc1MC9ww=\n",
         "entries": [
           {
             "index": 0,
@@ -46246,8 +46246,8 @@
       "name": "cast-replay-superseded",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n19\nM8IJ0Vfd5hKsNfzwovj9evkJmdvCygk+W0LXPbMrL4U=\n\n— log.example N49Dvbbw8JS3DDzj86BR/WzGkaWyAgLOzV7sTsaxaMy1y584ZU2tn6rW/v4YNk5L28tO4zlC0cyMqGKsZUu/WVxs7w4=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n19\nM8IJ0Vfd5hKsNfzwovj9evkJmdvCygk+W0LXPbMrL4U=\n\n— log.example N49DvafWaIPCcS3E9FDI3s/Hla+CwiGAoxNQidhPqr56gWvkPcAPGZGBcKQXkF2iOiRYBgHYJ3F+7EJ/NTyD3fy9kQ8=\n",
         "entries": [
           {
             "index": 0,
@@ -47906,8 +47906,8 @@
       "name": "cast-prev-chain-mismatch",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nOY3go/d1aMOnrEIrn/Vo6TiGV+emn+TX8SQmWER1RaM=\n\n— log.example N49DvW3UhL9e9FAGGvn52b9OvzIbCrDEyrlcXpENbft7oLwq0S4rsVfauSbO+nFyaa43r0I62vqiuCtz1SEGh/2QagE=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nOY3go/d1aMOnrEIrn/Vo6TiGV+emn+TX8SQmWER1RaM=\n\n— log.example N49DvSR6X7Ax7LNwkfX1JPoEXv761Q2Lb/aBAyBMrG7mJwWcfT0IHNFBAawLACC1q+Zb1s2Fe9yweq+6SlREgMgLuQE=\n",
         "entries": [
           {
             "index": 0,
@@ -49350,8 +49350,8 @@
       "name": "cast-range-proof-flipped-c",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nU52U4IiWQk408Qi2CqA3+l8sE2OxOEZtR7zBLeR4INQ=\n\n— log.example N49DvU0emPmeAg9IaIA0L1apkVeZfG0W/Tc0m7yqW8bPcfJx3F/3QjXjvaqY34FnuAhD/HDO7OLfOFqATpQ9QTDNQQU=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nU52U4IiWQk408Qi2CqA3+l8sE2OxOEZtR7zBLeR4INQ=\n\n— log.example N49DveMf/eupMzOCaPOeF3U/kgqkbZOVITFnQ7qA93tl41RaV0ouUH3SCljm3ndpziUz54eyA73/kNW+Xc+kKhPWNgE=\n",
         "entries": [
           {
             "index": 0,
@@ -50794,8 +50794,8 @@
       "name": "cast-sum-proof-flipped-u",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\n28je0D3MKuLkho4ETvr14TOpHr8UhvWxN2VaYnNftUU=\n\n— log.example N49DvUWOBkR8p5pC/I4nrVDsKEPWOZQVggY4LvX6jAU4tcInVZ7dLDJS2O6gEWSHtYUdOFN2RxUNiwOt7yieYqJZKgY=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\n28je0D3MKuLkho4ETvr14TOpHr8UhvWxN2VaYnNftUU=\n\n— log.example N49DvWshrkL5J7vlj9p3pNRVlkqHYAn2E+/W/vGFLuwXILLft9iTpTBHUGmAPg2a/LUL9uUMP2Qb5YP3PEN4C4SI6gU=\n",
         "entries": [
           {
             "index": 0,
@@ -52238,8 +52238,8 @@
       "name": "cast-option-missing",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nchZu9A8Upygd32jrF6kQP3sPpXk13Jl+KfAL8ggIecY=\n\n— log.example N49DvaU7euEI6WHJhnmwo9cqQkc3b608KV58qpt9vj87Oil4J4E+LCW/RvaspHsEBvLNrmWc6D1t1bYMCXUpnorBBQA=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nchZu9A8Upygd32jrF6kQP3sPpXk13Jl+KfAL8ggIecY=\n\n— log.example N49DvbrbhEQ1gHPLDMw8akD4jcf2LfsAgDQF22CESXdUxyR2e+RxRhbCXD91cQkE/wRHx6P2yjWjbh5SZlaJ9mI+tQE=\n",
         "entries": [
           {
             "index": 0,
@@ -53667,8 +53667,8 @@
       "name": "cast-options-reordered",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nwiI0h6sIB6nwk/rzHgtIdqnglp6ezPm/zifbKnLqveY=\n\n— log.example N49DvTjMVxF97V5jyGL08q4DFYJCQtzdDq3lo5bfY6+WVIEECJbDq7BaGEb9DhBB3Eqj3Tm1RRQXDtNXwA1skFK6Jgw=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nwiI0h6sIB6nwk/rzHgtIdqnglp6ezPm/zifbKnLqveY=\n\n— log.example N49DvV24L9RnoHVHA/xL8FLZPhlaeXT76hNYS3fxz6ZoGEMeh2Udqh/OVA3bhJ+UU64KrtDD1XrDgdPddTdyzBYwxAw=\n",
         "entries": [
           {
             "index": 0,
@@ -55111,8 +55111,8 @@
       "name": "cast-noncanonical-alpha",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\ndYApeXTkkaFJYOYnmlL8MkcTpps2v43ZOAbKnxq/YUc=\n\n— log.example N49DvYL/eRjfw8jQ8qDHahsH0SGJ9yBQ9PFOaId+/bIZb3zUI/0wiUT+6yM+Z9KjjNFlT1RJASrViBYKkZz3s9+//g0=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\ndYApeXTkkaFJYOYnmlL8MkcTpps2v43ZOAbKnxq/YUc=\n\n— log.example N49DvbOMqu4UQGDcyIZplj0mm1os/A0P7yhH+DsPx1/vJIvkuz5lvgVuAMjp0pt/GoiEX7l+68DjPvHnzlPHkNMB8AI=\n",
         "entries": [
           {
             "index": 0,
@@ -56555,8 +56555,8 @@
       "name": "partial-decrypt-flipped-u",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\n8XdWqQ1bfgOC3Wvcl4bM/SZ3aJzakxGbNbDL9ksSuOc=\n\n— log.example N49Dvc5dBptDcMMII2bIcEVhAjJHUYGQGTQgPdbPP2MhV9MkPWYlhXudgf5zrxXAp4Bk0alN1BMN3HIbCeVs8lI49w4=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\n8XdWqQ1bfgOC3Wvcl4bM/SZ3aJzakxGbNbDL9ksSuOc=\n\n— log.example N49DvTFeP/VwakXCNDn+VTC/i83d/5AGzBQfH8zUz3aCF5O6C2ACOx4gNpeIaAIfxQPsQGSsHPClC8Shp/ES72ldBw8=\n",
         "entries": [
           {
             "index": 0,
@@ -57999,8 +57999,8 @@
       "name": "fewer-than-threshold-partials",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n16\nIfoxSRS8snMuD+5bkCWG9kyAwPjsFCKgtcgwOnTu47w=\n\n— log.example N49DvdObRlPI8rqsDOECOkc+b5YrKdg/w2rkeHdFQEb8WzampiqqaeSncwPztzy+bM56Qo96ITX/J/onUFJzp+a8hwY=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n16\nIfoxSRS8snMuD+5bkCWG9kyAwPjsFCKgtcgwOnTu47w=\n\n— log.example N49DvXE8VUMbRqubg3YvgmQG37UIJjFOzqLRNKAJNf24tmomDkj+Ul5fCgNi3ndtjkmoSJhGpHeaIEMzxO2Sv1YqXQ8=\n",
         "entries": [
           {
             "index": 0,
@@ -59245,8 +59245,8 @@
       "name": "result-wrong-totals-cell",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nXWchk+/FE7QWIBABfSZTR6JuNGwR7xj1uFxCx+8uYG0=\n\n— log.example N49DvfcuVkr8mBlVLNaqZei/WV/PhppEDwxkJoO6DV26ArdaS/zhZbkESQbJ2bmt8/C6hyjm5saboYg1vZebrfPpQQI=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nXWchk+/FE7QWIBABfSZTR6JuNGwR7xj1uFxCx+8uYG0=\n\n— log.example N49DvYShNCTdVYj23qspJVGlUYm9q+yMrMK7iDbuF0gBCpzjR1JnwB/Ldat1qiHcDqj1QWfXLGPWlVQyDxB0I20VFAc=\n",
         "entries": [
           {
             "index": 0,
@@ -60689,8 +60689,8 @@
       "name": "result-wrong-counted",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n18\nJYq3sDzQ1V0IlcErT7j/+RvcyO71a1wyaPsiNxx2PdI=\n\n— log.example N49DvWrkVK/iclR1pBsD4G8NCBkyoKZAiPhW0+XJBWPeNMtSYQlNumYca/W7AmiQELaPq0GyLuSK7aHIDSw6/QlgtAs=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n18\nJYq3sDzQ1V0IlcErT7j/+RvcyO71a1wyaPsiNxx2PdI=\n\n— log.example N49Dvc4Bt8eYlqqQX0l99yHA38dBYJaf6GTTTQO/w5VmtkBj3UUK3URcfDn3ZsOfaiOw44TelLOE0NrrdU9WlDdQIAQ=\n",
         "entries": [
           {
             "index": 0,
@@ -62133,8 +62133,8 @@
       "name": "result-trustees-not-backed-by-partials",
       "bundle": {
         "v": 1,
-        "origin": "proof.driped.in/ballot/election-2026",
-        "checkpoint": "proof.driped.in/ballot/election-2026\n17\nTNhgfp6PfJOTdJiTJCVLmhAZeDYu1uL5nFwEjONUMrg=\n\n— log.example N49DvXIFj6kdLZqxYrCRnJpqvJ8kpxgL+pc/K3jJOWpNkXITjf+okXMKuscMyzYWSO59gyYFDVHyvfdOcQ42Qjudig0=\n",
+        "origin": "proof.abhnv.in/ballot/election-2026",
+        "checkpoint": "proof.abhnv.in/ballot/election-2026\n17\nTNhgfp6PfJOTdJiTJCVLmhAZeDYu1uL5nFwEjONUMrg=\n\n— log.example N49DvUKy4tlEDIJSP6XsXEWfMtrDDcLVq7oK34BTKe+06GK2Ytp3aymgd6aFAR9IsgrfKWQR6f26fPrRrv1ITHHdpws=\n",
         "entries": [
           {
             "index": 0,

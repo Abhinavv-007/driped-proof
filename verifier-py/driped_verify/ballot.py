@@ -15,6 +15,7 @@ from nacl.exceptions import BadSignatureError
 from nacl.signing import VerifyKey
 
 from . import ristretto
+from .origins import PROOF_HOST
 
 MAX_SAFE_INTEGER = 2**53 - 1
 ERROR_CODES = (
@@ -1065,7 +1066,10 @@ def verify_election_bundle(
                 _fail("BUNDLE_INVALID")
             if type(bundle["v"]) is not int or bundle["v"] != 1 or not isinstance(bundle["origin"], str) or not isinstance(bundle["entries"], list):
                 _fail("BUNDLE_INVALID")
-            match = re.fullmatch(r"proof\.driped\.in/ballot/([a-z0-9][a-z0-9-]{7,62})", bundle["origin"])
+            match = re.fullmatch(
+                rf"{re.escape(PROOF_HOST)}/ballot/([a-z0-9][a-z0-9-]{{7,62}})",
+                bundle["origin"],
+            )
             if match is None or not isinstance(bundle["checkpoint"], str):
                 _fail("BUNDLE_INVALID")
             if (

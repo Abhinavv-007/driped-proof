@@ -71,17 +71,17 @@ function makeEntry(index: number): Uint8Array {
 }
 
 function origin(id: string): string {
-  return `proof.driped.in/ballot/${id}`;
+  return `proof.abhnv.in/ballot/${id}`;
 }
 
 describe("proof-core RPC and durable storage", () => {
   it("rejects host lookalikes in origin parsing and append RPC", async () => {
     for (const invalidOrigin of [
-      "proofXdriped.in/audit/a",
-      "proof.driped.inX/audit/a",
-      "proof.driped.in/other/a",
-      "proof.driped.in/app/Invalid",
-      "proof.driped.in/app/invalid_id",
+      "proofXabhnv.in/audit/a",
+      "proof.abhnv.inX/audit/a",
+      "proof.abhnv.in/other/a",
+      "proof.abhnv.in/app/Invalid",
+      "proof.abhnv.in/app/invalid_id",
       "clex.in/chain"
     ]) {
       expect(() => originPath(invalidOrigin)).toThrow("Unsupported log origin");
@@ -92,7 +92,7 @@ describe("proof-core RPC and durable storage", () => {
   });
 
   it("accepts public app log origins with valid IDs", () => {
-    const appOrigin = "proof.driped.in/app/clex-chain";
+    const appOrigin = "proof.abhnv.in/app/clex-chain";
     expect(originPath(appOrigin)).toBe("app/clex-chain");
     expect(originVisibility(appOrigin)).toBe("public");
   });
@@ -116,7 +116,7 @@ describe("proof-core RPC and durable storage", () => {
   });
 
   it("stores and serves public app log tiles under the app origin", async () => {
-    const logOrigin = "proof.driped.in/app/clex-chain";
+    const logOrigin = "proof.abhnv.in/app/clex-chain";
     const entry = makeEntry(17);
     const [receipt] = await proofCore.append(logOrigin, [entry]);
     expect(receipt?.origin).toBe(logOrigin);
@@ -132,10 +132,10 @@ describe("proof-core RPC and durable storage", () => {
     expect(new Uint8Array(await bundle!.arrayBuffer())).toEqual(expectedBundle);
 
     const servedTile = await SELF.fetch(
-      `https://proof.driped.in/app/clex-chain/${tilePath(0, 0, 1)}`
+      `https://proof.abhnv.in/app/clex-chain/${tilePath(0, 0, 1)}`
     );
     const servedBundle = await SELF.fetch(
-      `https://proof.driped.in/app/clex-chain/${entryBundlePath(0, 1)}`
+      `https://proof.abhnv.in/app/clex-chain/${entryBundlePath(0, 1)}`
     );
     expect(servedTile.status).toBe(200);
     expect(servedBundle.status).toBe(200);
@@ -276,10 +276,10 @@ describe("proof-core RPC and durable storage", () => {
     const entry = makeEntry(7);
     await proofCore.append(logOrigin, [entry]);
     const tile = await env.TILES.get(
-      `${logOrigin.slice("proof.driped.in/".length)}/${tilePath(0, 0, 1)}`
+      `${logOrigin.slice("proof.abhnv.in/".length)}/${tilePath(0, 0, 1)}`
     );
     const bundle = await env.TILES.get(
-      `${logOrigin.slice("proof.driped.in/".length)}/${entryBundlePath(0, 1)}`
+      `${logOrigin.slice("proof.abhnv.in/".length)}/${entryBundlePath(0, 1)}`
     );
     expect(tile).not.toBeNull();
     expect(bundle).not.toBeNull();
@@ -288,28 +288,28 @@ describe("proof-core RPC and durable storage", () => {
     expect(new Uint8Array(await tile!.arrayBuffer())).toEqual(expectedTile);
     expect(new Uint8Array(await bundle!.arrayBuffer())).toEqual(expectedBundle);
     const servedTile = await SELF.fetch(
-      `https://proof.driped.in/${logOrigin.slice("proof.driped.in/".length)}/${tilePath(0, 0, 1)}`
+      `https://proof.abhnv.in/${logOrigin.slice("proof.abhnv.in/".length)}/${tilePath(0, 0, 1)}`
     );
     const servedBundle = await SELF.fetch(
-      `https://proof.driped.in/${logOrigin.slice("proof.driped.in/".length)}/${entryBundlePath(0, 1)}`
+      `https://proof.abhnv.in/${logOrigin.slice("proof.abhnv.in/".length)}/${entryBundlePath(0, 1)}`
     );
     expect(new Uint8Array(await servedTile.arrayBuffer())).toEqual(expectedTile);
     expect(new Uint8Array(await servedBundle.arrayBuffer())).toEqual(expectedBundle);
   });
 
   it("serves private audit reads only with a valid unexpired signature", async () => {
-    const logOrigin = "proof.driped.in/audit/private-test";
+    const logOrigin = "proof.abhnv.in/audit/private-test";
     await proofCore.append(logOrigin, [makeEntry(4)]);
     const signed = await proofCore.signReadUrl(logOrigin, 60);
     const signedUrl = new URL(signed);
     const valid = await SELF.fetch(
-      `https://proof.driped.in${signedUrl.pathname}${signedUrl.search}`
+      `https://proof.abhnv.in${signedUrl.pathname}${signedUrl.search}`
     );
     const tile = await SELF.fetch(
-      `https://proof.driped.in/audit/private-test/${tilePath(0, 0, 1)}${signedUrl.search}`
+      `https://proof.abhnv.in/audit/private-test/${tilePath(0, 0, 1)}${signedUrl.search}`
     );
     const bundle = await SELF.fetch(
-      `https://proof.driped.in/audit/private-test/${entryBundlePath(0, 1)}${signedUrl.search}`
+      `https://proof.abhnv.in/audit/private-test/${entryBundlePath(0, 1)}${signedUrl.search}`
     );
     expect(valid.status).toBe(200);
     expect(tile.status).toBe(200);
@@ -318,22 +318,22 @@ describe("proof-core RPC and durable storage", () => {
     expect(tile.headers.get("cache-control")).toBe("private, no-store");
     expect(bundle.headers.get("cache-control")).toBe("private, no-store");
     const url = new URL(signed);
-    const unsigned = await SELF.fetch(`https://proof.driped.in${url.pathname}`);
+    const unsigned = await SELF.fetch(`https://proof.abhnv.in${url.pathname}`);
     const expired = new URL(signed);
     expired.searchParams.set("exp", "1");
     const tampered = new URL(signed);
     tampered.searchParams.set("sig", `${tampered.searchParams.get("sig")}x`);
     expect(unsigned.status).toBe(404);
     expect(
-      (await SELF.fetch(`https://proof.driped.in${expired.pathname}${expired.search}`)).status
+      (await SELF.fetch(`https://proof.abhnv.in${expired.pathname}${expired.search}`)).status
     ).toBe(404);
     expect(
-      (await SELF.fetch(`https://proof.driped.in${tampered.pathname}${tampered.search}`)).status
+      (await SELF.fetch(`https://proof.abhnv.in${tampered.pathname}${tampered.search}`)).status
     ).toBe(404);
   });
 
   it("blocks appends and tile reads when the R2 budget is frozen", async () => {
-    const logOrigin = "proof.driped.in/ballot/quota-test";
+    const logOrigin = "proof.abhnv.in/ballot/quota-test";
     await proofCore.append(logOrigin, [makeEntry(0)]);
     const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
     await registry.setR2Budget({
@@ -354,11 +354,11 @@ describe("proof-core RPC and durable storage", () => {
       .appendAsync(logOrigin, [makeEntry(1)])
       .catch((error: unknown) => error);
     expect(asyncAppendError).toHaveProperty("message", "storage_quota_reached");
-    const tile = await SELF.fetch(`https://proof.driped.in/ballot/quota-test/${tilePath(0, 0, 1)}`);
+    const tile = await SELF.fetch(`https://proof.abhnv.in/ballot/quota-test/${tilePath(0, 0, 1)}`);
     expect(tile.status).toBe(503);
     expect(tile.headers.get("retry-after")).toBe("3600");
     expect(await tile.json()).toEqual({ error: "read_quota_reached" });
-    const endpoint = await SELF.fetch("https://proof.driped.in/v1/budget");
+    const endpoint = await SELF.fetch("https://proof.abhnv.in/v1/budget");
     const body = (await endpoint.json()) as Record<string, unknown>;
     expect(body.writesFrozen).toBe(true);
     expect(body.readsFrozen).toBe(true);
@@ -367,7 +367,7 @@ describe("proof-core RPC and durable storage", () => {
   });
 
   it("blocks receipt, consistency, and sync append RPCs when reads are frozen", async () => {
-    const logOrigin = "proof.driped.in/ballot/read-quota-test";
+    const logOrigin = "proof.abhnv.in/ballot/read-quota-test";
     await proofCore.append(logOrigin, [makeEntry(0)]);
     const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
     const before = await registry.getOrigin(logOrigin);

@@ -325,7 +325,7 @@ export async function makeElectionFixture(
     return { index, entry: encodeBase64(bytes), body: event.body };
   });
   const root = rootFromLeaves(entries.map((entry) => decodeBase64(entry.entry)));
-  const origin = "proof.driped.in/ballot/election-2026";
+  const origin = "proof.abhnv.in/ballot/election-2026";
   const logSeed = new Uint8Array(32).fill(9);
   const checkpoint = signNote(
     formatCheckpoint({ origin, size: BigInt(entries.length), root, extensions: [] }),

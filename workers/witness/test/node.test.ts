@@ -10,7 +10,7 @@ import {
 import { createWitnessNodeServer } from "../src/node.js";
 import type { WitnessEnv, WitnessRecord, WitnessStateStore } from "../src/protocol.js";
 
-const origin = "proof.driped.in/rights";
+const origin = "proof.abhnv.in/rights";
 const logSeed = new Uint8Array(32).fill(7);
 
 class MemoryStore implements WitnessStateStore {
@@ -49,7 +49,7 @@ describe("witness Node HTTP runner", () => {
     const config: WitnessEnv = {
       LOGS: JSON.stringify([{ origin, vkey: verifierKeyForSeed(origin, logSeed) }]),
       WITNESS_SEED: "09".repeat(32),
-      WITNESS_NAME: "witness-node.driped.in"
+      WITNESS_NAME: "witness-node.abhnv.in"
     };
     const state = new MemoryStore();
     const { server, base } = await startServer(config, state);
@@ -68,7 +68,7 @@ describe("witness Node HTTP runner", () => {
         200, 409, 409, 409, 409, 409, 409, 409
       ]);
       expect(state.record?.size).toBe(1n);
-      expect(await (await fetch(`${base}/`)).text()).toContain("witness-node.driped.in+");
+      expect(await (await fetch(`${base}/`)).text()).toContain("witness-node.abhnv.in+");
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -78,7 +78,7 @@ describe("witness Node HTTP runner", () => {
     const config: WitnessEnv = {
       LOGS: JSON.stringify([{ origin, vkey: verifierKeyForSeed(origin, logSeed) }]),
       WITNESS_SEED: "09".repeat(32),
-      WITNESS_NAME: "witness-node.driped.in"
+      WITNESS_NAME: "witness-node.abhnv.in"
     };
     const { server, base } = await startServer(config, new MemoryStore());
     try {

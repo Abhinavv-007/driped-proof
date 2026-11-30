@@ -20,7 +20,7 @@ export default defineConfig({
           ENVIRONMENT: "test",
           TEST_FAULT: "after-r2-writes,registry-update",
           TEST_MAX_BATCH_ENTRIES: "4",
-          TEST_MAX_BATCH_ORIGIN: "proof.driped.in/ballot/second-batch-test",
+          TEST_MAX_BATCH_ORIGIN: "proof.abhnv.in/ballot/second-batch-test",
           WITNESSES: "[]"
         }
       }
