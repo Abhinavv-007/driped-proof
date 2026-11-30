@@ -1,7 +1,7 @@
 name = "driped-proof-witness"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
-account_id = "00000000000000000000000000000000"
+account_id = "caaede3eeaf98e784d6573d4d03abfca"
 
 [vars]
 LOGS = "[]"
@@ -12,5 +12,65 @@ name = "STORE"
 class_name = "WitnessStore"
 
 [[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WitnessStore"]
+
+[env.w1]
+name = "driped-proof-witness-1"
+workers_dev = false
+
+[env.w1.vars]
+WITNESS_NAME = "witness-1.driped.in"
+LOGS = '[{"origin":"proof.driped.in/root","vkey":"proof.driped.in/root+e3f43915+AYMNhi4qs8lX4fsTrKF7sFR9m2SkJfiRlEm3F5tJHYCq"}]'
+
+[[env.w1.routes]]
+pattern = "witness-1.driped.in"
+custom_domain = true
+
+[[env.w1.durable_objects.bindings]]
+name = "STORE"
+class_name = "WitnessStore"
+
+[[env.w1.migrations]]
+tag = "v1"
+new_sqlite_classes = ["WitnessStore"]
+
+[env.w2]
+name = "driped-proof-witness-2"
+workers_dev = false
+
+[env.w2.vars]
+WITNESS_NAME = "witness-2.driped.in"
+LOGS = '[{"origin":"proof.driped.in/root","vkey":"proof.driped.in/root+e3f43915+AYMNhi4qs8lX4fsTrKF7sFR9m2SkJfiRlEm3F5tJHYCq"}]'
+
+[[env.w2.routes]]
+pattern = "witness-2.driped.in"
+custom_domain = true
+
+[[env.w2.durable_objects.bindings]]
+name = "STORE"
+class_name = "WitnessStore"
+
+[[env.w2.migrations]]
+tag = "v1"
+new_sqlite_classes = ["WitnessStore"]
+
+[env.w3]
+name = "driped-proof-witness-3"
+workers_dev = false
+
+[env.w3.vars]
+WITNESS_NAME = "witness-3.driped.in"
+LOGS = '[{"origin":"proof.driped.in/root","vkey":"proof.driped.in/root+e3f43915+AYMNhi4qs8lX4fsTrKF7sFR9m2SkJfiRlEm3F5tJHYCq"}]'
+
+[[env.w3.routes]]
+pattern = "witness-3.driped.in"
+custom_domain = true
+
+[[env.w3.durable_objects.bindings]]
+name = "STORE"
+class_name = "WitnessStore"
+
+[[env.w3.migrations]]
 tag = "v1"
 new_sqlite_classes = ["WitnessStore"]
