@@ -1097,6 +1097,10 @@ function validText(value: unknown, maximum: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= maximum;
 }
 
+export const SCHEDULED_DUE_ERASURE_QUERY_COST = 1;
+export const SCHEDULED_ERASURE_QUERY_COST = 4;
+export const SCHEDULED_MAINTENANCE_QUERY_RESERVE = 11;
+
 async function runScheduled(
   env: Env,
   now = Date.now(),
@@ -1155,18 +1159,23 @@ async function runScheduled(
     }
   });
 
-  let erasureQueryCost = 0;
-  const erasures = await dueErasures(now, d1QueryBudget, scheduledEnv.DB);
+  const erasureLimit = Math.max(
+    0,
+    Math.floor(
+      (d1QueryBudget -
+        SCHEDULED_MAINTENANCE_QUERY_RESERVE -
+        SCHEDULED_DUE_ERASURE_QUERY_COST) /
+        SCHEDULED_ERASURE_QUERY_COST
+    )
+  );
+  const erasures = await dueErasures(now, erasureLimit, scheduledEnv.DB);
   for (const erasure of erasures) {
-    if (erasureQueryCost > 0 && queryCount + erasureQueryCost > d1QueryBudget) break;
-    const before = queryCount;
     try {
       await destroySubjectDek(erasure, now, scheduledEnv.DB);
     } catch (error) {
       if (error instanceof QueryBudgetExceeded) break;
       throw error;
     }
-    erasureQueryCost = queryCount - before;
   }
 
   for (const exported of await oldExports(now - 7 * 86_400_000, 1, scheduledEnv.DB)) {
@@ -1178,55 +1187,55 @@ async function runScheduled(
   }
   await deleteCleanedExpiredExports(now - 7 * 86_400_000, 1, scheduledEnv.DB);
   await pruneAlertFires(now, scheduledEnv.DB);
-  const budget = await r2Budget(scheduledEnv);
-  if (!budget.readsFrozen && !budget.writesFrozen) {
-    await requeueStaleExports(scheduledEnv, now, 1);
-  }
-  const candidates =
-    budget.readsFrozen || budget.writesFrozen
-      ? []
-      : await heartbeatCandidates(
-          scheduledEnv.DB,
-          1,
-          Math.floor(now / 300_000)
-        );
-  for (const candidate of candidates) {
-    const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;
-    if (now - baseline <= 900_000) {
-      await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, scheduledEnv.DB);
-      continue;
-    }
-    if (
-      await claimHeartbeatGap(
-        candidate.tenantId,
-        candidate.logId,
-        candidate.source,
-        baseline,
-        now,
-        scheduledEnv.DB
-      )
-    ) {
-      try {
-        await recordConsoleAction(
-          scheduledEnv,
-          candidate.tenantId,
-          "audit-system",
-          "source.heartbeat_gap",
-          `log/${candidate.logId}/source/${candidate.source}`,
-          { lastHeartbeat: candidate.lastHeartbeat, baseline }
-        );
-      } catch (error) {
-        await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, scheduledEnv.DB);
-        throw error;
-      }
-    }
-  }
   await deleteOldRateLimits(now, scheduledEnv.DB);
   await drainExpiredEvents(
     scheduledEnv,
     now,
     d1QueryBudget - queryCount
   );
+
+  const budget = await r2Budget(scheduledEnv);
+  if (!budget.readsFrozen && !budget.writesFrozen && queryCount + 2 <= d1QueryBudget) {
+    await requeueStaleExports(scheduledEnv, now, 1);
+  }
+  if (!budget.readsFrozen && !budget.writesFrozen && queryCount + 12 <= d1QueryBudget) {
+    const candidates = await heartbeatCandidates(
+      scheduledEnv.DB,
+      1,
+      Math.floor(now / 300_000)
+    );
+    for (const candidate of candidates) {
+      const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;
+      if (now - baseline <= 900_000) {
+        await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, scheduledEnv.DB);
+        continue;
+      }
+      if (
+        await claimHeartbeatGap(
+          candidate.tenantId,
+          candidate.logId,
+          candidate.source,
+          baseline,
+          now,
+          scheduledEnv.DB
+        )
+      ) {
+        try {
+          await recordConsoleAction(
+            scheduledEnv,
+            candidate.tenantId,
+            "audit-system",
+            "source.heartbeat_gap",
+            `log/${candidate.logId}/source/${candidate.source}`,
+            { lastHeartbeat: candidate.lastHeartbeat, baseline }
+          );
+        } catch (error) {
+          await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, scheduledEnv.DB);
+          throw error;
+        }
+      }
+    }
+  }
 }
 
 export class AuditEntrypoint extends WorkerEntrypoint<Env> {
