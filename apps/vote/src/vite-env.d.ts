@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_BALLOT_API?: string;
+  readonly VITE_BASE_PATH?: string;
   readonly VITE_PUBLIC_BASE?: string;
   readonly VITE_PINNED_LOG_KEYS?: string;
   readonly VITE_TURNSTILE_SITEKEY?: string;

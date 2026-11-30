@@ -6,7 +6,7 @@ import { chunkCredentialKeys } from "../src/credential-chunks";
 import type { BallotManifest } from "../src/model";
 
 const id = "garden-vote-2026";
-const origin = `proof.driped.in/ballot/${id}`;
+const origin = `proof.abhnv.in/ballot/${id}`;
 const previewOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PREVIEW_PORT ?? "4173"}`;
 const apiOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_API_PORT ?? "8787"}`;
 const secret = "A".repeat(43);
@@ -108,6 +108,29 @@ test("serves the deployment Content Security Policy", async ({ page }) => {
     expect(policy).toContain("trusted-types glass-worker glass-turnstile");
   } else {
     expect(policy).not.toContain("challenges.cloudflare.com");
+  }
+});
+
+test("subpath routes survive deep-link reloads", async ({ page }) => {
+  const redirects = await readFile(resolve("dist/_redirects"), "utf8");
+  const headers = await readFile(resolve("dist/_headers"), "utf8");
+  expect(redirects).toBe("/glass-ballot/*  /glass-ballot/index.html  200\n");
+  expect(headers.startsWith("/glass-ballot/*\n")).toBe(true);
+  await expect(readFile(resolve("dist/.well-known/security.txt"))).rejects.toMatchObject({
+    code: "ENOENT"
+  });
+
+  await installMocks(page, { value: "ready" });
+  for (const path of [
+    "/glass-ballot/",
+    "/glass-ballot/organize",
+    `/glass-ballot/e/${id}`,
+    `/glass-ballot/e/${id}/vote`
+  ]) {
+    await page.goto(path);
+    await expect(page.locator("h1").first()).toBeVisible();
+    await page.reload();
+    await expect(page.locator("h1").first()).toBeVisible();
   }
 });
 

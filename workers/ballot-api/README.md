@@ -46,7 +46,7 @@ Closing waits for in-flight casts before appending the close entry.
 ## Security and configuration
 
 - `ALLOWED_ORIGINS` is a comma-separated origin allowlist and defaults to
-  `https://vote.driped.in`. CORS responses never enable credentials.
+  `https://abhnv.in/glass-ballot`. CORS responses never enable credentials.
 - `TURNSTILE_SECRET` is optional. When configured, creation requires the
   exact JSON key `cf-turnstile-response` alongside `manifest`; the response is
   sent to Cloudflare Siteverify before the room is created.

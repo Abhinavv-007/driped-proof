@@ -7,6 +7,8 @@ import { URL } from "node:url";
 
 const root = resolve("dist");
 const rootPrefix = `${root}${sep}`;
+const configuredBase = process.env.VITE_BASE_PATH ?? "/";
+const basePath = `/${configuredBase.replace(/^\/+|\/+$/g, "")}`.replace(/^\/$/u, "");
 const securityHeaders = readFileSync(resolve(root, "_headers"), "utf8")
   .split(/\r?\n/)
   .map((line) => /^\s+([^:]+):\s*(.*)$/.exec(line))
@@ -26,10 +28,12 @@ const server = createServer((request, response) => {
   for (const [name, value] of securityHeaders) response.setHeader(name, value);
   let path;
   try {
-    path = resolve(
-      root,
-      `.${decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname)}`
-    );
+    const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+    const relativePath =
+      basePath !== "" && (pathname === basePath || pathname.startsWith(`${basePath}/`))
+        ? pathname.slice(basePath.length) || "/"
+        : pathname;
+    path = resolve(root, `.${relativePath}`);
   } catch {
     response.writeHead(400).end();
     return;

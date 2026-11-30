@@ -90,9 +90,9 @@ const summary = {
   logPending: false
 };
 
-const trackerOrigin = "proof.driped.in/ballot/garden-vote-2026";
+const trackerOrigin = "proof.abhnv.in/ballot/garden-vote-2026";
 const trackerSeed = new Uint8Array(32).fill(0x42);
-const trackerVerifierKey = verifierKeyForSeed("proof.driped.in/root", trackerSeed);
+const trackerVerifierKey = verifierKeyForSeed("proof.abhnv.in/root", trackerSeed);
 
 function trackerReceipt(body: unknown, committedBody = body) {
   const entry = encodeEntry({
@@ -108,7 +108,7 @@ function trackerReceipt(body: unknown, committedBody = body) {
       root: rootFromLeaves([leafHash(entry)]),
       extensions: []
     }),
-    "proof.driped.in/root",
+    "proof.abhnv.in/root",
     trackerSeed
   );
   return {
@@ -122,7 +122,7 @@ function trackerReceipt(body: unknown, committedBody = body) {
 }
 
 function setupReceipts(manifest: typeof summary.manifest, commits: unknown[]) {
-  const origin = `proof.driped.in/ballot/${manifest.id}`;
+  const origin = `proof.abhnv.in/ballot/${manifest.id}`;
   const seed = new Uint8Array(32).fill(0x53);
   const kinds = ["ballot.manifest", ...commits.map(() => "ballot.trustee-commit")];
   const bodies = [manifest, ...commits];
@@ -137,12 +137,12 @@ function setupReceipts(manifest: typeof summary.manifest, commits: unknown[]) {
   const root = rootFromLeaves(entries);
   const checkpoint = signNote(
     formatCheckpoint({ origin, size: BigInt(entries.length), root, extensions: [] }),
-    "proof.driped.in/root",
+    "proof.abhnv.in/root",
     seed
   );
   return {
     origin,
-    verifierKey: verifierKeyForSeed("proof.driped.in/root", seed),
+    verifierKey: verifierKeyForSeed("proof.abhnv.in/root", seed),
     receipts: entries.map((entry, index) => ({
       v: 1 as const,
       origin,
@@ -222,7 +222,7 @@ describe("API runtime guards", () => {
       receipt
     });
     expect(fetch.mock.calls[0]?.[0]).toBe(
-      "https://ballot-api.driped.in/v1/elections/garden-vote-2026/entries/0/receipt"
+      "https://ballot-api.abhnv.in/v1/elections/garden-vote-2026/entries/0/receipt"
     );
 
     fetch.mockResolvedValueOnce(
@@ -345,12 +345,12 @@ describe("Turnstile integration", () => {
 describe("ballot log identity", () => {
   it("requires the route origin and enforces a configured verifier pin", () => {
     expect(() =>
-      assertBallotIdentity("garden-vote-2026", "proof.driped.in/ballot/other", "vkey")
+      assertBallotIdentity("garden-vote-2026", "proof.abhnv.in/ballot/other", "vkey")
     ).toThrow("origin_mismatch");
     expect(() =>
       assertBallotIdentity(
         "garden-vote-2026",
-        "proof.driped.in/ballot/garden-vote-2026",
+        "proof.abhnv.in/ballot/garden-vote-2026",
         "api-key",
         "pinned-key"
       )
@@ -358,7 +358,7 @@ describe("ballot log identity", () => {
     expect(() =>
       assertBallotIdentity(
         "garden-vote-2026",
-        "proof.driped.in/ballot/garden-vote-2026",
+        "proof.abhnv.in/ballot/garden-vote-2026",
         "pinned-key",
         "pinned-key"
       )

@@ -20,7 +20,7 @@ const miniflare = new Miniflare(
         compatibilityDate: "2026-11-01",
         bindings: {
           ALLOWED_ORIGINS: `http://127.0.0.1:${previewPort}`,
-          PUBLIC_BASE: "https://vote.driped.in",
+          PUBLIC_BASE: "https://abhnv.in/glass-ballot",
           ENVIRONMENT: "test",
           TEST_PAGE_SIZE: "4"
         },

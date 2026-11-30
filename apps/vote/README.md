@@ -12,8 +12,13 @@ pnpm --filter @driped/vote build
 pnpm --filter @driped/vote test:e2e
 ```
 
-The app uses `VITE_BALLOT_API` (default `https://ballot-api.driped.in`),
-`VITE_PUBLIC_BASE` (default `https://vote.driped.in`), and optional
+Build the Portfolio subpath bundle with
+`pnpm --filter @driped/vote build:abhnv`; copy its `dist/` contents to
+`static/glass-ballot/`. That build emits a `/glass-ballot/` asset base, scoped
+security headers, and a Pages SPA fallback for deep links.
+
+The app uses `VITE_BALLOT_API` (default `https://ballot-api.abhnv.in`),
+`VITE_PUBLIC_BASE` (default `https://abhnv.in/glass-ballot`), and optional
 `VITE_PINNED_LOG_KEYS` (a JSON map from checkpoint origin to verifier key). A pinned-key
 mismatch blocks election actions. The verifier key advertised by the API is always shown for
 out-of-band comparison.

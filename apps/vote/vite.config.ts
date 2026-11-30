@@ -29,6 +29,7 @@ function clientSourceHash(): string {
 }
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH ?? "/",
   plugins: [react(), tailwindcss()],
   define: {
     "import.meta.env.VITE_CLIENT_BUNDLE_HASH": JSON.stringify(
