@@ -12,8 +12,8 @@ big-endian uint16 length; lengths must be less than 65,536.
 
 The origin identifies one independent append-only log:
 
-| Purpose | Origin                              |
-| ------- | ----------------------------------- |
+| Purpose | Origin                             |
+| ------- | ---------------------------------- |
 | Rights  | `proof.abhnv.in/rights`            |
 | Audit   | `proof.abhnv.in/audit/<tenant>`    |
 | Ballot  | `proof.abhnv.in/ballot/<election>` |

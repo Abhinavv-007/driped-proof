@@ -105,12 +105,8 @@ describe("Registry host migration", () => {
     };
     initializeRegistryStorage(storage as unknown as DurableObjectState["storage"]);
 
-    expect(origins.map((row) => row.origin)).toEqual([
-      "proof.abhnv.in/rights"
-    ]);
-    expect(alerts.map((row) => row.origin)).toEqual([
-      "proof.abhnv.in/rights"
-    ]);
+    expect(origins.map((row) => row.origin)).toEqual(["proof.abhnv.in/rights"]);
+    expect(alerts.map((row) => row.origin)).toEqual(["proof.abhnv.in/rights"]);
     await expect(storage.get("r2Budget")).resolves.toEqual(budget);
     expect(storage.put).not.toHaveBeenCalled();
   });

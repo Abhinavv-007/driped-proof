@@ -118,9 +118,9 @@ test("subpath routes survive deep-link reloads", async ({ page }) => {
   const headers = await readFile(resolve("dist-host/_headers"), "utf8");
   expect(redirects).toBe(
     [
-      "/glass-ballot/organize  /glass-ballot/index.html  200",
-      "/glass-ballot/trustee/*  /glass-ballot/index.html  200",
-      "/glass-ballot/e/*  /glass-ballot/index.html  200",
+      "/glass-ballot/organize  /glass-ballot/  200",
+      "/glass-ballot/trustee/*  /glass-ballot/  200",
+      "/glass-ballot/e/*  /glass-ballot/  200",
       ""
     ].join("\n")
   );
@@ -141,7 +141,17 @@ test("subpath routes survive deep-link reloads", async ({ page }) => {
   await expect(readFile(resolve("dist/.well-known/security.txt"))).rejects.toMatchObject({
     code: "ENOENT"
   });
-  expect((await page.request.get("/glass-ballot/assets/missing.js")).status()).toBe(404);
+  const html = await readFile(resolve("dist/index.html"), "utf8");
+  const javascriptAsset = /<script[^>]+src="([^"]+\.js)"/u.exec(html)?.[1];
+  expect(javascriptAsset).toBeDefined();
+  const assetResponse = await page.request.get(new URL(javascriptAsset!, previewOrigin).href);
+  expect(assetResponse.status()).toBe(200);
+  expect(assetResponse.headers()["content-type"]).toContain("javascript");
+  expect(
+    (
+      await page.request.get(new URL("/glass-ballot/assets/missing.js", previewOrigin).href)
+    ).status()
+  ).toBe(404);
 
   await installMocks(page, { value: "ready" });
   for (const path of [
@@ -150,9 +160,13 @@ test("subpath routes survive deep-link reloads", async ({ page }) => {
     `/glass-ballot/e/${id}`,
     `/glass-ballot/e/${id}/vote`
   ]) {
-    await page.goto(path);
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(200);
+    expect(new URL(page.url()).pathname).toBe(path);
     await expect(page.locator("h1").first()).toBeVisible();
-    await page.reload();
+    const reload = await page.reload();
+    expect(reload?.status()).toBe(200);
+    expect(new URL(page.url()).pathname).toBe(path);
     await expect(page.locator("h1").first()).toBeVisible();
   }
 });

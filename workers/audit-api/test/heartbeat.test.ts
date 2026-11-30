@@ -90,7 +90,15 @@ describe("scheduled heartbeat-gap checks", () => {
         INGEST: { sendBatch: vi.fn(async () => undefined) },
         TEST_NOW: String(now)
       }) as Env;
-      await createTenant(tenantId, slug, "Heartbeat retention", "owner", `${slug}-console`, now, env.DB);
+      await createTenant(
+        tenantId,
+        slug,
+        "Heartbeat retention",
+        "owner",
+        `${slug}-console`,
+        now,
+        env.DB
+      );
       await createLog(tenantId, logId, "Heartbeat retention", "hosted", 400, now, env.DB);
       const log = await getLog(tenantId, logId, env.DB);
       if (log === null) throw new Error("missing heartbeat log");
@@ -162,10 +170,9 @@ describe("scheduled heartbeat-gap checks", () => {
       );
       expect(queries.some((query) => query.includes("WHERE expires_at <= ?"))).toBe(true);
       expect(scheduledEnv.AUDIT_EXPORT.send).toHaveBeenCalledWith({ type: "retention" });
-      const gap = await env.DB
-        .prepare(
-          "SELECT baseline_ts FROM heartbeat_gaps WHERE tenant_id = ? AND log_id = ? AND source = ?"
-        )
+      const gap = await env.DB.prepare(
+        "SELECT baseline_ts FROM heartbeat_gaps WHERE tenant_id = ? AND log_id = ? AND source = ?"
+      )
         .bind(tenantId, logId, "worker-1")
         .first<{ baseline_ts: number }>();
       expect(gap?.baseline_ts).toBe(now - 16 * 60_000);
@@ -173,10 +180,9 @@ describe("scheduled heartbeat-gap checks", () => {
       if (consoleLog === null) throw new Error("missing console log");
       expect((await logStats(tenantId, consoleLog.logId, env.DB)).pending).toBe(1);
 
-      const remainingBefore = await env.DB
-        .prepare(
-          "SELECT COUNT(*) AS total FROM audit_events WHERE tenant_id = ? AND log_id = ? AND expires_at <= ?"
-        )
+      const remainingBefore = await env.DB.prepare(
+        "SELECT COUNT(*) AS total FROM audit_events WHERE tenant_id = ? AND log_id = ? AND expires_at <= ?"
+      )
         .bind(tenantId, logId, now)
         .first<{ total: number }>();
       expect(remainingBefore?.total).toBeGreaterThan(0);

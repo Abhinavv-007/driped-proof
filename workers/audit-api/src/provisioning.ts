@@ -1,9 +1,4 @@
-import {
-  auditLogId,
-  auditSlug,
-  createApiKey as generateApiKey,
-  randomId
-} from "./crypto.js";
+import { auditLogId, auditSlug, createApiKey as generateApiKey, randomId } from "./crypto.js";
 import type { LogMode, LogRow } from "./types.js";
 
 export const API_KEY_SCOPES = new Set(["append", "read", "export", "admin"]);

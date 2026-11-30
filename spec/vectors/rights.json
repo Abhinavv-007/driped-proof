@@ -115,9 +115,7 @@
         "index": 0,
         "entry": "eyJjIjoiMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsImtpbmQiOiJyaWdodHMuc2VudCIsInQiOjE4MDAwMDAwMDAsInYiOjF9",
         "checkpoint": "proof.abhnv.in/rights\n1\noqDtLG2kxpgpD3rb0XqtWyWn9iNn4DBgDcwzbc4ROr4=\n\n— proof.abhnv.in/rights IRl7N9xhueCkTvKAG9c8IMvKoZcppi0TFDCpMaqnGPkGzfvFTsAvLKxCJCOTOf3g8LGxXtepTirdq5GgguFuemHtRg8=\n— witness-1.abhnv.in lYGOVAAAAABrSdIAxHVbp33tLUoMqNBavUUdHM2itsagyqtlOGT/nYRZaGCad125xWUiI9IFra6AyEPs/gsk/Q9OwNvYzog1TCZ6Cg==\n",
-        "proof": [
-          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-        ]
+        "proof": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
       },
       "logKey": "proof.abhnv.in/rights+21197b37+ATHevlXTfHInaLE3ExyqYIcICy4LYLlL14XRRXXPpJi8",
       "witnessKeys": [

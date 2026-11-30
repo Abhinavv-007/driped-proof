@@ -296,11 +296,7 @@ export async function requeuePendingEvents(env: Env, now = Date.now()): Promise<
   return rows.length;
 }
 
-export async function requeueStaleExports(
-  env: Env,
-  now = Date.now(),
-  limit = 2
-): Promise<number> {
+export async function requeueStaleExports(env: Env, now = Date.now(), limit = 2): Promise<number> {
   const cutoff = now - 3_600_000;
   const stale = await staleBuildingExports(cutoff, limit, env.DB);
   let requeued = 0;

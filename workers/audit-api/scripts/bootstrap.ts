@@ -85,9 +85,7 @@ function main(): void {
     writeKeyFile(options.keyOut, plan.key);
     process.stdout.write(`${plan.sql}\n`);
   } catch (error) {
-    process.stderr.write(
-      `${error instanceof Error ? error.message : "Audit bootstrap failed"}\n`
-    );
+    process.stderr.write(`${error instanceof Error ? error.message : "Audit bootstrap failed"}\n`);
     process.exitCode = 1;
   }
 }
