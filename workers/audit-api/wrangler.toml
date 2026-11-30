@@ -12,7 +12,7 @@ ALLOWED_ORIGINS = "https://driped.in,https://www.driped.in"
 [[d1_databases]]
 binding = "DB"
 database_name = "driped-audit"
-database_id = "00000000-0000-0000-0000-000000000002"
+database_id = "6787cfa2-5895-4516-8d05-5e61c7f1f99d"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
