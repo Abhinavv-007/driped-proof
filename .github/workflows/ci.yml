@@ -36,6 +36,7 @@ jobs:
           PYTHON_VERIFIER: ${{ github.workspace }}/verifier-py/.venv/bin/python
       - run: pnpm --filter @driped/vote exec playwright install --with-deps chromium
       - run: pnpm --filter @driped/vote test:e2e
+      - run: pnpm --filter @driped/vote test:e2e:abhnv
 
   workers:
     runs-on: ubuntu-latest
