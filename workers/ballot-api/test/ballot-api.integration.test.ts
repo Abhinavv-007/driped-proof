@@ -421,6 +421,18 @@ describe("ballot-api HTTP Worker", () => {
       body: { manifest: fixture.manifest, "cf-turnstile-response": "pass" }
     });
     expectError(result, 503, "storage_quota_reached");
+
+    await setProofBudget(false);
+    const retriedTokens = await createElection(fixture);
+    expect(retriedTokens.organizerToken).toEqual(expect.any(String));
+    expect(retriedTokens.trusteeTokens).toHaveLength(fixture.manifest.trustees.n);
+    expect(retriedTokens.credentialToken).toEqual(expect.any(String));
+
+    const board = await request<Array<{ kind: string }>>(
+      `/v1/elections/${manifest.id}/board?from=0&limit=10`
+    );
+    expect(board.response.status).toBe(200);
+    expect(board.body.filter((entry) => entry.kind === "ballot.manifest")).toHaveLength(1);
   });
 
   it("runs the complete 25-voter HTTP flow and verifies the export in TypeScript and Python", async () => {
