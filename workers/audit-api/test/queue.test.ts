@@ -9,9 +9,11 @@ import {
   encodeBase64,
   formatCheckpoint,
   leafHash,
+  rootFromLeaves,
   signNote,
   verifierKeyForSeed
 } from "@driped/proof";
+import { verifyAuditBundleBytes } from "../../../packages/verify-cli/src/audit-bundle.js";
 import {
   createExport,
   createLog,
@@ -26,6 +28,7 @@ import {
 } from "../src/data.js";
 import auditWorker, { runScheduled } from "../src/index.js";
 import { auditEntry, processQueueMessages } from "../src/queue.js";
+import { processAuditExport } from "../src/export.js";
 import { payloadKey, storeCommitEvent, storeHostedEvents } from "../src/events.js";
 import { r2Budget } from "../src/r2-budget.js";
 import type { AuditEventRow, Env, ProofCoreClient, QueueMessage } from "../src/types.js";
@@ -176,6 +179,197 @@ describe("Audit queue ingestion", () => {
       actor: null,
       action: null,
       resource: null
+    });
+  });
+
+  it("preserves a deferred payload when duplicate deliveries materialize and integrate it", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-deferred-duplicate";
+    const eventId = crypto.randomUUID();
+    const exportId = crypto.randomUUID();
+    const now = Date.now();
+    const origin = `proof.driped.in/audit/${logId}`;
+    const verifierKey = verifierKeyForSeed(origin, seed);
+    await createTenant(
+      tenantId,
+      "deferred-duplicate",
+      "Deferred duplicate",
+      "owner",
+      "deferred-duplicate-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Deferred duplicate", "hosted", 400, now, env.DB);
+    const log = await getLog(tenantId, logId, env.DB);
+    if (log === null) throw new Error("missing deferred duplicate log");
+    const testEnv = Object.assign(Object.create(env), {
+      AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(5)),
+      AUDIT_EXPORT: { send: vi.fn(async () => undefined) },
+      INGEST: { sendBatch: vi.fn(async () => undefined) }
+    }) as Env;
+    await storeHostedEvents(
+      testEnv,
+      log,
+      [
+        {
+          id: eventId,
+          actor: "application",
+          action: "record.read",
+          resource: "/records/1",
+          ts: now
+        }
+      ],
+      now,
+      { deferPayload: true }
+    );
+    const event = await getEvent(tenantId, logId, eventId, env.DB);
+    if (event === null) throw new Error("missing deferred duplicate event");
+    const entry = auditEntry(event.commitment, event.eventTs);
+    const root = rootFromLeaves([entry]);
+    const checkpoint = signNote(
+      formatCheckpoint({ origin, size: 1n, root, extensions: [] }),
+      origin,
+      seed
+    );
+    const receipt = {
+      v: 1 as const,
+      origin,
+      index: 0,
+      entry: encodeBase64(entry),
+      checkpoint,
+      proof: []
+    };
+    const append = vi.fn(async () => [receipt]);
+    const proof: ProofCoreClient = {
+      append,
+      r2Budget: safeR2Budget,
+      receipt: async () => receipt,
+      verifierKey: async () => verifierKey,
+      consistency: async () => ({ checkpoint, proof: [] }),
+      signReadUrl: async () => ""
+    };
+    let startedPuts = 0;
+    let releasePuts: (() => void) | undefined;
+    let pendingPut: Promise<void> = Promise.resolve();
+    const bothPutsStarted = new Promise<void>((resolve) => {
+      releasePuts = resolve;
+    });
+    const bucket = workerEnv.EVENTS;
+    const materializedObjects = new Map<string, Uint8Array>();
+    const racedPut = vi.fn(async (key: string, body: Uint8Array) => {
+      startedPuts += 1;
+      if (startedPuts === 2) releasePuts?.();
+      await bothPutsStarted;
+      const currentPut = pendingPut.then(() => bucket.put(key, body));
+      pendingPut = currentPut.then(() => undefined);
+      await currentPut;
+      materializedObjects.set(key, new Uint8Array(body));
+    });
+    const racedDelete = vi.fn(async (key: string) => {
+      await bucket.delete(key);
+      materializedObjects.delete(key);
+    });
+    const queueEnv = (): Env => {
+      const racedBucket = Object.create(bucket) as Env["EVENTS"];
+      Object.defineProperties(racedBucket, {
+        put: { value: racedPut },
+        delete: { value: racedDelete }
+      });
+      return Object.assign(Object.create(testEnv), {
+        EVENTS: racedBucket,
+        PROOF: proof
+      }) as Env;
+    };
+    const message: QueueMessage = { tenantId, logId, eventId };
+    const delivery = () => {
+      const ack = vi.fn();
+      const retry = vi.fn();
+      const batch = {
+        queue: "audit-ingest",
+        messages: [{ body: message, ack, retry }]
+      } as unknown as MessageBatch;
+      return { ack, batch, retry };
+    };
+    const firstDelivery = delivery();
+    const secondDelivery = delivery();
+    await Promise.all([
+      auditWorker.queue(firstDelivery.batch, queueEnv()),
+      auditWorker.queue(secondDelivery.batch, queueEnv())
+    ]);
+
+    expect(firstDelivery.ack).toHaveBeenCalledOnce();
+    expect(secondDelivery.ack).toHaveBeenCalledOnce();
+    expect(firstDelivery.retry).not.toHaveBeenCalled();
+    expect(secondDelivery.retry).not.toHaveBeenCalled();
+    expect(append).toHaveBeenCalledOnce();
+    expect(await getEvent(tenantId, logId, eventId, env.DB)).toMatchObject({
+      status: "integrated",
+      logIndex: 0,
+      deferredPayload: null
+    });
+    expect(materializedObjects.has(payloadKey(tenantId, logId, eventId))).toBe(true);
+
+    await createExport(
+      exportId,
+      tenantId,
+      logId,
+      undefined,
+      undefined,
+      JSON.stringify({
+        phase: "events",
+        lastIndex: -1,
+        part: 0,
+        count: 0,
+        maxIndex: 0,
+        createdBefore: now,
+        checkpoint,
+        proof: [],
+        verifierKey,
+        size: 1,
+        root: encodeBase64(root),
+        manifestTo: event.eventTs
+      }),
+      now,
+      env.DB
+    );
+    let exported = await getExport(tenantId, logId, exportId, env.DB);
+    const exportObjects = new Map(materializedObjects);
+    const exportBucket = {
+      get: vi.fn(async (key: string) => {
+        const bytes = exportObjects.get(key);
+        return bytes === undefined ? null : { arrayBuffer: async () => bytes.slice().buffer };
+      }),
+      put: vi.fn(async (key: string, body: unknown) => {
+        let bytes: Uint8Array;
+        if (body instanceof ReadableStream) {
+          bytes = new Uint8Array(await new Response(body).arrayBuffer());
+        } else if (body instanceof ArrayBuffer) {
+          bytes = new Uint8Array(body);
+        } else if (ArrayBuffer.isView(body)) {
+          bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice();
+        } else if (typeof body === "string") {
+          bytes = new TextEncoder().encode(body);
+        } else {
+          throw new Error("Unsupported R2 test body");
+        }
+        exportObjects.set(key, bytes);
+      }),
+      delete: vi.fn(async (keys: string | string[]) => {
+        for (const key of Array.isArray(keys) ? keys : [keys]) exportObjects.delete(key);
+      })
+    } as unknown as Env["EVENTS"];
+    const exportEnv = Object.assign(testEnv, { PROOF: proof, EVENTS: exportBucket }) as Env;
+    for (let attempt = 0; attempt < 10 && exported?.state === "building"; attempt += 1) {
+      await processAuditExport(exportEnv, { exportId });
+      exported = await getExport(tenantId, logId, exportId, env.DB);
+    }
+    expect(exported?.state).toBe("ready");
+    if (exported?.objectKey === null || exported === null) throw new Error("missing audit export");
+    const archive = exportObjects.get(exported.objectKey);
+    if (archive === undefined) throw new Error("missing audit export object");
+    expect(verifyAuditBundleBytes(archive, verifierKey)).toMatchObject({
+      eventCount: 1,
+      checkpointSize: 1
     });
   });
 

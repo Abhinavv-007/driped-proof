@@ -595,6 +595,22 @@ export async function clearDeferredPayload(
   return (result.meta.changes ?? 0) === 1;
 }
 
+export async function deferredPayloadIsActive(
+  tenantId: string,
+  logId: string,
+  eventId: string,
+  now: number,
+  db: D1Database
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      "SELECT 1 AS active FROM audit_events WHERE tenant_id = ? AND log_id = ? AND event_id = ? AND expires_at > ? AND (subject_hash IS NULL OR NOT EXISTS (SELECT 1 FROM subject_erasures WHERE subject_erasures.tenant_id = audit_events.tenant_id AND subject_erasures.log_id = audit_events.log_id AND subject_erasures.subject_hash = audit_events.subject_hash AND subject_erasures.state = 'destroyed' AND subject_erasures.destroyed_generation > audit_events.dek_generation))"
+    )
+    .bind(tenantId, logId, eventId, now)
+    .first<{ active: number }>();
+  return row !== null;
+}
+
 export async function setEventPending(
   tenantId: string,
   logId: string,

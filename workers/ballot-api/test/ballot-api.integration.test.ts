@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   aggregateLastBallots,
   ballotTracker,
@@ -45,6 +45,32 @@ interface ApiResponse<T = unknown> {
 }
 
 let miniflare: Miniflare | undefined;
+
+async function setProofBudget(writesFrozen: boolean): Promise<void> {
+  const activeMiniflare = miniflare;
+  if (activeMiniflare === undefined) throw new Error("Miniflare is not initialized");
+  const registry = await activeMiniflare.getDurableObjectNamespace("REGISTRY", "proof-core");
+  const stub = registry.get(registry.idFromName("registry")) as unknown as {
+    setR2Budget(state: {
+      writesFrozen: boolean;
+      readsFrozen: boolean;
+      reasons: string[];
+      storageBytes: number;
+      classA: number;
+      classB: number;
+      checkedAt: number;
+    }): Promise<void>;
+  };
+  await stub.setR2Budget({
+    writesFrozen,
+    readsFrozen: false,
+    reasons: writesFrozen ? ["class_a_limit"] : [],
+    storageBytes: 0,
+    classA: writesFrozen ? 900_000 : 0,
+    classB: 0,
+    checkedAt: Date.now()
+  });
+}
 
 async function request<T = unknown>(
   path: string,
@@ -336,6 +362,8 @@ describe("ballot-api HTTP Worker", () => {
               ROOT_SEED: rootSeed,
               READ_TOKEN_KEY: readTokenKey,
               ENVIRONMENT: "test",
+              CF_ACCOUNT_ID: "test-account",
+              CF_ANALYTICS_TOKEN: "test-token",
               WITNESSES: "[]",
               WITNESS_THRESHOLD: "0"
             },
@@ -349,6 +377,10 @@ describe("ballot-api HTTP Worker", () => {
       })
     );
   }, 120_000);
+
+  beforeEach(async () => {
+    await setProofBudget(false);
+  });
 
   afterAll(async () => {
     if (miniflare !== undefined) await miniflare.dispose();
@@ -378,6 +410,29 @@ describe("ballot-api HTTP Worker", () => {
       body: { manifest: skewed, "cf-turnstile-response": "pass" }
     });
     expect(accepted.response.status).toBe(201);
+  });
+
+  it("returns a quota error when the write budget is frozen", async () => {
+    await setProofBudget(true);
+    const manifest = { ...fixtureManifest(1), id: "frozen-budget-election" };
+    const fixture = await makeFixture(1, manifest);
+    const result = await request("/v1/elections", {
+      method: "POST",
+      body: { manifest: fixture.manifest, "cf-turnstile-response": "pass" }
+    });
+    expectError(result, 503, "storage_quota_reached");
+
+    await setProofBudget(false);
+    const retriedTokens = await createElection(fixture);
+    expect(retriedTokens.organizerToken).toEqual(expect.any(String));
+    expect(retriedTokens.trusteeTokens).toHaveLength(fixture.manifest.trustees.n);
+    expect(retriedTokens.credentialToken).toEqual(expect.any(String));
+
+    const board = await request<Array<{ kind: string }>>(
+      `/v1/elections/${manifest.id}/board?from=0&limit=10`
+    );
+    expect(board.response.status).toBe(200);
+    expect(board.body.filter((entry) => entry.kind === "ballot.manifest")).toHaveLength(1);
   });
 
   it("runs the complete 25-voter HTTP flow and verifies the export in TypeScript and Python", async () => {

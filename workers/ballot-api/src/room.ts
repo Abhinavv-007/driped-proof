@@ -396,6 +396,14 @@ export class ElectionRoom extends DurableObject<Env> {
     return reserved;
   }
 
+  private rollbackInitialization(): void {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DELETE FROM pending WHERE kind = 'ballot.manifest'");
+      this.ctx.storage.sql.exec("DELETE FROM tokens");
+      this.ctx.storage.sql.exec("DELETE FROM meta WHERE key IN ('manifest', 'origin', 'phase')");
+    });
+  }
+
   initialize(
     manifestInput: unknown,
     tokens: TokenDigest[],
@@ -413,25 +421,32 @@ export class ElectionRoom extends DurableObject<Env> {
         const manifest = manifestInput as BallotManifest;
         this.validateTokenDigests(tokens, manifest.trustees.n);
         const origin = originFor(manifest.id);
-        await this.appendEvent(
-          origin,
-          "ballot.manifest",
-          manifest,
-          { throwAfterPublish, throwBeforePublish },
-          () => {
-            this.setMeta("manifest", jcs(manifest));
-            this.setMeta("origin", origin);
-            this.setMeta("phase", "setup");
-            for (const token of tokens) {
-              this.ctx.storage.sql.exec(
-                "INSERT INTO tokens (role, idx, digest) VALUES (?, ?, ?)",
-                token.role,
-                token.index,
-                decodeHex(token.digest)
-              );
+        try {
+          await this.appendEvent(
+            origin,
+            "ballot.manifest",
+            manifest,
+            { throwAfterPublish, throwBeforePublish },
+            () => {
+              this.setMeta("manifest", jcs(manifest));
+              this.setMeta("origin", origin);
+              this.setMeta("phase", "setup");
+              for (const token of tokens) {
+                this.ctx.storage.sql.exec(
+                  "INSERT INTO tokens (role, idx, digest) VALUES (?, ?, ?)",
+                  token.role,
+                  token.index,
+                  decodeHex(token.digest)
+                );
+              }
             }
+          );
+        } catch (error) {
+          if (error instanceof RoomFailure && error.code === "storage_quota_reached") {
+            this.rollbackInitialization();
           }
-        );
+          throw error;
+        }
         return null;
       }, false)
     );
@@ -1271,8 +1286,13 @@ export class ElectionRoom extends DurableObject<Env> {
         if (pending.complete_phase !== null) this.setMeta("phase", pending.complete_phase);
       });
       return { index: receipt.index, receipt };
-    } catch {
-      fail(503, "log_unavailable");
+    } catch (error) {
+      fail(
+        503,
+        error instanceof Error && error.message === "storage_quota_reached"
+          ? "storage_quota_reached"
+          : "log_unavailable"
+      );
     }
   }
 
