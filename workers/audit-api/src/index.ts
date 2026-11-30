@@ -36,6 +36,7 @@ import {
   getLogForMember,
   getMembershipRole,
   getTenant,
+  hasDueErasureForLog,
   listAlerts,
   listApiKeys,
   listLogs,
@@ -865,6 +866,16 @@ app.get("/v1/console/logs/:logId/exports/:exportId", async (context) => {
   if (exported.state === "failed") return context.json(failedExportBody(exported.errorCode), 410);
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
+  if (
+    await hasDueErasureForLog(
+      log.tenantId,
+      log.logId,
+      currentTime(context.env),
+      context.env.DB
+    )
+  ) {
+    return context.json({ error: "erasure_pending" }, 409);
+  }
   await requireR2Reads(context.env);
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
@@ -1016,6 +1027,16 @@ app.get("/v1/logs/:logId/exports/:exportId", async (context) => {
   if (exported.state === "failed") return context.json(failedExportBody(exported.errorCode), 410);
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
+  if (
+    await hasDueErasureForLog(
+      log.tenantId,
+      log.logId,
+      currentTime(context.env),
+      context.env.DB
+    )
+  ) {
+    return context.json({ error: "erasure_pending" }, 409);
+  }
   await requireR2Reads(context.env);
   const object = await context.env.EVENTS.get(exported.objectKey);
   if (object === null) throw new HttpFailure(404, "not_found");
@@ -1081,10 +1102,12 @@ async function runScheduled(
   now = Date.now(),
   d1QueryBudget = SCHEDULED_D1_QUERY_BUDGET
 ): Promise<void> {
+  class QueryBudgetExceeded extends Error {}
+
   let queryCount = 0;
   const consumeQueries = (count = 1) => {
     if (queryCount + count > d1QueryBudget) {
-      throw new Error(`Scheduled D1 query budget exceeded: ${queryCount + count}`);
+      throw new QueryBudgetExceeded(`Scheduled D1 query budget exceeded: ${queryCount + count}`);
     }
     queryCount += count;
   };
@@ -1132,12 +1155,22 @@ async function runScheduled(
     }
   });
 
+  let erasureQueryCost = 0;
+  const erasures = await dueErasures(now, d1QueryBudget, scheduledEnv.DB);
+  for (const erasure of erasures) {
+    if (erasureQueryCost > 0 && queryCount + erasureQueryCost > d1QueryBudget) break;
+    const before = queryCount;
+    try {
+      await destroySubjectDek(erasure, now, scheduledEnv.DB);
+    } catch (error) {
+      if (error instanceof QueryBudgetExceeded) break;
+      throw error;
+    }
+    erasureQueryCost = queryCount - before;
+  }
+
   for (const exported of await oldExports(now - 7 * 86_400_000, 1, scheduledEnv.DB)) {
     await markExportExpired(exported.exportId, scheduledEnv.DB);
-  }
-  const erasures = await dueErasures(now, 1, scheduledEnv.DB);
-  for (const erasure of erasures) {
-    await destroySubjectDek(erasure, now, scheduledEnv.DB);
   }
   await requeuePendingEvents(scheduledEnv, now);
   for (const exported of await pendingExpiredExports(EXPIRED_EXPORT_CLEANUP_LIMIT, scheduledEnv.DB)) {

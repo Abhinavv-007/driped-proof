@@ -675,6 +675,69 @@ describe("Audit API key tenancy and scopes", () => {
     expect(await response.json()).toEqual({ state: "failed" });
   });
 
+  it("blocks ready exports while an erasure is due", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const exportId = crypto.randomUUID();
+    const objectKey = `exports/${tenantId}/audit-log-1234/${exportId}.zip`;
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now - 1,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([1, 2, 3]));
+    await scheduleErasure(
+      tenantId,
+      "audit-log-1234",
+      "b".repeat(64),
+      now,
+      0,
+      "export erasure test",
+      env.DB
+    );
+
+    const pendingEnv = Object.assign(Object.create(requestEnv()), { TEST_NOW: String(now) }) as Env;
+    const pendingResponse = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      pendingEnv
+    );
+    expect(pendingResponse.status).toBe(409);
+    expect(await pendingResponse.json()).toEqual({ error: "erasure_pending" });
+
+    await runScheduledRpc(requestEnv(), now);
+
+    const readyExportId = crypto.randomUUID();
+    const readyObjectKey = `exports/${tenantId}/audit-log-1234/${readyExportId}.zip`;
+    await createExport(
+      readyExportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now + 1,
+      env.DB
+    );
+    await markExportReady(readyExportId, readyObjectKey, env.DB);
+    await env.EVENTS.put(readyObjectKey, new Uint8Array([4, 5, 6]));
+    const readyEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_NOW: String(now + 1)
+    }) as Env;
+    const readyResponse = await app.request(
+      `/v1/logs/audit-log-1234/exports/${readyExportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      readyEnv
+    );
+    expect(readyResponse.status).toBe(200);
+    expect(new Uint8Array(await readyResponse.arrayBuffer())).toEqual(new Uint8Array([4, 5, 6]));
+  });
+
   it("returns size guidance for an oversized export", async () => {
     const { key, tenantId } = await fixture(["export"]);
     const exportId = crypto.randomUUID();

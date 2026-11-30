@@ -1571,6 +1571,21 @@ export async function dueErasures(
   }));
 }
 
+export async function hasDueErasureForLog(
+  tenantId: string,
+  logId: string,
+  now: number,
+  db: D1Database
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      "SELECT 1 AS pending FROM subject_erasures WHERE tenant_id = ? AND log_id = ? AND state = 'scheduled' AND scheduled_at <= ? LIMIT 1"
+    )
+    .bind(tenantId, logId, now)
+    .first<{ pending: number }>();
+  return row !== null;
+}
+
 export async function destroySubjectDek(
   erasure: DueErasure,
   now: number,
