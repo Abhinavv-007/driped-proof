@@ -112,13 +112,34 @@ test("serves the deployment Content Security Policy", async ({ page }) => {
 });
 
 test("subpath routes survive deep-link reloads", async ({ page }) => {
-  const redirects = await readFile(resolve("dist/_redirects"), "utf8");
-  const headers = await readFile(resolve("dist/_headers"), "utf8");
-  expect(redirects).toBe("/glass-ballot/*  /glass-ballot/index.html  200\n");
-  expect(headers.startsWith("/glass-ballot/*\n")).toBe(true);
+  const redirects = await readFile(resolve("dist-host/_redirects"), "utf8");
+  const headers = await readFile(resolve("dist-host/_headers"), "utf8");
+  expect(redirects).toBe(
+    [
+      "/glass-ballot/organize  /glass-ballot/index.html  200",
+      "/glass-ballot/trustee/*  /glass-ballot/index.html  200",
+      "/glass-ballot/e/*  /glass-ballot/index.html  200",
+      ""
+    ].join("\n")
+  );
+  expect(headers).toContain(
+    [
+      "/glass-ballot/*",
+      "! Content-Security-Policy",
+      "! Strict-Transport-Security",
+      "! X-Content-Type-Options",
+      "! Referrer-Policy",
+      "! Permissions-Policy",
+      "! Cross-Origin-Opener-Policy"
+    ].join("\n")
+  );
+  expect(headers.startsWith("/glass-ballot/*\n! Content-Security-Policy\n")).toBe(true);
+  await expect(readFile(resolve("dist/_headers"))).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(readFile(resolve("dist/_redirects"))).rejects.toMatchObject({ code: "ENOENT" });
   await expect(readFile(resolve("dist/.well-known/security.txt"))).rejects.toMatchObject({
     code: "ENOENT"
   });
+  expect((await page.request.get("/glass-ballot/assets/missing.js")).status()).toBe(404);
 
   await installMocks(page, { value: "ready" });
   for (const path of [

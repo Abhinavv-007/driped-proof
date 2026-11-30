@@ -1,5 +1,6 @@
 node_modules/
 dist/
+apps/vote/dist-host/
 coverage/
 .venv/
 __pycache__/

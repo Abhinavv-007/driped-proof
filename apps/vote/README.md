@@ -14,8 +14,13 @@ pnpm --filter @driped/vote test:e2e
 
 Build the Portfolio subpath bundle with
 `pnpm --filter @driped/vote build:abhnv`; copy its `dist/` contents to
-`static/glass-ballot/`. That build emits a `/glass-ballot/` asset base, scoped
-security headers, and a Pages SPA fallback for deep links.
+`static/glass-ballot/`. Merge `dist-host/_headers` and `dist-host/_redirects` into
+the host site's root `static/_headers` and `static/_redirects`, preserving its existing
+rules. The host files contain `/glass-ballot/*` security rules and explicit rewrites for
+the booth's organizer, trustee, and election routes; do not replace them with a
+`/glass-ballot/*` SPA catch-all, which would also rewrite missing assets. The booth
+header rules first detach the host's inherited headers for `/glass-ballot/*`, then set
+the booth's own values.
 
 The app uses `VITE_BALLOT_API` (default `https://ballot-api.abhnv.in`),
 `VITE_PUBLIC_BASE` (default `https://abhnv.in/glass-ballot`), and optional
