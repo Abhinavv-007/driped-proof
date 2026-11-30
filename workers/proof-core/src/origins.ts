@@ -19,14 +19,15 @@ export function originPath(origin: string): string {
     throw new ProofError("Unsupported log origin", "INVALID_ORIGIN");
   }
   const remainder = origin.slice(HOST.length + 1);
-  const match = /^(audit|ballot)\/([a-z0-9][a-z0-9-]{0,62})$/u.exec(remainder);
+  const match = /^(audit|app|ballot)\/([a-z0-9][a-z0-9-]{0,62})$/u.exec(remainder);
   if (match === null) throw new ProofError("Unsupported log origin", "INVALID_ORIGIN");
   return `${match[1]}/${match[2]}`;
 }
 
 export function originVisibility(origin: string): Visibility {
   const path = originPath(origin);
-  return path.startsWith("audit/") ? "private" : "public";
+  if (path.startsWith("audit/")) return "private";
+  return "public";
 }
 
 export function resolveOriginPath(pathname: string): ResolvedOrigin | null {
@@ -42,7 +43,7 @@ export function resolveOriginPath(pathname: string): ResolvedOrigin | null {
     pathPrefix = segments[0];
     resourceSegments = segments.slice(1);
   } else if (
-    (segments[0] === "audit" || segments[0] === "ballot") &&
+    (segments[0] === "audit" || segments[0] === "app" || segments[0] === "ballot") &&
     segments[1] !== undefined &&
     TENANT_ID.test(segments[1])
   ) {
@@ -63,7 +64,7 @@ export function resolveOriginPath(pathname: string): ResolvedOrigin | null {
     origin,
     pathPrefix,
     resourcePath: resourceSegments.join("/"),
-    visibility: pathPrefix.startsWith("audit/") ? "private" : "public"
+    visibility: originVisibility(origin)
   };
 }
 

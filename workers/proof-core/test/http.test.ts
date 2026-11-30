@@ -39,8 +39,10 @@ describe("proof-core HTTP surface", () => {
   it("rejects traversal and unsupported origins", async () => {
     const traversal = await SELF.fetch("https://proof.driped.in/rights/%2e%2e/checkpoint");
     const invalidOrigin = await SELF.fetch("https://proof.driped.in/other/checkpoint");
+    const invalidAppId = await SELF.fetch("https://proof.driped.in/app/invalid_id/checkpoint");
     expect(traversal.status).toBe(404);
     expect(invalidOrigin.status).toBe(404);
+    expect(invalidAppId.status).toBe(404);
   });
 
   it("keeps private alerts out of the public route but exposes tenant-scoped RPC", async () => {
