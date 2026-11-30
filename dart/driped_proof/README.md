@@ -15,7 +15,7 @@ final result = await verifyReceipt(
   receipt,
   logVerifierKey,
   witnessKeys: pinnedWitnessKeys,
-  expectedOrigin: 'proof.driped.in/rights',
+  expectedOrigin: 'proof.abhnv.in/rights',
 );
 if (!result.ok) {
   throw StateError(result.errors.join(', '));

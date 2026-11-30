@@ -11,7 +11,7 @@ Map<String, dynamic> readVector(String name) => jsonDecode(
 
 Map<String, Object?> _compactReceipt(Map<String, dynamic> compact) => {
       'v': 1,
-      'origin': 'proof.driped.in/root',
+      'origin': 'proof.abhnv.in/root',
       'index': 0,
       'entry': compact['receiptEntry'],
       'checkpoint': compact['checkpoint'],
@@ -32,7 +32,7 @@ void main() {
     final result = await verifyReceipt(
       receipt,
       vector['logKey'] as String,
-      expectedOrigin: 'proof.driped.in/rights',
+      expectedOrigin: 'proof.abhnv.in/rights',
       nowSeconds: 1900000000,
     );
     expect(result.ok, isTrue, reason: result.errors.join('; '));
@@ -110,7 +110,7 @@ void main() {
     expect(wrongOrigin.origin, isFalse);
     expect(wrongOrigin.inclusion, isTrue);
     final badPath = await verifyReceipt(
-      {...receipt, 'origin': 'proof.driped.in/root', 'proof': <String>[]},
+      {...receipt, 'origin': 'proof.abhnv.in/root', 'proof': <String>[]},
       compact['verifierKey'] as String,
       nowSeconds: 1900000000,
     );

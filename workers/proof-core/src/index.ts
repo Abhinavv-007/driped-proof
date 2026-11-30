@@ -17,7 +17,7 @@ import {
   type Receipt,
   type TileReader
 } from "@driped/proof";
-import { originPath, resolveOriginPath } from "./origins.js";
+import { HOST, originPath, resolveOriginPath } from "./origins.js";
 import { isValidTileResourcePath } from "./resource-path.js";
 import { verifierKeyForOrigin } from "./keys.js";
 import { Registry } from "./registry.js";
@@ -32,7 +32,7 @@ import {
   type R2BudgetState
 } from "./r2-budget.js";
 
-const DEFAULT_PUBLIC_BASE = "https://proof.driped.in";
+const DEFAULT_PUBLIC_BASE = `https://${HOST}`;
 const R2_BUDGET_CACHE_MS = 30_000;
 
 const budgetCache = new WeakMap<Env, { state: R2BudgetState; expiresAt: number }>();

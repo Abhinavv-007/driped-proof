@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { rootFromLeaves } from "@driped/proof";
-import { originVisibility } from "./origins.js";
+import { HOST, isCurrentOrigin, originVisibility, ROOT_ORIGIN } from "./origins.js";
 import type { Env, RegistryAlert, RegistryOrigin } from "./types.js";
 import { usageUnknownBudget, type R2BudgetState } from "./r2-budget.js";
 
@@ -41,41 +41,48 @@ function fromRow(row: OriginRow): RegistryOrigin {
   };
 }
 
+export function initializeRegistryStorage(storage: DurableObjectState["storage"]): void {
+  storage.sql.exec(`
+    CREATE TABLE IF NOT EXISTS origins (
+      origin TEXT PRIMARY KEY,
+      visibility TEXT NOT NULL,
+      size TEXT NOT NULL,
+      root BLOB NOT NULL,
+      updated_at INTEGER NOT NULL,
+      last_root_logged_size TEXT NOT NULL DEFAULT '0',
+      last_cosigned_root_size TEXT NOT NULL DEFAULT '0',
+      last_seen_size TEXT NOT NULL DEFAULT '0',
+      last_seen_root BLOB NOT NULL
+    )
+  `);
+  const columns = storage.sql.exec<{ name: string }>("PRAGMA table_info(origins)").toArray();
+  if (!columns.some((column) => column.name === "last_cosigned_root_size")) {
+    storage.sql.exec(
+      "ALTER TABLE origins ADD COLUMN last_cosigned_root_size TEXT NOT NULL DEFAULT '0'"
+    );
+  }
+  storage.sql.exec(`
+    CREATE TABLE IF NOT EXISTS alerts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      origin TEXT NOT NULL,
+      message TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )
+  `);
+  storage.sql.exec("DELETE FROM origins WHERE origin IS NULL OR origin NOT LIKE ?", `${HOST}/%`);
+  storage.sql.exec("DELETE FROM alerts WHERE origin IS NULL OR origin NOT LIKE ?", `${HOST}/%`);
+}
+
 export class Registry extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS origins (
-        origin TEXT PRIMARY KEY,
-        visibility TEXT NOT NULL,
-        size TEXT NOT NULL,
-        root BLOB NOT NULL,
-        updated_at INTEGER NOT NULL,
-        last_root_logged_size TEXT NOT NULL DEFAULT '0',
-        last_cosigned_root_size TEXT NOT NULL DEFAULT '0',
-        last_seen_size TEXT NOT NULL DEFAULT '0',
-        last_seen_root BLOB NOT NULL
-      )
-    `);
-    const columns = this.ctx.storage.sql
-      .exec<{ name: string }>("PRAGMA table_info(origins)")
-      .toArray();
-    if (!columns.some((column) => column.name === "last_cosigned_root_size")) {
-      this.ctx.storage.sql.exec(
-        "ALTER TABLE origins ADD COLUMN last_cosigned_root_size TEXT NOT NULL DEFAULT '0'"
-      );
-    }
-    this.ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS alerts (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        origin TEXT NOT NULL,
-        message TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      )
-    `);
+    this.ctx.blockConcurrencyWhile(async () => {
+      initializeRegistryStorage(this.ctx.storage);
+    });
   }
 
   async updateOrigin(origin: string, size: bigint, root: Uint8Array): Promise<void> {
+    if (!isCurrentOrigin(origin)) return;
     const visibility = originVisibility(origin);
     const now = Date.now();
     this.ctx.storage.sql.exec(
@@ -98,6 +105,7 @@ export class Registry extends DurableObject<Env> {
   }
 
   async getOrigin(origin: string): Promise<RegistryOrigin | undefined> {
+    if (!isCurrentOrigin(origin)) return undefined;
     const row = this.ctx.storage.sql
       .exec<OriginRow>("SELECT * FROM origins WHERE origin = ?", origin)
       .toArray()[0];
@@ -106,7 +114,7 @@ export class Registry extends DurableObject<Env> {
 
   async listOrigins(): Promise<RegistryOrigin[]> {
     return this.ctx.storage.sql
-      .exec<OriginRow>("SELECT * FROM origins ORDER BY origin")
+      .exec<OriginRow>("SELECT * FROM origins WHERE origin LIKE ? ORDER BY origin", `${HOST}/%`)
       .toArray()
       .map(fromRow);
   }
@@ -120,6 +128,7 @@ export class Registry extends DurableObject<Env> {
   }
 
   async markRootLogged(origin: string, size: bigint): Promise<void> {
+    if (!isCurrentOrigin(origin)) return;
     this.ctx.storage.sql.exec(
       "UPDATE origins SET last_root_logged_size = ? WHERE origin = ?",
       size.toString(),
@@ -131,7 +140,7 @@ export class Registry extends DurableObject<Env> {
     this.ctx.storage.sql.exec(
       "UPDATE origins SET last_cosigned_root_size = ? WHERE origin = ?",
       size.toString(),
-      "proof.driped.in/root"
+      ROOT_ORIGIN
     );
   }
 
@@ -140,6 +149,7 @@ export class Registry extends DurableObject<Env> {
     size: bigint,
     root: Uint8Array
   ): Promise<RegistryOrigin | undefined> {
+    if (!isCurrentOrigin(origin)) return undefined;
     const current = await this.getOrigin(origin);
     if (current === undefined) return undefined;
     this.ctx.storage.sql.exec(
@@ -152,6 +162,7 @@ export class Registry extends DurableObject<Env> {
   }
 
   async addAlert(origin: string, message: string): Promise<void> {
+    if (!isCurrentOrigin(origin)) return;
     this.ctx.storage.sql.exec(
       "INSERT INTO alerts (origin, message, created_at) VALUES (?, ?, ?)",
       origin,
@@ -162,6 +173,7 @@ export class Registry extends DurableObject<Env> {
 
   async listAlerts(origin?: string): Promise<RegistryAlert[]> {
     if (origin !== undefined) {
+      if (!isCurrentOrigin(origin)) return [];
       return this.ctx.storage.sql
         .exec<AlertRow>(
           "SELECT id, origin, message, created_at FROM alerts WHERE origin = ? ORDER BY id DESC LIMIT 100",
@@ -171,7 +183,8 @@ export class Registry extends DurableObject<Env> {
     }
     return this.ctx.storage.sql
       .exec<AlertRow>(
-        "SELECT id, origin, message, created_at FROM alerts ORDER BY id DESC LIMIT 100"
+        "SELECT id, origin, message, created_at FROM alerts WHERE origin LIKE ? ORDER BY id DESC LIMIT 100",
+        `${HOST}/%`
       )
       .toArray();
   }
@@ -181,14 +194,17 @@ export class Registry extends DurableObject<Env> {
       .exec<AlertRow>(
         `SELECT id, origin, message, created_at
          FROM alerts
-         WHERE origin NOT LIKE 'proof.driped.in/audit/%'
+         WHERE origin LIKE ? AND origin NOT LIKE ?
          ORDER BY id DESC
-         LIMIT 100`
+         LIMIT 100`,
+        `${HOST}/%`,
+        `${HOST}/audit/%`
       )
       .toArray();
   }
 
   async ensureOrigin(origin: string): Promise<void> {
+    if (!isCurrentOrigin(origin)) return;
     const current = await this.getOrigin(origin);
     if (current !== undefined) return;
     const emptyRoot = rootFromLeaves([]);

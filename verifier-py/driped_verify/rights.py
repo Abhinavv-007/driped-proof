@@ -14,8 +14,9 @@ from .ballot import (
     jcs,
     strict_json_loads,
 )
+from .origins import PROOF_HOST
 
-RIGHTS_ORIGIN = "proof.driped.in/rights"
+RIGHTS_ORIGIN = f"{PROOF_HOST}/rights"
 RIGHTS_KINDS = {
     "rights.sent",
     "rights.reply",

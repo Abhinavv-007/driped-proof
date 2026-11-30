@@ -1,8 +1,13 @@
 import { ProofError } from "@driped/proof";
 import type { Visibility } from "./types.js";
 
-const HOST = "proof.driped.in";
+export const HOST = "proof.abhnv.in";
+export const ROOT_ORIGIN = `${HOST}/root`;
 const TENANT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+export function isCurrentOrigin(origin: string): boolean {
+  return origin.startsWith(`${HOST}/`);
+}
 
 export interface ResolvedOrigin {
   origin: string;

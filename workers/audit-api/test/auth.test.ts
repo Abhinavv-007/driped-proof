@@ -292,7 +292,7 @@ describe("Audit API key tenancy and scopes", () => {
     expect(sendBatch).toHaveBeenCalledWith([
       { body: { tenantId, logId: "audit-tenant-console", eventId: pending.event_id } }
     ]);
-    const origin = "proof.driped.in/audit/audit-tenant-console";
+    const origin = "proof.abhnv.in/audit/audit-tenant-console";
     const proofEntry = auditEntry(pending.commitment, pending.event_ts);
     const seed = new Uint8Array(32).fill(7);
     const proofRoot = rootFromLeaves([proofEntry]);
@@ -675,6 +675,69 @@ describe("Audit API key tenancy and scopes", () => {
     expect(await response.json()).toEqual({ state: "failed" });
   });
 
+  it("blocks ready exports while an erasure is due", async () => {
+    const { key, tenantId } = await fixture(["export"]);
+    const exportId = crypto.randomUUID();
+    const objectKey = `exports/${tenantId}/audit-log-1234/${exportId}.zip`;
+    await createExport(
+      exportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now - 1,
+      env.DB
+    );
+    await markExportReady(exportId, objectKey, env.DB);
+    await env.EVENTS.put(objectKey, new Uint8Array([1, 2, 3]));
+    await scheduleErasure(
+      tenantId,
+      "audit-log-1234",
+      "b".repeat(64),
+      now,
+      0,
+      "export erasure test",
+      env.DB
+    );
+
+    const pendingEnv = Object.assign(Object.create(requestEnv()), { TEST_NOW: String(now) }) as Env;
+    const pendingResponse = await app.request(
+      `/v1/logs/audit-log-1234/exports/${exportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      pendingEnv
+    );
+    expect(pendingResponse.status).toBe(409);
+    expect(await pendingResponse.json()).toEqual({ error: "erasure_pending" });
+
+    await runScheduledRpc(requestEnv(), now);
+
+    const readyExportId = crypto.randomUUID();
+    const readyObjectKey = `exports/${tenantId}/audit-log-1234/${readyExportId}.zip`;
+    await createExport(
+      readyExportId,
+      tenantId,
+      "audit-log-1234",
+      undefined,
+      undefined,
+      null,
+      now + 1,
+      env.DB
+    );
+    await markExportReady(readyExportId, readyObjectKey, env.DB);
+    await env.EVENTS.put(readyObjectKey, new Uint8Array([4, 5, 6]));
+    const readyEnv = Object.assign(Object.create(requestEnv()), {
+      TEST_NOW: String(now + 1)
+    }) as Env;
+    const readyResponse = await app.request(
+      `/v1/logs/audit-log-1234/exports/${readyExportId}`,
+      { headers: { authorization: `Bearer ${key}` } },
+      readyEnv
+    );
+    expect(readyResponse.status).toBe(200);
+    expect(new Uint8Array(await readyResponse.arrayBuffer())).toEqual(new Uint8Array([4, 5, 6]));
+  });
+
   it("returns size guidance for an oversized export", async () => {
     const { key, tenantId } = await fixture(["export"]);
     const exportId = crypto.randomUUID();
@@ -917,6 +980,7 @@ describe("Audit API key tenancy and scopes", () => {
     );
     expect(expired.status).toBe(410);
     expect(await expired.json()).toEqual({ state: "expired" });
+    await runScheduledRpc(requestEnv(), now + 5 * 60_000);
     expect(await env.EVENTS.get(objectKey)).toBeNull();
 
     const unrelated = await app.request(
@@ -930,7 +994,7 @@ describe("Audit API key tenancy and scopes", () => {
 
   it("creates a bounded background export and enqueues its worker job", async () => {
     const { key, tenantId } = await fixture(["export"]);
-    const origin = "proof.driped.in/audit/audit-log-1234";
+    const origin = "proof.abhnv.in/audit/audit-log-1234";
     const seed = new Uint8Array(32).fill(11);
     const verifierKey = verifierKeyForSeed(origin, seed);
     const send = vi.fn(async () => undefined);
@@ -976,7 +1040,7 @@ describe("Audit API key tenancy and scopes", () => {
 
   it("rejects exports whose checkpoint exceeds two million entries", async () => {
     const { key } = await fixture(["export"]);
-    const origin = "proof.driped.in/audit/audit-log-1234";
+    const origin = "proof.abhnv.in/audit/audit-log-1234";
     const send = vi.fn(async () => undefined);
     const proof = {
       r2Budget: safeR2Budget,

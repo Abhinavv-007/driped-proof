@@ -2,7 +2,7 @@
 
 ## Log and key identifiers
 
-An Audit log is addressed as `proof.driped.in/audit/<logId>`. A `logId` matches
+An Audit log is addressed as `proof.abhnv.in/audit/<logId>`. A `logId` matches
 `^[a-z0-9][a-z0-9-]{7,62}$`. User logs are generated as
 `<tenantSlug>-<8 lowercase Crockford-base32 characters>`; each tenant also has
 a `<tenantSlug>-console` hosted log. API keys are shown once and have the form

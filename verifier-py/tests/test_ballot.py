@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import subprocess
 import sys
@@ -22,12 +24,13 @@ OPTIONS = {"now": 1_800_000_000}
 
 
 def test_verifier_key_base64_may_contain_plus() -> None:
-    key = (
-        "proof.driped.in/ballot/creation-recovery-0+f01857c8+"
-        "ATR1jdHmPi/+9HTJmXzoHP6Ym2LfpIdDzAbRV+X09BiW"
-    )
+    name = "proof.abhnv.in/ballot/creation-recovery-0"
+    encoded = "ATR1jdHmPi/+9HTJmXzoHP6Ym2LfpIdDzAbRV+X09BiW"
+    material = base64.b64decode(encoded)
+    key_id = hashlib.sha256(name.encode() + b"\n" + material).digest()[:4].hex()
+    key = f"{name}+{key_id}+{encoded}"
     parsed = _parse_vkey(key, 1)
-    assert parsed.name == "proof.driped.in/ballot/creation-recovery-0"
+    assert parsed.name == "proof.abhnv.in/ballot/creation-recovery-0"
     assert len(parsed.public_key) == 32
 
 
@@ -132,7 +135,7 @@ def test_election_id_grammar_matches_proof_core() -> None:
 
     for election_id in ("a" * 7, "a" * 64):
         bundle = json.loads(json.dumps(VECTORS["valid"]))
-        bundle["origin"] = f"proof.driped.in/ballot/{election_id}"
+        bundle["origin"] = f"proof.abhnv.in/ballot/{election_id}"
         result = verify_election_bundle(bundle, VECTORS["logKey"], **OPTIONS)
         assert result["errors"] == ["BUNDLE_INVALID"]
 

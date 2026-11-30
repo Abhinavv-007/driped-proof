@@ -12,8 +12,18 @@ pnpm --filter @driped/vote build
 pnpm --filter @driped/vote test:e2e
 ```
 
-The app uses `VITE_BALLOT_API` (default `https://ballot-api.driped.in`),
-`VITE_PUBLIC_BASE` (default `https://vote.driped.in`), and optional
+Build the Portfolio subpath bundle with
+`pnpm --filter @driped/vote build:abhnv`; copy its `dist/` contents to
+`static/glass-ballot/`. Merge `dist-host/_headers` and `dist-host/_redirects` into
+the host site's root `static/_headers` and `static/_redirects`, preserving its existing
+rules. The host files contain `/glass-ballot/*` security rules and explicit rewrites for
+the booth's organizer, trustee, and election routes; do not replace them with a
+`/glass-ballot/*` SPA catch-all, which would also rewrite missing assets. The booth
+header rules first detach the host's inherited headers for `/glass-ballot/*`, then set
+the booth's own values.
+
+The app uses `VITE_BALLOT_API` (default `https://ballot-api.abhnv.in`),
+`VITE_PUBLIC_BASE` (default `https://abhnv.in/glass-ballot`), and optional
 `VITE_PINNED_LOG_KEYS` (a JSON map from checkpoint origin to verifier key). A pinned-key
 mismatch blocks election actions. The verifier key advertised by the API is always shown for
 out-of-band comparison.

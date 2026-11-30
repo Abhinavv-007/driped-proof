@@ -21,13 +21,17 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         PLAYWRIGHT_API_PORT: String(apiPort),
-        PLAYWRIGHT_PREVIEW_PORT: String(previewPort)
+        PLAYWRIGHT_PREVIEW_PORT: String(previewPort),
+        VITE_BASE_PATH: process.env.VITE_BASE_PATH ?? "/"
       }
     },
     {
       command: "pnpm preview:e2e",
       port: previewPort,
-      env: { PORT: String(previewPort) },
+      env: {
+        PORT: String(previewPort),
+        VITE_BASE_PATH: process.env.VITE_BASE_PATH ?? "/"
+      },
       reuseExistingServer: !process.env.CI,
       timeout: 30_000
     }

@@ -22,6 +22,8 @@ import type {
   PartialDecryptionBody,
   TrusteeCommit
 } from "@driped/ballot-crypto";
+
+const PROOF_HOST = "proof.abhnv.in";
 import {
   decodeBase64,
   decodeEntry,
@@ -198,7 +200,7 @@ function asBytes(value: Uint8Array | ArrayBuffer): Uint8Array {
 }
 
 function originFor(id: string): string {
-  return `proof.driped.in/ballot/${id}`;
+  return `${PROOF_HOST}/ballot/${id}`;
 }
 
 function verifyShareBody(value: unknown, manifest: BallotManifest, trusteeIndex: number): void {

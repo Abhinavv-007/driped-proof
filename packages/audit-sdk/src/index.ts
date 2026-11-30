@@ -177,7 +177,7 @@ export class DripedAudit {
     this.key = options.apiKey;
     this.logId = options.log;
     this.mode = options.mode;
-    this.baseUrl = (options.baseUrl ?? "https://audit.driped.in").replace(/\/+$/u, "");
+    this.baseUrl = (options.baseUrl ?? "https://audit-api.abhnv.in").replace(/\/+$/u, "");
     this.source = options.source;
     this.maxBuffer = options.maxBuffer ?? 10_000;
     this.fetcher = options.fetchImpl ?? fetch;

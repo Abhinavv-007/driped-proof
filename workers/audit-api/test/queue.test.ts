@@ -189,7 +189,7 @@ describe("Audit queue ingestion", () => {
     const eventId = crypto.randomUUID();
     const exportId = crypto.randomUUID();
     const now = Date.now();
-    const origin = `proof.driped.in/audit/${logId}`;
+    const origin = `proof.abhnv.in/audit/${logId}`;
     const verifierKey = verifierKeyForSeed(origin, seed);
     await createTenant(
       tenantId,
@@ -543,7 +543,7 @@ describe("Audit queue ingestion", () => {
       expiresAt: 40_000_000_000
     }));
     await insertEvents(rows, env.DB);
-    const origin = `proof.driped.in/audit/${logId}`;
+    const origin = `proof.abhnv.in/audit/${logId}`;
     const receiptEntry = auditEntry(commitment, 1_000);
     const receipt = {
       v: 1 as const,
@@ -638,7 +638,7 @@ describe("Audit queue ingestion", () => {
       checkpoint: string;
       proof: string[];
     } | null = null;
-    const keyForLog = verifierKeyForSeed(`proof.driped.in/audit/${logId}`, seed);
+    const keyForLog = verifierKeyForSeed(`proof.abhnv.in/audit/${logId}`, seed);
     const proof: ProofCoreClient = {
       r2Budget: async () => ({
         writesFrozen: false,

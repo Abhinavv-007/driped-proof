@@ -12,7 +12,7 @@ import { verifierKeyForOrigin } from "../src/keys.js";
 const masterSeed = "00".repeat(32);
 const rootSeed = "11".repeat(32);
 const readKey = "22".repeat(32);
-const origin = "proof.driped.in/rights";
+const origin = "proof.abhnv.in/rights";
 
 interface SequencerNamespace {
   idFromName(name: string): unknown;

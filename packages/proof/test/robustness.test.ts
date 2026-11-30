@@ -668,7 +668,7 @@ describe("strict checkpoint and receipt behavior", () => {
   it("returns verified entry, checkpoint, and cosigners from receipts", () => {
     const receipt = {
       v: 1,
-      origin: "proof.driped.in/root",
+      origin: "proof.abhnv.in/root",
       index: 2,
       entry: vectors.receiptEntry,
       checkpoint: vectors.checkpoint,
@@ -715,7 +715,7 @@ describe("strict checkpoint and receipt behavior", () => {
   ])("returns a clear receipt failure for %s", (_name, change, reason) => {
     const receipt = {
       v: 1,
-      origin: "proof.driped.in/root",
+      origin: "proof.abhnv.in/root",
       index: 2,
       entry: vectors.receiptEntry,
       checkpoint: vectors.checkpoint,
@@ -731,7 +731,7 @@ describe("strict checkpoint and receipt behavior", () => {
   it("applies receipt witness thresholds and validates the expected commitment", () => {
     const receipt = {
       v: 1,
-      origin: "proof.driped.in/root",
+      origin: "proof.abhnv.in/root",
       index: 2,
       entry: vectors.receiptEntry,
       checkpoint: vectors.cosignedCheckpoint,

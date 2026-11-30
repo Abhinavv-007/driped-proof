@@ -11,7 +11,7 @@ import {
 } from "../packages/proof/dist/index.js";
 import { buildBoardPack, messageCommitment, rightsEntry } from "../packages/rights/dist/index.js";
 
-const origin = "proof.driped.in/rights";
+const origin = "proof.abhnv.in/rights";
 const seed = new Uint8Array(32).fill(42);
 const raw = new TextEncoder().encode("From: principal@example.test\r\n\r\nAccess request.\r\n");
 const salt = new Uint8Array(32).fill(17);

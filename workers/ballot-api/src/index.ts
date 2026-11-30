@@ -18,7 +18,7 @@ import {
 
 const app = new Hono<{ Bindings: Env }>();
 app.get("/.well-known/security.txt", (context) => securityTxtResponse(context.req.raw));
-const DEFAULT_ALLOWED_ORIGIN = "https://vote.driped.in";
+const DEFAULT_ALLOWED_ORIGIN = "https://abhnv.in";
 const textEncoder = new TextEncoder();
 type AppContext = Context<{ Bindings: Env }>;
 

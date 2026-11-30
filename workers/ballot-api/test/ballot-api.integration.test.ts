@@ -330,8 +330,8 @@ describe("ballot-api HTTP Worker", () => {
             modules: true,
             compatibilityDate: "2026-08-22",
             bindings: {
-              ALLOWED_ORIGINS: "https://vote.driped.in",
-              PUBLIC_BASE: "https://vote.driped.in",
+              ALLOWED_ORIGINS: "https://abhnv.in/glass-ballot",
+              PUBLIC_BASE: "https://abhnv.in/glass-ballot",
               TURNSTILE_SECRET: "test-turnstile-secret",
               ENVIRONMENT: "test",
               TEST_NOW: "150",
@@ -446,11 +446,11 @@ describe("ballot-api HTTP Worker", () => {
     const created = await request<Tokens>("/v1/elections", {
       method: "POST",
       body: { manifest: fixture.manifest, "cf-turnstile-response": "pass" },
-      origin: "https://vote.driped.in"
+      origin: "https://abhnv.in/glass-ballot"
     });
     expect(created.response.status).toBe(201);
     expect(created.response.headers.get("access-control-allow-origin")).toBe(
-      "https://vote.driped.in"
+      "https://abhnv.in/glass-ballot"
     );
     expect(created.response.headers.get("access-control-allow-credentials")).toBeNull();
     expect(created.response.headers.get("content-security-policy")).toContain("default-src 'none'");
@@ -462,7 +462,7 @@ describe("ballot-api HTTP Worker", () => {
     expectError(blockedOrigin, 403, "origin_not_allowed");
     const preflight = await request("/v1/elections", {
       method: "OPTIONS",
-      origin: "https://vote.driped.in"
+      origin: "https://abhnv.in/glass-ballot"
     });
     expect(preflight.response.status).toBe(204);
     expect(preflight.response.headers.get("access-control-allow-credentials")).toBeNull();
@@ -920,7 +920,7 @@ describe("ballot-api HTTP Worker", () => {
     expect(manifestReceipt.response.status).toBe(200);
     expect(manifestReceipt.body.index).toBe(0);
     expect(manifestReceipt.body.receipt.index).toBe(0);
-    expect(manifestReceipt.body.receipt.origin).toBe(`proof.driped.in/ballot/${manifest.id}`);
+    expect(manifestReceipt.body.receipt.origin).toBe(`proof.abhnv.in/ballot/${manifest.id}`);
 
     for (const index of ["not-an-index", "-1", "9007199254740992"]) {
       const invalid = await request(`/v1/elections/${manifest.id}/entries/${index}/receipt`);

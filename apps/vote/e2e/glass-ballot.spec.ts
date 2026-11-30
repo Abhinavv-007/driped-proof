@@ -6,7 +6,9 @@ import { chunkCredentialKeys } from "../src/credential-chunks";
 import type { BallotManifest } from "../src/model";
 
 const id = "garden-vote-2026";
-const origin = `proof.driped.in/ballot/${id}`;
+const origin = `proof.abhnv.in/ballot/${id}`;
+const appBasePath = (process.env.VITE_BASE_PATH ?? "/").replace(/\/+$/u, "");
+const organizerPath = `${appBasePath}/organize`;
 const previewOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PREVIEW_PORT ?? "4173"}`;
 const apiOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_API_PORT ?? "8787"}`;
 const secret = "A".repeat(43);
@@ -108,6 +110,50 @@ test("serves the deployment Content Security Policy", async ({ page }) => {
     expect(policy).toContain("trusted-types glass-worker glass-turnstile");
   } else {
     expect(policy).not.toContain("challenges.cloudflare.com");
+  }
+});
+
+test("subpath routes survive deep-link reloads", async ({ page }) => {
+  const redirects = await readFile(resolve("dist-host/_redirects"), "utf8");
+  const headers = await readFile(resolve("dist-host/_headers"), "utf8");
+  expect(redirects).toBe(
+    [
+      "/glass-ballot/organize  /glass-ballot/index.html  200",
+      "/glass-ballot/trustee/*  /glass-ballot/index.html  200",
+      "/glass-ballot/e/*  /glass-ballot/index.html  200",
+      ""
+    ].join("\n")
+  );
+  expect(headers).toContain(
+    [
+      "/glass-ballot/*",
+      "! Content-Security-Policy",
+      "! Strict-Transport-Security",
+      "! X-Content-Type-Options",
+      "! Referrer-Policy",
+      "! Permissions-Policy",
+      "! Cross-Origin-Opener-Policy"
+    ].join("\n")
+  );
+  expect(headers.startsWith("/glass-ballot/*\n! Content-Security-Policy\n")).toBe(true);
+  await expect(readFile(resolve("dist/_headers"))).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(readFile(resolve("dist/_redirects"))).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(readFile(resolve("dist/.well-known/security.txt"))).rejects.toMatchObject({
+    code: "ENOENT"
+  });
+  expect((await page.request.get("/glass-ballot/assets/missing.js")).status()).toBe(404);
+
+  await installMocks(page, { value: "ready" });
+  for (const path of [
+    "/glass-ballot/",
+    "/glass-ballot/organize",
+    `/glass-ballot/e/${id}`,
+    `/glass-ballot/e/${id}/vote`
+  ]) {
+    await page.goto(path);
+    await expect(page.locator("h1").first()).toBeVisible();
+    await page.reload();
+    await expect(page.locator("h1").first()).toBeVisible();
   }
 });
 
@@ -373,7 +419,7 @@ test("renders the Turnstile widget only when configured", async ({ page }) => {
 
 test("resumes organizer controls from a validated access kit", async ({ page }) => {
   await installMocks(page, { value: "open" });
-  await page.goto("/organize");
+  await page.goto(organizerPath);
   const accessKit = JSON.stringify({
     election: id,
     organizerToken: token,
@@ -388,6 +434,7 @@ test("resumes organizer controls from a validated access kit", async ({ page }) 
   await expect(page.getByRole("heading", { name: /All rules are public/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Force close election" })).toBeVisible();
   const publicLink = page.getByRole("link", { name: /View public election page/ });
+  await expect(publicLink).toHaveAttribute("href", `${appBasePath}/e/${id}`);
   await expect(publicLink).toHaveAttribute("target", "_blank");
   await expect(publicLink).toHaveAttribute("rel", "noopener noreferrer");
 

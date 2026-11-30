@@ -11,13 +11,13 @@ consistency, and Audit bundles:
 
 ```sh
 node packages/verify-cli/dist/bin.js receipt receipt.json --key "$LOG_VKEY" \
-  --origin proof.driped.in/rights --commitment "$COMMITMENT" \
+  --origin proof.abhnv.in/rights --commitment "$COMMITMENT" \
   --cosigner "$WITNESS_VKEY_1" --cosigner "$WITNESS_VKEY_2" --min-cosigners 2
 node packages/verify-cli/dist/bin.js checkpoint checkpoint.txt --key "$LOG_VKEY" \
   --cosigner "$WITNESS_VKEY_1" --min-cosigners 1
-node packages/verify-cli/dist/bin.js tile-inclusion --base https://proof.driped.in \
+node packages/verify-cli/dist/bin.js tile-inclusion --base https://proof.abhnv.in \
   --index 42 --key "$LOG_VKEY"
-node packages/verify-cli/dist/bin.js consistency --base https://proof.driped.in \
+node packages/verify-cli/dist/bin.js consistency --base https://proof.abhnv.in \
   --old old-checkpoint.txt --key "$LOG_VKEY"
 node packages/verify-cli/dist/bin.js audit audit-export.zip --log-key "$AUDIT_LOG_VKEY"
 ```
@@ -60,7 +60,7 @@ dart test
 
 Application code decodes the receipt JSON to a map and calls
 `verifyReceipt(receipt, logVerifierKey, witnessKeys: pinnedWitnessKeys,
-expectedOrigin: 'proof.driped.in/rights')`. `VerificationResult` reports
+expectedOrigin: 'proof.abhnv.in/rights')`. `VerificationResult` reports
 `origin`, `signature`, `inclusion`, optional `consistency`,
 `cosignatureCount`, `cosignaturesEvaluated`, `pinnedWitnessCount`, and
 `isFinal`; inclusion is `null` until the log signature verifies, and witness

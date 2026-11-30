@@ -315,7 +315,7 @@ func selectedTileVectors(size int) ([]tileVector, []tileVector) {
 
 func signedCheckpoint() (string, string, string, []string, string, string, error) {
 	seed := bytes.Repeat([]byte{0x42}, ed25519.SeedSize)
-	skey, vkey, err := note.GenerateKey(bytes.NewReader(seed), "proof.driped.in/root")
+	skey, vkey, err := note.GenerateKey(bytes.NewReader(seed), "proof.abhnv.in/root")
 	if err != nil {
 		return "", "", "", nil, "", "", err
 	}
@@ -324,7 +324,7 @@ func signedCheckpoint() (string, string, string, []string, string, string, error
 		return "", "", "", nil, "", "", err
 	}
 	cosignerSeed := bytes.Repeat([]byte{0x63}, ed25519.SeedSize)
-	cosignerSKey, cosignerVKey, err := note.GenerateKey(bytes.NewReader(cosignerSeed), "proof.driped.in/witness")
+	cosignerSKey, cosignerVKey, err := note.GenerateKey(bytes.NewReader(cosignerSeed), "proof.abhnv.in/witness")
 	if err != nil {
 		return "", "", "", nil, "", "", err
 	}
@@ -347,7 +347,7 @@ func signedCheckpoint() (string, string, string, []string, string, string, error
 	if !bytes.Equal(treeRootHash[:], treeRoot(entries)) {
 		return "", "", "", nil, "", "", fmt.Errorf("checkpoint root implementations disagree")
 	}
-	body := fmt.Sprintf("proof.driped.in/root\n5\n%s\n", b64(treeRootHash[:]))
+	body := fmt.Sprintf("proof.abhnv.in/root\n5\n%s\n", b64(treeRootHash[:]))
 	encoded, err := note.Sign(&note.Note{Text: body}, signer)
 	if err != nil {
 		return "", "", "", nil, "", "", err

@@ -14,10 +14,10 @@ The origin identifies one independent append-only log:
 
 | Purpose | Origin                              |
 | ------- | ----------------------------------- |
-| Rights  | `proof.driped.in/rights`            |
-| Audit   | `proof.driped.in/audit/<tenant>`    |
-| Ballot  | `proof.driped.in/ballot/<election>` |
-| Root    | `proof.driped.in/root`              |
+| Rights  | `proof.abhnv.in/rights`            |
+| Audit   | `proof.abhnv.in/audit/<tenant>`    |
+| Ballot  | `proof.abhnv.in/ballot/<election>` |
+| Root    | `proof.abhnv.in/root`              |
 
 The Merkle tree uses RFC 6962/9162 SHA-256 hashing (`0x00 || entry` leaves,
 `0x01 || left || right` interior nodes). Tiles use C2SP `tlog-tiles` v1.0.0:
@@ -87,7 +87,7 @@ Base64 SHA-256 hashes in `proof`. The entry bytes are canonical JCS for a
 ```json
 {
   "v": 1,
-  "origin": "proof.driped.in/rights",
+  "origin": "proof.abhnv.in/rights",
   "index": 42,
   "entry": "<base64-encoded canonical LogEntry>",
   "checkpoint": "<complete signed C2SP checkpoint note>",

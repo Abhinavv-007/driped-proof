@@ -1,4 +1,4 @@
-import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { encodeBase64 } from "@driped/proof";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -28,7 +28,12 @@ import {
   scheduleErasure,
   updateEventStatus
 } from "../src/data.js";
-import auditWorker, { app } from "../src/index.js";
+import {
+  app,
+  SCHEDULED_DUE_ERASURE_QUERY_COST,
+  SCHEDULED_ERASURE_QUERY_COST,
+  SCHEDULED_MAINTENANCE_QUERY_RESERVE
+} from "../src/index.js";
 import { runScheduledRpc } from "./scheduled-rpc.js";
 import type { AuditEventRow, Env } from "../src/types.js";
 
@@ -119,6 +124,109 @@ describe("Audit retention and erasure", () => {
       expect(await searchEvents(tenantId, logId, { ...filter, limit: 10 }, env.DB)).toEqual([]);
     }
   });
+
+  it("processes four due erasures in one scheduled tick", async () => {
+    const tenantId = crypto.randomUUID();
+    const logId = "audit-four-due-erasures";
+    await createTenant(
+      tenantId,
+      "four-due-erasures",
+      "Four due erasures",
+      "owner",
+      "four-due-erasures-console",
+      now,
+      env.DB
+    );
+    await createLog(tenantId, logId, "Four due erasures", "hosted", 400, now, env.DB);
+    const hashes = Array.from({ length: 4 }, (_, index) =>
+      (index + 1).toString(16).padStart(64, "0")
+    );
+    for (const hash of hashes) {
+      await scheduleErasure(tenantId, logId, hash, now, 0, "scheduled test", env.DB);
+    }
+
+    await runScheduledRpc(testEnv(), now);
+
+    for (const hash of hashes) {
+      await expect(getErasure(tenantId, logId, hash, env.DB)).resolves.toMatchObject({
+        state: "destroyed"
+      });
+    }
+  });
+
+  it.each([9, 30])(
+    "reserves maintenance queries while draining %i due erasures",
+    async (count) => {
+      const tenantId = crypto.randomUUID();
+      const logId = `audit-due-erasures-${count}`;
+      await createTenant(
+        tenantId,
+        `due-erasures-${count}`,
+        "Due erasures",
+        "owner",
+        `due-erasures-${count}-console`,
+        now,
+        env.DB
+      );
+      await createLog(tenantId, logId, "Due erasures", "hosted", 400, now, env.DB);
+      const hashes = Array.from({ length: count }, (_, index) =>
+        (index + 1).toString(16).padStart(64, "0")
+      );
+      for (const hash of hashes) {
+        await scheduleErasure(tenantId, logId, hash, now, 0, "scheduled test", env.DB);
+      }
+
+      const budget = 40;
+      const perTick = Math.floor(
+        (budget - SCHEDULED_MAINTENANCE_QUERY_RESERVE - SCHEDULED_DUE_ERASURE_QUERY_COST) /
+          SCHEDULED_ERASURE_QUERY_COST
+      );
+      const expectedTicks = Math.ceil(count / perTick);
+      const queryCounts: number[] = [];
+      for (let tick = 0; tick < expectedTicks; tick += 1) {
+        const queries: string[] = [];
+        const countedDb = {
+          prepare(query: string) {
+            queries.push(query);
+            return env.DB.prepare(query);
+          },
+          batch(statements: Parameters<Env["DB"]["batch"]>[0]) {
+            return env.DB.batch(statements);
+          },
+          exec(query: string) {
+            queries.push(...query.split(";").filter((statement) => statement.trim() !== ""));
+            return env.DB.exec(query);
+          }
+        } as unknown as Env["DB"];
+        await expect(
+          runScheduledRpc(
+            testEnv({
+              DB: countedDb,
+              TEST_SCHEDULED_D1_QUERY_BUDGET: String(budget)
+            }),
+            now + tick * 300_000
+          )
+        ).resolves.toBeUndefined();
+        queryCounts.push(queries.length);
+        expect(queries.length).toBeLessThanOrEqual(budget);
+        expect(queries.some((query) => query.includes("DELETE FROM rate_limits"))).toBe(true);
+        expect(queries.some((query) => query.includes("WHERE (status = 'pending' OR"))).toBe(true);
+        expect(queries.some((query) => query.includes("FROM audit_exports WHERE created_at <"))).toBe(
+          true
+        );
+        expect(
+          queries.some((query) => query.includes("state = 'expired' AND cursor = 'cleanup'"))
+        ).toBe(true);
+        expect(queries.some((query) => query.includes("WHERE expires_at <= ?"))).toBe(true);
+      }
+      expect(queryCounts).toHaveLength(expectedTicks);
+      for (const hash of hashes) {
+        await expect(getErasure(tenantId, logId, hash, env.DB)).resolves.toMatchObject({
+          state: "destroyed"
+        });
+      }
+    }
+  );
 
   it("clears deferred ciphertext when erasing a subject", async () => {
     const tenantId = crypto.randomUUID();
@@ -525,7 +633,7 @@ describe("Audit retention and erasure", () => {
     await claimAlertEventWindow(alertId, "", now - 60_000, now, Math.floor(now / 1000), env.DB);
 
     let statements = 0;
-    const budget = 600;
+    const budget = 40;
     const baseDb = env.DB;
     const budgetDb = {
       prepare(query: string) {
@@ -576,7 +684,7 @@ describe("Audit retention and erasure", () => {
     expect(remaining?.count).toBeGreaterThan(0);
   });
 
-  it("drains retention in budgeted chunks and finishes queued continuations", async () => {
+  it("drains 100 hosted expirations over bounded ticks without starving maintenance", async () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-retention-continuation";
     await createTenant(
@@ -589,7 +697,7 @@ describe("Audit retention and erasure", () => {
       env.DB
     );
     await createLog(tenantId, logId, "Retention continuation", "hosted", 400, now, env.DB);
-    const events = Array.from({ length: 1_000 }, (_, index): AuditEventRow => ({
+    const events = Array.from({ length: 100 }, (_, index): AuditEventRow => ({
       tenantId,
       logId,
       eventId: `retention-event-${String(index).padStart(4, "0")}`,
@@ -609,17 +717,16 @@ describe("Audit retention and erasure", () => {
       expiresAt: now
     }));
     await insertEvents(events, env.DB);
+    await env.DB.prepare(
+      "INSERT INTO rate_limits (kind, subject, window_start, count) VALUES (?, ?, ?, ?)"
+    )
+      .bind("scheduled-test", "old", Math.floor(now / 60_000) * 60_000 - 60_000, 1)
+      .run();
 
     const retentionJobs: Array<{ type: "retention" }> = [];
     const send = vi.fn(async (message: { type: "retention" }) => {
       retentionJobs.push(message);
     });
-    const scheduledEnv = testEnv({
-      AUDIT_EXPORT: { send }
-    });
-
-    await runScheduledRpc(scheduledEnv, now);
-
     const remaining = async () =>
       (
         await env.DB.prepare(
@@ -628,31 +735,44 @@ describe("Audit retention and erasure", () => {
           .bind(tenantId, logId)
           .first<{ count: number }>()
       )?.count ?? 0;
-    expect(1_000 - (await remaining())).toBeGreaterThan(200);
-    expect(send).toHaveBeenCalledWith({ type: "retention" });
-
-    let processedJobs = 0;
-    while (processedJobs < retentionJobs.length && processedJobs < 10) {
-      const message = retentionJobs[processedJobs];
-      if (message === undefined) throw new Error("missing queued retention message");
-      const batch = createMessageBatch("audit-export", [
-        {
-          id: `retention-${processedJobs}`,
-          timestamp: new Date(now),
-          attempts: 1,
-          body: message
+    const queryCounts: number[] = [];
+    for (let tick = 0; tick < 20; tick += 1) {
+      let queryCount = 0;
+      const countedDb = {
+        prepare(query: string) {
+          queryCount += 1;
+          return env.DB.prepare(query);
+        },
+        batch(statements: Parameters<Env["DB"]["batch"]>[0]) {
+          return env.DB.batch(statements);
+        },
+        exec(query: string) {
+          queryCount += query.split(";").filter((statement) => statement.trim() !== "").length;
+          return env.DB.exec(query);
         }
-      ]);
-      const context = createExecutionContext();
-      await auditWorker.queue(batch, scheduledEnv, context);
-      expect((await getQueueResult(batch, context)).explicitAcks).toEqual([
-        `retention-${processedJobs}`
-      ]);
-      processedJobs += 1;
+      } as unknown as Env["DB"];
+      await runScheduledRpc(
+        testEnv({
+          DB: countedDb,
+          AUDIT_EXPORT: { send },
+          TEST_SCHEDULED_D1_QUERY_BUDGET: "40"
+        }),
+        now + tick * 300_000
+      );
+      queryCounts.push(queryCount);
+      expect(queryCount).toBeLessThan(40);
+      if ((await remaining()) === 0) break;
     }
 
-    expect(processedJobs).toBeLessThan(10);
     expect(await remaining()).toBe(0);
-    expect(retentionJobs.length).toBe(processedJobs);
+    expect(queryCounts.length).toBeGreaterThan(1);
+    expect(Math.max(...queryCounts)).toBeLessThan(40);
+    expect(retentionJobs.length).toBeGreaterThan(1);
+    const expiredRateLimit = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM rate_limits WHERE kind = ? AND subject = ?"
+    )
+      .bind("scheduled-test", "old")
+      .first<{ count: number }>();
+    expect(expiredRateLimit?.count).toBe(0);
   });
 });

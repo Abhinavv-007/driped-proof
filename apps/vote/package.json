@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.vite.json && vite build && node scripts/finalize-pages-headers.mjs",
+    "build:abhnv": "VITE_BASE_PATH=/glass-ballot/ VITE_PUBLIC_BASE=https://abhnv.in/glass-ballot VITE_BALLOT_API=https://ballot-api.abhnv.in pnpm build",
     "preview": "vite preview --host 127.0.0.1",
     "preview:e2e": "node scripts/preview-with-headers.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.vite.json",
@@ -12,7 +13,9 @@
     "test:watch": "vitest",
     "build:e2e-workers": "pnpm --filter @driped/proof-core-worker... build && pnpm --filter @driped/proof-core-worker exec wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml && pnpm --filter @driped/ballot-api-worker... build && pnpm --filter @driped/ballot-api-worker exec wrangler deploy --dry-run --outdir dist/worker-bundle --config wrangler.toml",
     "build:e2e": "VITE_BALLOT_API=http://127.0.0.1:${PLAYWRIGHT_API_PORT:-8787} VITE_PUBLIC_BASE=http://127.0.0.1:${PLAYWRIGHT_PREVIEW_PORT:-4173} vite build && VITE_BALLOT_API=http://127.0.0.1:${PLAYWRIGHT_API_PORT:-8787} node scripts/finalize-pages-headers.mjs",
+    "build:e2e:abhnv": "VITE_BASE_PATH=/glass-ballot/ VITE_BALLOT_API=http://127.0.0.1:${PLAYWRIGHT_API_PORT:-8787} VITE_PUBLIC_BASE=http://127.0.0.1:${PLAYWRIGHT_PREVIEW_PORT:-4173}/glass-ballot vite build && VITE_BASE_PATH=/glass-ballot/ VITE_BALLOT_API=http://127.0.0.1:${PLAYWRIGHT_API_PORT:-8787} node scripts/finalize-pages-headers.mjs",
     "test:e2e": "pnpm build:e2e-workers && pnpm build:e2e && playwright test",
+    "test:e2e:abhnv": "PLAYWRIGHT_PREVIEW_PORT=4174 PLAYWRIGHT_API_PORT=8788 pnpm build:e2e-workers && PLAYWRIGHT_PREVIEW_PORT=4174 PLAYWRIGHT_API_PORT=8788 pnpm build:e2e:abhnv && PLAYWRIGHT_PREVIEW_PORT=4174 PLAYWRIGHT_API_PORT=8788 VITE_BASE_PATH=/glass-ballot/ playwright test e2e/glass-ballot.spec.ts --grep 'subpath routes|resumes organizer controls'",
     "start:e2e-services": "node scripts/e2e-services.mjs"
   },
   "dependencies": {

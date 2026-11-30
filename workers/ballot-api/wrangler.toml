@@ -3,11 +3,11 @@ main = "src/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = true
 account_id = "caaede3eeaf98e784d6573d4d03abfca"
-routes = [{ pattern = "ballot-api.driped.in", custom_domain = true }]
+routes = [{ pattern = "ballot-api.abhnv.in", custom_domain = true }]
 
 [vars]
-ALLOWED_ORIGINS = "https://vote.driped.in"
-PUBLIC_BASE = "https://vote.driped.in"
+ALLOWED_ORIGINS = "https://abhnv.in"
+PUBLIC_BASE = "https://abhnv.in/glass-ballot"
 ENVIRONMENT = "production"
 
 [[durable_objects.bindings]]

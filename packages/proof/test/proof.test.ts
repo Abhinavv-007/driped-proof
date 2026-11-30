@@ -229,8 +229,8 @@ describe("protocol encodings and receipt verification", () => {
         .cosigners
     ).toHaveLength(1);
     const seed = new Uint8Array(32).fill(0x42);
-    expect(verifierKeyForSeed("proof.driped.in/root", seed)).toBe(vectors.verifierKey);
-    expect(signNote(formatCheckpoint(checkpoint), "proof.driped.in/root", seed)).toBe(
+    expect(verifierKeyForSeed("proof.abhnv.in/root", seed)).toBe(vectors.verifierKey);
+    expect(signNote(formatCheckpoint(checkpoint), "proof.abhnv.in/root", seed)).toBe(
       vectors.checkpoint
     );
     expect(() => parseCheckpoint(`origin\n01\n${encodeBase64(new Uint8Array(32))}\n`)).toThrow();
@@ -238,7 +238,7 @@ describe("protocol encodings and receipt verification", () => {
 
     const receipt = {
       v: 1 as const,
-      origin: "proof.driped.in/root",
+      origin: "proof.abhnv.in/root",
       index: 2,
       entry: vectors.receiptEntry,
       checkpoint: vectors.checkpoint,

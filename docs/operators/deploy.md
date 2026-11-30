@@ -7,9 +7,21 @@ Never commit production seeds or credentials.
 
 ## Deployment order
 
-Deploy `audit-api` before Proof Core. Proof Core's `AUDIT` service binding targets
-the named `AuditEntrypoint` RPC exported by `driped-audit-api`, so that target
-must exist before Proof Core is deployed with the binding.
+Audit API binds to Proof Core, and Proof Core binds back to Audit API's named
+`AuditEntrypoint` RPC. Keep both target Workers present during routine deploys.
+For a fresh account, Wrangler's remote behavior for a missing service-binding
+target has not been established: this handoff does not deploy a throwaway
+Worker, and `wrangler deploy --dry-run` cannot validate remote target existence.
+If Cloudflare rejects a missing target, bootstrap Proof Core without `AUDIT`,
+deploy Audit API, then deploy the full Proof Core config. No bootstrap
+environment is configured until that remote probe is authorized and run.
+
+The public service hosts are `proof.abhnv.in`, `witness-1.abhnv.in` through
+`witness-3.abhnv.in`, `ballot-api.abhnv.in`, `rights-api.abhnv.in`, and
+`audit-api.abhnv.in`. New log origins use `proof.abhnv.in/<kind>/<id>`; the
+root and Rights origins are `proof.abhnv.in/root` and
+`proof.abhnv.in/rights`. Registry startup removes rows for other hosts but
+preserves its separate R2-budget state.
 
 ## Proof Core
 
@@ -118,6 +130,9 @@ wrangler secret put CF_ANALYTICS_TOKEN
 - No cron trigger. `AuditEntrypoint.runScheduled(scheduledTime)` is called by
   Proof Core at five-minute boundaries, before Proof Core's R2-frozen early
   return. Audit checks `env.PROOF.r2Budget()` itself before budget-gated work.
+- Each Audit scheduled tick caps D1 statements at 40. It bounds cleanup batches
+  and drains expired hosted events in small chunks after maintenance, leaving
+  D1 headroom for later maintenance and continuing remaining work on later ticks.
 
 ### Bootstrap without the console
 
@@ -129,7 +144,7 @@ plaintext key only to a new mode-600 file and prints the D1 SQL to stdout:
 
 ```sh
 umask 077
-pnpm --filter @driped/audit-api-worker exec jiti scripts/bootstrap.ts \
+pnpm --filter @driped/audit-api-worker bootstrap -- \
   --tenant "$AUDIT_OWNER_UID" \
   --tenant-name "driped-web" \
   --log "driped-web" \

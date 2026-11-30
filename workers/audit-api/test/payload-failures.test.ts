@@ -43,7 +43,7 @@ describe("Audit payload failures", () => {
     const logId = "audit-expired-subject";
     const exportId = crypto.randomUUID();
     const subject = "employee@example.test";
-    const verifierKey = verifierKeyForSeed(`proof.driped.in/audit/${logId}`, seed);
+    const verifierKey = verifierKeyForSeed(`proof.abhnv.in/audit/${logId}`, seed);
     const testEnv = Object.assign(Object.create(env), {
       PROOF: {} as ProofCoreClient,
       AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(8)),
@@ -91,12 +91,12 @@ describe("Audit payload failures", () => {
     const root = rootFromLeaves([entry]);
     const checkpoint = signNote(
       formatCheckpoint({
-        origin: `proof.driped.in/audit/${logId}`,
+        origin: `proof.abhnv.in/audit/${logId}`,
         size: 1n,
         root,
         extensions: []
       }),
-      `proof.driped.in/audit/${logId}`,
+      `proof.abhnv.in/audit/${logId}`,
       seed
     );
     await createExport(
@@ -153,7 +153,7 @@ describe("Audit payload failures", () => {
     const exportId = crypto.randomUUID();
     const subject = "employee@example.test";
     const testNow = Date.now();
-    const verifierKey = verifierKeyForSeed(`proof.driped.in/audit/${logId}`, seed);
+    const verifierKey = verifierKeyForSeed(`proof.abhnv.in/audit/${logId}`, seed);
     const testEnv = Object.assign(Object.create(env), {
       PROOF: {} as ProofCoreClient,
       AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(9)),
@@ -222,12 +222,12 @@ describe("Audit payload failures", () => {
     const root = rootFromLeaves(entries);
     const checkpoint = signNote(
       formatCheckpoint({
-        origin: `proof.driped.in/audit/${logId}`,
+        origin: `proof.abhnv.in/audit/${logId}`,
         size: 2n,
         root,
         extensions: []
       }),
-      `proof.driped.in/audit/${logId}`,
+      `proof.abhnv.in/audit/${logId}`,
       seed
     );
     await createExport(
@@ -284,7 +284,7 @@ describe("Audit payload failures", () => {
     const tenantId = crypto.randomUUID();
     const logId = "audit-export-corrupt";
     const exportId = crypto.randomUUID();
-    const verifierKey = verifierKeyForSeed(`proof.driped.in/audit/${logId}`, seed);
+    const verifierKey = verifierKeyForSeed(`proof.abhnv.in/audit/${logId}`, seed);
     const testEnv = Object.assign(Object.create(env), {
       PROOF: {} as ProofCoreClient,
       AUDIT_MASTER_KEY: encodeBase64(new Uint8Array(32).fill(8)),
@@ -324,12 +324,12 @@ describe("Audit payload failures", () => {
     const entry = auditEntry("0".repeat(64), now);
     const checkpoint = signNote(
       formatCheckpoint({
-        origin: `proof.driped.in/audit/${logId}`,
+        origin: `proof.abhnv.in/audit/${logId}`,
         size: 1n,
         root: rootFromLeaves([entry]),
         extensions: []
       }),
-      `proof.driped.in/audit/${logId}`,
+      `proof.abhnv.in/audit/${logId}`,
       seed
     );
     await createExport(

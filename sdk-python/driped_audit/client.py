@@ -157,7 +157,7 @@ class AuditClient:
         api_key: str,
         log: str,
         mode: str,
-        base_url: str = "https://audit.driped.in",
+        base_url: str = "https://audit-api.abhnv.in",
         source: str | None = None,
         heartbeat_seconds: int = 300,
         max_buffer: int = 10_000,

@@ -197,8 +197,10 @@ function responseGuard<T>(guard: Guard<T>, value: unknown): T {
   return value;
 }
 
-const apiBase =
-  (import.meta.env.VITE_BALLOT_API as string | undefined) ?? "https://ballot-api.driped.in";
+const PROOF_HOST = "proof.abhnv.in";
+const DEFAULT_BALLOT_API = "https://ballot-api.abhnv.in";
+const DEFAULT_PUBLIC_BASE = "https://abhnv.in/glass-ballot";
+const apiBase = (import.meta.env.VITE_BALLOT_API as string | undefined) ?? DEFAULT_BALLOT_API;
 
 async function request<T>(
   path: string,
@@ -380,7 +382,7 @@ export function pinnedLogKey(origin: string): string | undefined {
 }
 
 export function expectedBallotOrigin(id: string): string {
-  return `proof.driped.in/ballot/${id}`;
+  return `${PROOF_HOST}/ballot/${id}`;
 }
 
 export function assertBallotIdentity(
@@ -396,5 +398,5 @@ export function assertBallotIdentity(
 }
 
 export function publicBaseUrl(): string {
-  return (import.meta.env.VITE_PUBLIC_BASE as string | undefined) ?? "https://vote.driped.in";
+  return (import.meta.env.VITE_PUBLIC_BASE as string | undefined) ?? DEFAULT_PUBLIC_BASE;
 }
