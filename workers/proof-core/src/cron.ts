@@ -10,7 +10,7 @@ import {
   verifyConsistency,
   type Hash
 } from "@driped/proof";
-import { originPath } from "./origins.js";
+import { isCurrentOrigin, originPath, ROOT_ORIGIN } from "./origins.js";
 import { verifierKeyForOrigin } from "./keys.js";
 import { parseWitnesses } from "./witness-config.js";
 import type { Env, RegistryOrigin, WitnessConfig } from "./types.js";
@@ -21,8 +21,6 @@ import {
   r2BudgetLimits,
   usageUnknownBudget
 } from "./r2-budget.js";
-
-const ROOT_ORIGIN = "proof.driped.in/root";
 
 interface TreeReader {
   readTiles(paths: readonly string[]): Promise<Uint8Array[]>;
@@ -61,6 +59,7 @@ async function monitorOrigins(
   const store = registry(env);
   const fullSweep = new Date(controller.scheduledTime).getUTCMinutes() === 0;
   for (const origin of origins) {
+    if (!isCurrentOrigin(origin.origin)) continue;
     if (!fullSweep && origin.size === origin.last_seen_size) continue;
     try {
       const checkpoint = parseCheckpoint(await checkpointText(env, origin.origin));
@@ -233,7 +232,10 @@ export async function runScheduled(
   await monitorOrigins(env, origins, controller);
 
   const changed = origins.filter(
-    (origin) => origin.origin !== ROOT_ORIGIN && origin.size > origin.last_root_logged_size
+    (origin) =>
+      isCurrentOrigin(origin.origin) &&
+      origin.origin !== ROOT_ORIGIN &&
+      origin.size > origin.last_root_logged_size
   );
   const rootRecord = await store.getOrigin(ROOT_ORIGIN);
   const oldRootSize = rootRecord?.last_cosigned_root_size ?? 0n;

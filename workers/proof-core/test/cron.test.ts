@@ -20,7 +20,7 @@ import {
 } from "../../witness/src/protocol.js";
 
 const env = workerEnv as unknown as Env;
-const rootOrigin = "proof.driped.in/root";
+const rootOrigin = "proof.abhnv.in/root";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -211,15 +211,48 @@ describe("proof-core scheduled root and witness flow", () => {
     expect(listOrigins).not.toHaveBeenCalled();
   });
 
+  it("skips foreign Registry rows without throwing", async () => {
+    const now = 300_000;
+    const legacyOrigin = `${["proof", "driped", "in"].join(".")}/app/old-test`;
+    const budget = {
+      readsFrozen: false,
+      writesFrozen: false,
+      reasons: [],
+      storageBytes: 0,
+      classA: 0,
+      classB: 0,
+      checkedAt: now
+    };
+    const { env, listOrigins } = scheduledTestEnv(budget, undefined);
+    listOrigins.mockImplementation(async () => [
+      {
+        origin: legacyOrigin,
+        visibility: "public",
+        size: 1n,
+        root: new Uint8Array(32),
+        updated_at: now,
+        last_root_logged_size: 0n,
+        last_cosigned_root_size: 0n,
+        last_seen_size: 0n,
+        last_seen_root: new Uint8Array(32)
+      }
+    ] as never[]);
+    stubR2UsageFetch();
+
+    await expect(runScheduledWithoutAudit({ scheduledTime: now } as ScheduledController, env))
+      .resolves.toBeUndefined();
+    expect(listOrigins).toHaveBeenCalledOnce();
+  });
+
   it("anchors changed logs and accepts two distinct witness cosignatures", async () => {
-    const logOrigin = "proof.driped.in/ballot/cron-witness";
+    const logOrigin = "proof.abhnv.in/ballot/cron-witness";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
     await sequencer.enqueue(logOrigin, [makeEntry()]);
 
     const configs = [
-      { name: "witness-1.driped.in", seed: "01".repeat(32), host: "witness-1.test" },
-      { name: "witness-2.driped.in", seed: "02".repeat(32), host: "witness-2.test" },
-      { name: "witness-3.driped.in", seed: "03".repeat(32), host: "witness-3.test", fail: true }
+      { name: "witness-1.abhnv.in", seed: "01".repeat(32), host: "witness-1.test" },
+      { name: "witness-2.abhnv.in", seed: "02".repeat(32), host: "witness-2.test" },
+      { name: "witness-3.abhnv.in", seed: "03".repeat(32), host: "witness-3.test", fail: true }
     ];
     const witnessEntries = configs.map(({ name, seed, host }) => ({
       name,
@@ -252,7 +285,7 @@ describe("proof-core scheduled root and witness flow", () => {
         requestSizes.set(host, requestedSizes);
         const store = stores.get(witness.name);
         if (store === undefined) throw new Error("Missing witness test store");
-        if (witness.name === "witness-2.driped.in" && requestedSizes.length === 1) {
+        if (witness.name === "witness-2.abhnv.in" && requestedSizes.length === 1) {
           const parsed = parseWitnessRequestBody(requestBody);
           const current = parseCheckpoint(parsed.checkpoint);
           await store.put(rootOrigin, { size: current.size, root: current.root });
@@ -287,8 +320,8 @@ describe("proof-core scheduled root and witness flow", () => {
       { minCosigners: 2 }
     );
     expect(verified.cosigners.map((cosigner) => cosigner.name).sort()).toEqual([
-      "witness-1.driped.in",
-      "witness-2.driped.in"
+      "witness-1.abhnv.in",
+      "witness-2.abhnv.in"
     ]);
     expect(() =>
       verifyCheckpoint(
@@ -308,12 +341,12 @@ describe("proof-core scheduled root and witness flow", () => {
   });
 
   it("does not overwrite a newer root checkpoint after witness signing", async () => {
-    const logOrigin = "proof.driped.in/ballot/root-rollback";
+    const logOrigin = "proof.abhnv.in/ballot/root-rollback";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
     await sequencer.enqueue(logOrigin, [makeEntry()]);
     const configs = [
-      { name: "rollback-1.driped.in", seed: "11".repeat(32), host: "rollback-1.test" },
-      { name: "rollback-2.driped.in", seed: "12".repeat(32), host: "rollback-2.test" }
+      { name: "rollback-1.abhnv.in", seed: "11".repeat(32), host: "rollback-1.test" },
+      { name: "rollback-2.abhnv.in", seed: "12".repeat(32), host: "rollback-2.test" }
     ];
     const witnessEntries = configs.map(({ name, seed, host }) => ({
       name,
@@ -348,7 +381,7 @@ describe("proof-core scheduled root and witness flow", () => {
           WITNESS_NAME: witness.name
         };
         const response = await handleAddCheckpoint(request, witnessEnv, store);
-        if (witness.name === "rollback-2.driped.in") {
+        if (witness.name === "rollback-2.abhnv.in") {
           await rootSequencer.enqueue(rootOrigin, [makeEntry()]);
           const object = await env.TILES.get("root/checkpoint");
           if (object === null) throw new Error("New root checkpoint was not published");
@@ -379,7 +412,7 @@ describe("proof-core scheduled root and witness flow", () => {
   });
 
   it("anchors a signed source checkpoint that is newer than the registry snapshot", async () => {
-    const logOrigin = "proof.driped.in/ballot/newer-source-checkpoint";
+    const logOrigin = "proof.abhnv.in/ballot/newer-source-checkpoint";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
     await sequencer.enqueue(logOrigin, [makeEntry()]);
     const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
@@ -425,13 +458,13 @@ describe("proof-core scheduled root and witness flow", () => {
   });
 
   it("retries an uncosigned root checkpoint until the witness quorum recovers", async () => {
-    const logOrigin = "proof.driped.in/ballot/quorum-retry";
+    const logOrigin = "proof.abhnv.in/ballot/quorum-retry";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
     await sequencer.enqueue(logOrigin, [makeEntry()]);
     const configs = [
-      { name: "quorum-1.driped.in", seed: "04".repeat(32), host: "quorum-1.test" },
-      { name: "quorum-2.driped.in", seed: "05".repeat(32), host: "quorum-2.test" },
-      { name: "quorum-3.driped.in", seed: "06".repeat(32), host: "quorum-3.test" }
+      { name: "quorum-1.abhnv.in", seed: "04".repeat(32), host: "quorum-1.test" },
+      { name: "quorum-2.abhnv.in", seed: "05".repeat(32), host: "quorum-2.test" },
+      { name: "quorum-3.abhnv.in", seed: "06".repeat(32), host: "quorum-3.test" }
     ];
     const witnessEntries = configs.map(({ name, seed, host }) => ({
       name,
@@ -507,7 +540,7 @@ describe("proof-core scheduled root and witness flow", () => {
   });
 
   it("records an alert when a signed checkpoint changes root without changing size", async () => {
-    const logOrigin = "proof.driped.in/ballot/monitor-alert";
+    const logOrigin = "proof.abhnv.in/ballot/monitor-alert";
     const sequencer = env.SEQUENCER.get(env.SEQUENCER.idFromName(logOrigin));
     await sequencer.enqueue(logOrigin, [makeEntry()]);
     const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
@@ -544,7 +577,7 @@ describe("proof-core scheduled root and witness flow", () => {
       }
     );
 
-    const response = await SELF.fetch("https://proof.driped.in/alerts");
+    const response = await SELF.fetch("https://proof.abhnv.in/alerts");
     const alerts = (await response.json()) as Array<{ origin: string; message: string }>;
     expect(
       alerts.some(
