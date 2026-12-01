@@ -586,12 +586,7 @@ app.post("/v1/console/logs/:logId/keys", async (context) => {
   ) {
     throw new HttpFailure(400, "invalid_request");
   }
-  const generated = buildConsoleApiKey(
-    log,
-    label,
-    body.scopes,
-    currentTime(context.env)
-  );
+  const generated = buildConsoleApiKey(log, label, body.scopes, currentTime(context.env));
   await insertApiKey(generated, context.env.DB);
   await recordConsoleAction(
     context.env,
@@ -867,12 +862,7 @@ app.get("/v1/console/logs/:logId/exports/:exportId", async (context) => {
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
   if (
-    await hasDueErasureForLog(
-      log.tenantId,
-      log.logId,
-      currentTime(context.env),
-      context.env.DB
-    )
+    await hasDueErasureForLog(log.tenantId, log.logId, currentTime(context.env), context.env.DB)
   ) {
     return context.json({ error: "erasure_pending" }, 409);
   }
@@ -1028,12 +1018,7 @@ app.get("/v1/logs/:logId/exports/:exportId", async (context) => {
   if (exported.state === "expired") return context.json({ state: "expired" }, 410);
   if (exported.objectKey === null) throw new HttpFailure(404, "not_found");
   if (
-    await hasDueErasureForLog(
-      log.tenantId,
-      log.logId,
-      currentTime(context.env),
-      context.env.DB
-    )
+    await hasDueErasureForLog(log.tenantId, log.logId, currentTime(context.env), context.env.DB)
   ) {
     return context.json({ error: "erasure_pending" }, 409);
   }
@@ -1126,7 +1111,9 @@ async function runScheduled(
         const value = Reflect.get(target, property, target) as unknown;
         if (property === "bind" && typeof value === "function") {
           return (...args: unknown[]) =>
-            countedStatement((value as (...values: unknown[]) => D1PreparedStatement).apply(target, args));
+            countedStatement(
+              (value as (...values: unknown[]) => D1PreparedStatement).apply(target, args)
+            );
         }
         if (
           ["run", "all", "first", "raw"].includes(String(property)) &&
@@ -1165,9 +1152,7 @@ async function runScheduled(
   const erasureLimit = Math.max(
     0,
     Math.floor(
-      (d1QueryBudget -
-        SCHEDULED_MAINTENANCE_QUERY_RESERVE -
-        SCHEDULED_DUE_ERASURE_QUERY_COST) /
+      (d1QueryBudget - SCHEDULED_MAINTENANCE_QUERY_RESERVE - SCHEDULED_DUE_ERASURE_QUERY_COST) /
         SCHEDULED_ERASURE_QUERY_COST
     )
   );
@@ -1185,7 +1170,10 @@ async function runScheduled(
     await markExportExpired(exported.exportId, scheduledEnv.DB);
   }
   await requeuePendingEvents(scheduledEnv, now);
-  for (const exported of await pendingExpiredExports(EXPIRED_EXPORT_CLEANUP_LIMIT, scheduledEnv.DB)) {
+  for (const exported of await pendingExpiredExports(
+    EXPIRED_EXPORT_CLEANUP_LIMIT,
+    scheduledEnv.DB
+  )) {
     await cleanupExpiredExport(scheduledEnv, exported);
   }
   await deleteCleanedExpiredExports(now - 7 * 86_400_000, 1, scheduledEnv.DB);
@@ -1198,15 +1186,16 @@ async function runScheduled(
     !budget.writesFrozen &&
     queryCount + SCHEDULED_HEARTBEAT_SCAN_QUERY_COST <= d1QueryBudget
   ) {
-    const candidates = await heartbeatCandidates(
-      scheduledEnv.DB,
-      1,
-      Math.floor(now / 300_000)
-    );
+    const candidates = await heartbeatCandidates(scheduledEnv.DB, 1, Math.floor(now / 300_000));
     for (const candidate of candidates) {
       const baseline = candidate.lastHeartbeat ?? candidate.lastEvent;
       if (now - baseline <= 900_000) {
-        await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, scheduledEnv.DB);
+        await clearHeartbeatGap(
+          candidate.tenantId,
+          candidate.logId,
+          candidate.source,
+          scheduledEnv.DB
+        );
         continue;
       }
       if (
@@ -1229,7 +1218,12 @@ async function runScheduled(
             { lastHeartbeat: candidate.lastHeartbeat, baseline }
           );
         } catch (error) {
-          await clearHeartbeatGap(candidate.tenantId, candidate.logId, candidate.source, scheduledEnv.DB);
+          await clearHeartbeatGap(
+            candidate.tenantId,
+            candidate.logId,
+            candidate.source,
+            scheduledEnv.DB
+          );
           throw error;
         }
       }
@@ -1238,11 +1232,7 @@ async function runScheduled(
   if (!budget.readsFrozen && !budget.writesFrozen && queryCount + 2 <= d1QueryBudget) {
     await requeueStaleExports(scheduledEnv, now, 1);
   }
-  await drainExpiredEvents(
-    scheduledEnv,
-    now,
-    d1QueryBudget - queryCount
-  );
+  await drainExpiredEvents(scheduledEnv, now, d1QueryBudget - queryCount);
 }
 
 export class AuditEntrypoint extends WorkerEntrypoint<Env> {
@@ -1252,9 +1242,7 @@ export class AuditEntrypoint extends WorkerEntrypoint<Env> {
         ? Number(this.env.TEST_SCHEDULED_D1_QUERY_BUDGET)
         : SCHEDULED_D1_QUERY_BUDGET;
     const d1QueryBudget =
-      Number.isSafeInteger(testBudget) && testBudget >= 0
-        ? testBudget
-        : SCHEDULED_D1_QUERY_BUDGET;
+      Number.isSafeInteger(testBudget) && testBudget >= 0 ? testBudget : SCHEDULED_D1_QUERY_BUDGET;
     return runScheduled(this.env, scheduledTime, d1QueryBudget);
   }
 }

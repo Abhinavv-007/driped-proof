@@ -123,11 +123,9 @@ describe("proof-core scheduled root and witness flow", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     stubR2UsageFetch();
 
-    await runScheduled(
-      { scheduledTime: now } as ScheduledController,
-      env,
-      { waitUntil } as unknown as ExecutionContext
-    );
+    await runScheduled({ scheduledTime: now } as ScheduledController, env, {
+      waitUntil
+    } as unknown as ExecutionContext);
     await Promise.all(pending);
 
     expect(audit.runScheduled).toHaveBeenCalledExactlyOnceWith(now);
@@ -176,8 +174,9 @@ describe("proof-core scheduled root and witness flow", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     stubR2UsageFetch();
 
-    await expect(runScheduled({ scheduledTime: now } as ScheduledController, env)).resolves
-      .toBeUndefined();
+    await expect(
+      runScheduled({ scheduledTime: now } as ScheduledController, env)
+    ).resolves.toBeUndefined();
 
     expect(audit.runScheduled).toHaveBeenCalledExactlyOnceWith(now);
     expect(error).toHaveBeenCalledWith("Audit scheduled work failed", expect.any(Error));
@@ -224,23 +223,27 @@ describe("proof-core scheduled root and witness flow", () => {
       checkedAt: now
     };
     const { env, listOrigins } = scheduledTestEnv(budget, undefined);
-    listOrigins.mockImplementation(async () => [
-      {
-        origin: legacyOrigin,
-        visibility: "public",
-        size: 1n,
-        root: new Uint8Array(32),
-        updated_at: now,
-        last_root_logged_size: 0n,
-        last_cosigned_root_size: 0n,
-        last_seen_size: 0n,
-        last_seen_root: new Uint8Array(32)
-      }
-    ] as never[]);
+    listOrigins.mockImplementation(
+      async () =>
+        [
+          {
+            origin: legacyOrigin,
+            visibility: "public",
+            size: 1n,
+            root: new Uint8Array(32),
+            updated_at: now,
+            last_root_logged_size: 0n,
+            last_cosigned_root_size: 0n,
+            last_seen_size: 0n,
+            last_seen_root: new Uint8Array(32)
+          }
+        ] as never[]
+    );
     stubR2UsageFetch();
 
-    await expect(runScheduledWithoutAudit({ scheduledTime: now } as ScheduledController, env))
-      .resolves.toBeUndefined();
+    await expect(
+      runScheduledWithoutAudit({ scheduledTime: now } as ScheduledController, env)
+    ).resolves.toBeUndefined();
     expect(listOrigins).toHaveBeenCalledOnce();
   });
 

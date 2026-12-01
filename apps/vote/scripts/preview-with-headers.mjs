@@ -19,13 +19,17 @@ const securityHeaders = headerLines
 const redirects = existsSync(resolve(hostConfig, "_redirects"))
   ? readFileSync(resolve(hostConfig, "_redirects"), "utf8")
       .split(/\r?\n/u)
-      .map((line) => /^\s*(\S+)\s+\S+\s+200\s*$/u.exec(line)?.[1])
-      .filter((path) => path !== undefined)
+      .map((line) => {
+        const match = /^\s*(\S+)\s+(\S+)\s+200\s*$/u.exec(line);
+        return match === null ? undefined : { from: match[1], to: match[2] };
+      })
+      .filter((redirect) => redirect !== undefined)
   : [];
 const globPattern = (path) =>
   new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replaceAll("\\*", ".*")}$`, "u");
 const headerPattern = globPattern(headerSelector);
-const isSpaRoute = (pathname) => redirects.some((path) => globPattern(path).test(pathname));
+const matchingRedirect = (pathname) =>
+  redirects.find(({ from }) => globPattern(from).test(pathname));
 const contentTypes = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
@@ -39,7 +43,8 @@ const contentTypes = new Map([
 const server = createServer((request, response) => {
   let path;
   try {
-    const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+    const requestUrl = new URL(request.url ?? "/", "http://localhost");
+    const pathname = decodeURIComponent(requestUrl.pathname);
     if (basePath !== "" && pathname !== basePath && !pathname.startsWith(`${basePath}/`)) {
       response.writeHead(404).end();
       return;
@@ -49,19 +54,35 @@ const server = createServer((request, response) => {
         ? pathname.slice(basePath.length) || "/"
         : pathname;
     path = resolve(root, `.${relativePath}`);
+    const redirect = matchingRedirect(pathname);
     if (headerPattern.test(pathname)) {
       for (const [name, value] of securityHeaders) response.setHeader(name, value);
     }
     if (relativePath === "/") path = resolve(root, "index.html");
     else if (!existsSync(path) || !statSync(path).isFile()) {
-      if (
-        extname(path) !== "" ||
-        (basePath !== "" && !isSpaRoute(pathname))
-      ) {
+      if (extname(path) !== "" || (basePath !== "" && redirect === undefined)) {
         response.writeHead(404).end();
         return;
       }
-      path = resolve(root, "index.html");
+      if (redirect !== undefined) {
+        const target = new URL(redirect.to, requestUrl);
+        if (target.pathname.endsWith("/index.html")) {
+          response
+            .writeHead(308, {
+              location:
+                target.pathname.replace(/index\.html$/u, "") + (target.search || requestUrl.search)
+            })
+            .end();
+          return;
+        }
+        const targetPath =
+          basePath !== "" && target.pathname.startsWith(`${basePath}/`)
+            ? target.pathname.slice(basePath.length) || "/"
+            : target.pathname;
+        path = targetPath === "/" ? resolve(root, "index.html") : resolve(root, `.${targetPath}`);
+      } else {
+        path = resolve(root, "index.html");
+      }
     }
   } catch {
     response.writeHead(400).end();

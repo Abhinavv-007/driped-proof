@@ -1,4 +1,5 @@
 workers/*/wrangler.toml
+**/.wrangler/
 apps/vote/test-results/
 apps/vote/playwright-report/
 apps/vote/e2e/screenshots/

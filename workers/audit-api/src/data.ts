@@ -325,7 +325,10 @@ export async function createLog(
   testMode = false
 ): Promise<void> {
   const statement = logInsertStatement(tenantId, logId, name, mode, retentionDays, now, testMode);
-  await db.prepare(statement.sql).bind(...statement.values).run();
+  await db
+    .prepare(statement.sql)
+    .bind(...statement.values)
+    .run();
 }
 
 export async function getLog(
@@ -379,7 +382,10 @@ export async function createApiKey(
   db: D1Database
 ): Promise<void> {
   const statement = apiKeyInsertStatement(input);
-  await db.prepare(statement.sql).bind(...statement.values).run();
+  await db
+    .prepare(statement.sql)
+    .bind(...statement.values)
+    .run();
 }
 
 export async function findApiKey(keyHash: string, db: D1Database): Promise<ApiKeyRow | null> {

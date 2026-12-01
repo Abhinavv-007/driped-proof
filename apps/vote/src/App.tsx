@@ -42,78 +42,81 @@ function LazyRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<RouteFallback />}>{children}</Suspense>;
 }
 
-const router = createBrowserRouter([
-  {
-    path: "/",
-    element: <SiteFrame />,
-    children: [
-      {
-        index: true,
-        element: (
-          <LazyRoute>
-            <HomePage />
-          </LazyRoute>
-        )
-      },
-      {
-        path: "organize",
-        element: (
-          <LazyRoute>
-            <OrganizerPage />
-          </LazyRoute>
-        )
-      },
-      {
-        path: "trustee/:id",
-        element: (
-          <LazyRoute>
-            <TrusteePage />
-          </LazyRoute>
-        )
-      },
-      {
-        path: "e/:id",
-        element: (
-          <LazyRoute>
-            <ElectionPage />
-          </LazyRoute>
-        )
-      },
-      {
-        path: "e/:id/vote",
-        element: (
-          <LazyRoute>
-            <VotePage />
-          </LazyRoute>
-        )
-      },
-      {
-        path: "e/:id/verify",
-        element: (
-          <LazyRoute>
-            <VerifyPage />
-          </LazyRoute>
-        )
-      },
-      {
-        path: "e/:id/results",
-        element: (
-          <LazyRoute>
-            <ResultsPage />
-          </LazyRoute>
-        )
-      },
-      {
-        path: "*",
-        element: (
-          <LazyRoute>
-            <NotFoundPage />
-          </LazyRoute>
-        )
-      }
-    ]
-  }
-], { basename: import.meta.env.BASE_URL.replace(/\/+$/, "") || "/" });
+const router = createBrowserRouter(
+  [
+    {
+      path: "/",
+      element: <SiteFrame />,
+      children: [
+        {
+          index: true,
+          element: (
+            <LazyRoute>
+              <HomePage />
+            </LazyRoute>
+          )
+        },
+        {
+          path: "organize",
+          element: (
+            <LazyRoute>
+              <OrganizerPage />
+            </LazyRoute>
+          )
+        },
+        {
+          path: "trustee/:id",
+          element: (
+            <LazyRoute>
+              <TrusteePage />
+            </LazyRoute>
+          )
+        },
+        {
+          path: "e/:id",
+          element: (
+            <LazyRoute>
+              <ElectionPage />
+            </LazyRoute>
+          )
+        },
+        {
+          path: "e/:id/vote",
+          element: (
+            <LazyRoute>
+              <VotePage />
+            </LazyRoute>
+          )
+        },
+        {
+          path: "e/:id/verify",
+          element: (
+            <LazyRoute>
+              <VerifyPage />
+            </LazyRoute>
+          )
+        },
+        {
+          path: "e/:id/results",
+          element: (
+            <LazyRoute>
+              <ResultsPage />
+            </LazyRoute>
+          )
+        },
+        {
+          path: "*",
+          element: (
+            <LazyRoute>
+              <NotFoundPage />
+            </LazyRoute>
+          )
+        }
+      ]
+    }
+  ],
+  { basename: import.meta.env.BASE_URL.replace(/\/+$/, "") || "/" }
+);
 
 export function App() {
   return (

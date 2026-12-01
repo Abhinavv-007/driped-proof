@@ -200,9 +200,7 @@ describe("tlog witness protocol", () => {
 
   it("exposes the verifier key using the configured witness name", async () => {
     const { witnessVerifierKey } = await import("../src/protocol.js");
-    expect(witnessVerifierKey(env.WITNESS_SEED, env.WITNESS_NAME)).toContain(
-      "witness-1.abhnv.in+"
-    );
+    expect(witnessVerifierKey(env.WITNESS_SEED, env.WITNESS_NAME)).toContain("witness-1.abhnv.in+");
     expect(decodeHex(env.WITNESS_SEED)).toHaveLength(32);
   });
 });

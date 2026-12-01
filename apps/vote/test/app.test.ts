@@ -340,6 +340,44 @@ describe("Turnstile integration", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it("writes directory-targeted subpath rewrites to the host config", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vote-pages-subpath-"));
+    const distPath = join(directory, "dist");
+    const hostConfigPath = join(directory, "dist-host");
+    const script = fileURLToPath(new URL("../scripts/finalize-pages-headers.mjs", import.meta.url));
+    const env = {
+      ...process.env,
+      MODE: "production",
+      VITE_BASE_PATH: "/glass-ballot/"
+    };
+    delete env.VITE_BALLOT_API;
+    delete env.VITE_TURNSTILE_SITEKEY;
+    try {
+      await mkdir(distPath);
+      await writeFile(
+        join(distPath, "_headers"),
+        "/*\n  Content-Security-Policy: default-src 'self'\n"
+      );
+      await writeFile(join(distPath, "_redirects"), "/old  /old.html  301\n");
+      execFileSync(process.execPath, [script], { cwd: directory, env });
+
+      expect(await readFile(join(hostConfigPath, "_redirects"), "utf8")).toBe(
+        [
+          "/glass-ballot/organize  /glass-ballot/  200",
+          "/glass-ballot/trustee/*  /glass-ballot/  200",
+          "/glass-ballot/e/*  /glass-ballot/  200",
+          ""
+        ].join("\n")
+      );
+      await expect(readFile(join(distPath, "_headers"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(join(distPath, "_redirects"))).rejects.toMatchObject({
+        code: "ENOENT"
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("ballot log identity", () => {

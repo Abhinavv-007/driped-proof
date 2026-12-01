@@ -62,9 +62,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
     const routerPaths = ["organize", "trustee/*", "e/*"];
     await writeFile(
       resolve(hostConfig, "_redirects"),
-      routerPaths
-        .map((path) => `${normalizedBase}/${path}  ${normalizedBase}/index.html  200`)
-        .join("\n") + "\n"
+      routerPaths.map((path) => `${normalizedBase}/${path}  ${normalizedBase}/  200`).join("\n") +
+        "\n"
     );
     await rm(headersPath, { force: true });
     await rm(resolve("dist/_redirects"), { force: true });

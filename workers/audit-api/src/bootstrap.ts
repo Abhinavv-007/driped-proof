@@ -1,8 +1,4 @@
-import {
-  apiKeyInsertStatement,
-  logInsertStatement,
-  tenantInsertStatements
-} from "./data.js";
+import { apiKeyInsertStatement, logInsertStatement, tenantInsertStatements } from "./data.js";
 import { buildConsoleApiKey, buildConsoleLog, buildConsoleTenant } from "./provisioning.js";
 import type { SqlInsert } from "./data.js";
 
