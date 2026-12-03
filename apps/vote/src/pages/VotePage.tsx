@@ -251,7 +251,16 @@ export function VotePage() {
               onClick={() =>
                 downloadText(
                   `receipt-${manifest.id}-${castReceipt.index}.json`,
-                  JSON.stringify(castReceipt.receipt, null, 2),
+                  JSON.stringify(
+                    {
+                      v: 1,
+                      election: manifest.id,
+                      tracker: castReceipt.tracker,
+                      receipt: castReceipt.receipt
+                    },
+                    null,
+                    2
+                  ),
                   "application/json"
                 )
               }

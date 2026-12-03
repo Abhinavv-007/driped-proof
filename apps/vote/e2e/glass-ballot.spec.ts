@@ -12,6 +12,7 @@ const organizerPath = `${appBasePath}/organize`;
 const previewOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PREVIEW_PORT ?? "4173"}`;
 const apiOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_API_PORT ?? "8787"}`;
 const secret = "A".repeat(43);
+const tracker = Array.from({ length: 13 }, () => "ABCD").join(" ");
 const turnstileConfigured = Boolean(process.env.VITE_TURNSTILE_SITEKEY?.trim());
 const now = Math.floor(Date.now() / 1000);
 const manifest: BallotManifest = {
@@ -396,7 +397,7 @@ async function installMocks(
       return route.fulfill({
         status: 200,
         headers,
-        json: { index: 5, receipt, tracker: "ABCD EFGH", checkpoint: "signed-checkpoint" }
+        json: { index: 5, receipt, tracker, checkpoint: "signed-checkpoint" }
       });
     if (path.endsWith("/summary")) return route.fulfill({ status: 200, headers, json: summary });
     if (path === `/v1/elections/${id}`)
@@ -429,6 +430,34 @@ test("renders the Turnstile widget only when configured", async ({ page }) => {
   } else {
     await expect(widget).toHaveCount(0);
   }
+});
+
+test("renders and toggles the theme when browser storage is blocked", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("local storage is blocked");
+      }
+    });
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new Error("session storage is blocked");
+      }
+    });
+  });
+  await installMocks(page, { value: "open" });
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Count in private/ })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await expect(page.getByRole("button", { name: "Switch to dark mode" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  await page.goto(`/e/${id}`);
+  await expect(page.getByRole("heading", { name: "Live board" })).toBeVisible();
 });
 
 test("resumes organizer controls from a validated access kit", async ({ page }) => {
@@ -718,13 +747,26 @@ test("renders the Glass Ballot journey and saves review screenshots", async ({ p
   await page.getByRole("button", { name: /Cast encrypted ballot/ }).click();
   await expect(page.getByRole("heading", { name: "Your ballot is counted." })).toBeVisible();
   await capture(page, "tracker-reveal");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download receipt" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe(`receipt-${id}-5.json`);
+  const receiptPath = await download.path();
+  if (receiptPath === null) throw new Error("The downloaded receipt file is unavailable");
+  expect(JSON.parse(await readFile(receiptPath, "utf8"))).toEqual({
+    v: 1,
+    election: id,
+    tracker,
+    receipt
+  });
 
   await page.goto(`/e/${id}`);
   await expect(page.getByRole("heading", { name: "Live board" })).toBeVisible();
   await capture(page, "board");
 
-  await page.goto(`/e/${id}/verify?tracker=${encodeURIComponent("ABCD EFGH")}`);
-  await page.getByRole("button", { name: /Verify tracker/ }).click();
+  await page.goto(`/e/${id}/verify`);
+  await page.getByLabel("Open receipt file").setInputFiles(receiptPath);
+  await expect(page.getByLabel("Ballot tracker")).toHaveValue(tracker);
   await expect(page.getByText("Receipt verified")).toBeVisible();
   await page.getByRole("button", { name: /Verify entire election/ }).click();
   await expect(page.getByText("Election verified")).toBeVisible();

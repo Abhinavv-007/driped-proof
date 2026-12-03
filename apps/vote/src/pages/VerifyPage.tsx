@@ -1,14 +1,21 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import { api } from "../api/client";
 import { Button, Eyebrow, Field, Notice, PageTitle, Panel, StatusPill } from "../components";
 import { cryptoClient } from "../crypto/client";
+import type { Receipt } from "../model";
+import {
+  MAX_RECEIPT_FILE_BYTES,
+  parseReceiptFile,
+  RECEIPT_FILE_TOO_LARGE_MESSAGE
+} from "../receipt-file";
 import { downloadText, groupHex } from "../utils";
 import { readableError, useElectionData } from "./shared";
 
 export function VerifyPage() {
   const { id = "" } = useParams();
   const { summary, error: electionError, loading } = useElectionData(id);
+  const receiptFileInput = useRef<HTMLInputElement>(null);
   const search = new URLSearchParams(window.location.search);
   const [tracker, setTracker] = useState(search.get("tracker") ?? "");
   const [trackerState, setTrackerState] = useState<"idle" | "working" | "valid" | "invalid">(
@@ -27,21 +34,32 @@ export function VerifyPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const verifyTracker = async () => {
-    if (summary === null || tracker.trim() === "") return;
+  const verifyTracker = async (trackerValue = tracker, fileReceipt?: Receipt) => {
+    const normalizedTracker = trackerValue.trim();
+    if (summary === null || normalizedTracker === "") return;
     setTrackerState("working");
     setTrackerError("");
     try {
-      const found = await api.ballotReceipt(id, tracker.trim());
+      const found = await api.ballotReceipt(id, normalizedTracker);
+      if (
+        fileReceipt !== undefined &&
+        (fileReceipt.index !== found.index ||
+          fileReceipt.index !== found.receipt.index ||
+          fileReceipt.entry !== found.receipt.entry)
+      ) {
+        throw new Error(
+          "The receipt file does not match the receipt returned by the API for this tracker."
+        );
+      }
       const entries = await api.board(id, found.index, 1);
       const entry = entries[0];
       if (entry === undefined || entry.index !== found.index || entry.kind !== "ballot.cast") {
         throw new Error("The tracker is not attached to a cast entry at the receipt index.");
       }
       const result = await cryptoClient.call("tracker.verify", {
-        tracker: tracker.trim(),
+        tracker: normalizedTracker,
         ballot: entry.body,
-        receipt: found.receipt,
+        receipt: fileReceipt ?? found.receipt,
         expectedIndex: found.index,
         verifierKey: summary.verifierKey,
         origin: summary.origin,
@@ -50,6 +68,21 @@ export function VerifyPage() {
       if (!result.ok)
         throw new Error(result.reason ?? "The tracker or inclusion proof did not verify.");
       setTrackerState("valid");
+    } catch (cause) {
+      setTrackerState("invalid");
+      setTrackerError(readableError(cause));
+    }
+  };
+
+  const openReceiptFile = async (file: File) => {
+    setTrackerError("");
+    try {
+      if (file.size > MAX_RECEIPT_FILE_BYTES) {
+        throw new Error(RECEIPT_FILE_TOO_LARGE_MESSAGE);
+      }
+      const parsed = parseReceiptFile(await file.text(), id);
+      setTracker(parsed.tracker);
+      await verifyTracker(parsed.tracker, parsed.receipt);
     } catch (cause) {
       setTrackerState("invalid");
       setTrackerError(readableError(cause));
@@ -156,6 +189,23 @@ export function VerifyPage() {
             onChange={(event) => setTracker(event.target.value)}
             placeholder="ABCD EFGH …"
           />
+          <label className="button button-secondary receipt-file-control">
+            Open receipt file
+            <input
+              ref={receiptFileInput}
+              className="receipt-file-input"
+              type="file"
+              accept="application/json,.json"
+              aria-label="Open receipt file"
+              disabled={trackerState === "working"}
+              onChange={(event) => {
+                const input = event.currentTarget;
+                const file = input.files?.[0];
+                input.value = "";
+                if (file !== undefined) void openReceiptFile(file);
+              }}
+            />
+          </label>
           <Button
             onClick={() => void verifyTracker()}
             disabled={tracker.trim() === "" || trackerState === "working"}

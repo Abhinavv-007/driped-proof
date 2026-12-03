@@ -19,8 +19,12 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem("glass-theme");
-    return saved === "light" ? "light" : "dark";
+    try {
+      const saved = localStorage.getItem("glass-theme");
+      return saved === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
   });
   const [tokenKit, setTokenKit] = useState<TokenKit | null>(null);
 
@@ -31,7 +35,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
       theme,
       toggle() {
         const next = theme === "dark" ? "light" : "dark";
-        localStorage.setItem("glass-theme", next);
+        try {
+          localStorage.setItem("glass-theme", next);
+        } catch {
+          setTheme(next);
+          return;
+        }
         setTheme(next);
       }
     }),
