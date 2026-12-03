@@ -134,6 +134,12 @@ function minimumCosigners(values: ParsedArguments["values"]): number {
   return minimum;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
 const HELP = `driped-verify commands:
   checkpoint <file|https-url> --key <vkey> [--cosigner <vkey> --min-cosigners N]
   receipt <receipt.json> --key <vkey> [--origin ORIGIN] [--commitment HEX]
@@ -171,7 +177,14 @@ async function receiptCommand(
   } catch {
     throw new Error("Receipt file is not valid JSON");
   }
-  const result = verifyReceipt(parsed, keys, {
+  const receipt =
+    isPlainObject(parsed) &&
+    Object.keys(parsed).sort().join(",") === "election,receipt,tracker,v" &&
+    parsed.v === 1 &&
+    isPlainObject(parsed.receipt)
+      ? parsed.receipt
+      : parsed;
+  const result = verifyReceipt(receipt, keys, {
     cosignerKeys: cosigners,
     minCosigners: minimum,
     ...(expectedOrigin === undefined ? {} : { expectedOrigin }),

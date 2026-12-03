@@ -173,6 +173,50 @@ describe("driped-verify commands", () => {
     expect(stdout.mock.calls.join(" ")).toContain("kind=updated t=200");
   });
 
+  it("verifies a versioned booth receipt file", async () => {
+    const fixture = responseRoutes();
+    const { receiptPath } = await prepareFixture(fixture.routes);
+    await writeFile(
+      receiptPath,
+      JSON.stringify({
+        v: 1,
+        election: "cli-test",
+        tracker: "ABCD",
+        receipt: fixture.receipt
+      })
+    );
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    expect(
+      await runCli([
+        "receipt",
+        receiptPath,
+        "--key",
+        verifierKey,
+        "--origin",
+        "cli/test",
+        "--commitment",
+        "2".repeat(64)
+      ])
+    ).toBe(0);
+    expect(stdout.mock.calls.join(" ")).toContain("kind=updated t=200");
+  });
+
+  it("does not unwrap a booth receipt envelope with extra keys", async () => {
+    const fixture = responseRoutes();
+    const { receiptPath } = await prepareFixture(fixture.routes);
+    await writeFile(
+      receiptPath,
+      JSON.stringify({
+        v: 1,
+        election: "cli-test",
+        tracker: "ABCD",
+        receipt: fixture.receipt,
+        extra: true
+      })
+    );
+    expect(await runCli(["receipt", receiptPath, "--key", verifierKey])).toBe(1);
+  });
+
   it("rejects a receipt with the wrong expected origin", async () => {
     const fixture = responseRoutes();
     const { receiptPath } = await prepareFixture(fixture.routes);
