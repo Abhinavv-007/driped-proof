@@ -22,6 +22,8 @@ node packages/verify-cli/dist/bin.js consistency --base https://proof.abhnv.in \
 node packages/verify-cli/dist/bin.js audit audit-export.zip --log-key "$AUDIT_LOG_VKEY"
 ```
 
+The TypeScript CLI accepts versioned receipt files downloaded from the Glass Ballot booth as is.
+
 The CLI only permits HTTPS URLs, or HTTP on localhost, for fetched log
 resources. TypeScript CLI commands do not accept Board-pack ZIPs or ballot
 bundles.
